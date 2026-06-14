@@ -51,6 +51,7 @@ import {
   Check,
   CheckCircle2,
   ChevronsUpDown,
+  Copy,
   KeyRound,
   Clock,
   Loader2,
@@ -72,6 +73,10 @@ type WebhookDetailIntent = "create" | "view" | "edit"
 type DestinationFormMode = "create" | "view" | "edit"
 type IntegrationFilterId = "all" | IntegrationCardId
 type WizardStep = "setup" | "events" | "test" | "review"
+
+const GOOGLE_SECOPS_DEFAULT_CUSTOM_HEADERS = {
+  "X-Custom-Source": "cubex",
+}
 
 type TaxiiCollectionOption = {
   id: string
@@ -267,12 +272,20 @@ function getDefaultDestinationName(integrationId: IntegrationCardId) {
   return integrationId === "google-soar" ? "Google SecOps SOAR" : "Generic Webhook"
 }
 
+function getDefaultCustomHeadersInput(integrationId: IntegrationCardId) {
+  return integrationId === "google-soar" ? JSON.stringify(GOOGLE_SECOPS_DEFAULT_CUSTOM_HEADERS, null, 2) : ""
+}
+
 function getIntegrationIdFromPayloadFormat(payloadFormat: WebhookPayloadFormat): IntegrationCardId {
   return payloadFormat === "GOOGLE_SECOPS_SOAR_V1" ? "google-soar" : "generic-webhook"
 }
 
 function getDestinationTypeLabel(payloadFormat: WebhookPayloadFormat) {
   return getDefaultDestinationName(getIntegrationIdFromPayloadFormat(payloadFormat))
+}
+
+function formatDestinationId(destinationId: string) {
+  return destinationId.length > 12 ? `${destinationId.slice(0, 8)}...${destinationId.slice(-4)}` : destinationId
 }
 
 function getAuditActionLabel(action: string) {
@@ -452,6 +465,7 @@ export default function GlobalIntegrationsPage() {
     setSelectedIntegration(integrationId)
     if (selectedDestinationId === "new") {
       setDestinationName(getDefaultDestinationName(integrationId))
+      setCustomHeadersInput(getDefaultCustomHeadersInput(integrationId))
     }
   }
 
@@ -487,6 +501,11 @@ export default function GlobalIntegrationsPage() {
     }
     setActiveIntegrationPanel("taxii")
     setPageView("detail")
+  }
+
+  const copyDestinationId = async (destinationId: string) => {
+    await navigator.clipboard.writeText(destinationId)
+    toast.success("Destination ID copied.")
   }
 
   const loadTaxiiSummary = useCallback(async () => {
@@ -651,7 +670,7 @@ export default function GlobalIntegrationsPage() {
     setWebhookUrl("")
     setAuthType("NONE")
     setAuthToken("")
-    setCustomHeadersInput("")
+    setCustomHeadersInput(getDefaultCustomHeadersInput(integrationId))
     setSelectedEvents(defaultEventSelection(events))
     setDeliveries([])
   }, [selectedIntegration])
@@ -1186,6 +1205,7 @@ export default function GlobalIntegrationsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Name</TableHead>
+                      <TableHead>Destination ID</TableHead>
                       <TableHead>Organization</TableHead>
                       <TableHead>Type</TableHead>
                       <TableHead>Status</TableHead>
@@ -1198,7 +1218,7 @@ export default function GlobalIntegrationsPage() {
                   <TableBody>
                     {isLoadingWebhookSummary ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
+                        <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
                           <div className="flex items-center justify-center gap-2">
                             <Loader2 className="h-4 w-4 animate-spin" />
                             <span>Loading webhook destinations...</span>
@@ -1207,7 +1227,7 @@ export default function GlobalIntegrationsPage() {
                       </TableRow>
                     ) : savedDestinations.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="py-6 text-center text-sm text-muted-foreground">
+                        <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
                           No webhook destinations have been configured yet.
                         </TableCell>
                       </TableRow>
@@ -1215,6 +1235,17 @@ export default function GlobalIntegrationsPage() {
                       savedDestinations.map((destination) => (
                         <TableRow key={destination.id} className="text-sm">
                           <TableCell className="max-w-[180px] truncate font-medium">{destination.name}</TableCell>
+                          <TableCell>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-auto gap-2 px-2 py-1 font-mono text-xs text-muted-foreground"
+                              onClick={() => void copyDestinationId(destination.id)}
+                            >
+                              {formatDestinationId(destination.id)}
+                              <Copy className="h-3.5 w-3.5" />
+                            </Button>
+                          </TableCell>
                           <TableCell className="max-w-[180px] truncate text-muted-foreground">
                             {organizationNameById.get(destination.organizationId) ?? `Org ${destination.organizationId}`}
                           </TableCell>
@@ -1398,10 +1429,21 @@ export default function GlobalIntegrationsPage() {
                   : "Follow the guided flow to configure, test, and activate a webhook destination."}
               </CardDescription>
               {selectedDestination ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Created by user #{selectedDestination.createdByUserId ?? "-"} - Updated by user #
-                  {selectedDestination.updatedByUserId ?? "-"}
-                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <span>
+                    Created by user #{selectedDestination.createdByUserId ?? "-"} - Updated by user #
+                    {selectedDestination.updatedByUserId ?? "-"}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto gap-1.5 px-1.5 py-0 font-mono text-xs text-muted-foreground"
+                    onClick={() => void copyDestinationId(selectedDestination.id)}
+                  >
+                    ID: {formatDestinationId(selectedDestination.id)}
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
               ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-2">
