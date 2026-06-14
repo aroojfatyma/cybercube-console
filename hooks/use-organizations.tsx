@@ -226,8 +226,8 @@ function useProvideOrganizations(): OrganizationsContextValue {
       return
     }
 
-    // Fetch from API: returns only the user's subscription's organizations for CLIENT users;
-    // INTERNAL users get all organizations. Used for org dropdown and to scope asset requests.
+    // Fetch from API: INTERNAL users get all organizations; CLIENT users get only their assigned
+    // organizations (from ORGANIZATION bindings), or all subscription orgs when none are assigned.
     const fetchOrganizations = async () => {
       dispatch(setReduxLoading(true))
       try {
