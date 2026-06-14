@@ -5,11 +5,15 @@ export const runtime = "nodejs"
 export const maxDuration = 15
 
 import { NextRequest, NextResponse } from "next/server"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
 import { buildFeed } from "@/lib/news-feed-build"
 import { buildPersistedNewsFeed, getNewsArticleById } from "@/lib/cubeintel/news-articles"
 
 export async function GET(request: NextRequest) {
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
+
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get("id")

@@ -1,7 +1,7 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { getTipYaraRuleById } from "@/lib/db/queries/tip-yara-rules"
 
 function transformDBToFrontend(dbRule: Record<string, unknown>) {
@@ -23,9 +23,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  if (!isAuthenticated(request)) {
-    return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   try {
     const { id } = await params

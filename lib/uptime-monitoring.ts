@@ -42,19 +42,45 @@ export type UptimeHeartbeatBucket = {
 }
 
 export type UptimeRecentLog = {
+  id?: string
   timestamp: string
   is_up: boolean
+  high_latency?: boolean
   latency_ms: number
   status_code: number | null
   ssl_status: string | null
+  error_msg?: string | null
 }
 
+/** Grouped incident window from GET .../logs → incidents[] */
+export type UptimeGroupedIncident = {
+  id: string
+  start_time: string
+  end_time: string
+  duration_seconds: number
+  duration_formatted: string
+  type: "down" | "warning"
+  checks_count: number
+  avg_latency: number
+  max_latency: number
+  status_code: number
+  error_msg: string | null
+}
+
+/** @deprecated Legacy analytics incidents shape — prefer UptimeGroupedIncident from /logs */
 export type UptimeIncident = {
   start_time: string
   end_time: string | null
   duration_formatted: string
   type: string
   status_code: number | null
+}
+
+export type UptimeLogsResponse = {
+  monitor_config?: Record<string, unknown>
+  events?: UptimeLogEntry[]
+  incidents?: UptimeGroupedIncident[]
+  incidents_count?: number
 }
 
 export type UptimeAnalytics = {
@@ -114,6 +140,31 @@ export function incidentBadgeClass(type?: string): string {
   if (normalized === "warning") return "border-amber-500/40 bg-amber-500/10 text-amber-400"
   if (normalized === "up" || normalized === "resolved") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
   return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+}
+
+export function parseUptimeLogsResponse(payload: unknown): UptimeGroupedIncident[] {
+  if (!payload || typeof payload !== "object") return []
+  const data = payload as UptimeLogsResponse
+  return Array.isArray(data.incidents) ? data.incidents : []
+}
+
+export function formatIncidentResult(
+  incident: Pick<UptimeGroupedIncident, "status_code" | "error_msg">,
+): string {
+  const msg = typeof incident.error_msg === "string" ? incident.error_msg.trim() : ""
+  if (msg) return msg
+  if (incident.status_code > 0) return `HTTP ${incident.status_code}`
+  return "—"
+}
+
+export function formatCheckResultLabel(
+  log: Pick<UptimeRecentLog, "status_code" | "ssl_status" | "error_msg">,
+): string {
+  const msg = typeof log.error_msg === "string" ? log.error_msg.trim() : ""
+  if (msg) return msg
+  if (log.status_code != null && log.status_code > 0) return `HTTP ${log.status_code}`
+  if (log.ssl_status) return log.ssl_status
+  return "—"
 }
 
 export const UPTIME_RECENT_CHECKS_PREVIEW = 4

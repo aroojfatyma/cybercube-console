@@ -289,7 +289,7 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
             Switch organization
           </DialogTitle>
           <DialogDescription className="text-left text-muted-foreground">
-            Choose which organizations to include. Empty selection means all organizations.
+            Choose which organizations to include. Empty selection means all organizations available to you.
           </DialogDescription>
         </DialogHeader>
 
@@ -351,7 +351,7 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
                 <div>
                   <p className="text-base font-medium text-foreground">All organizations</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Include every organization in your subscription
+                    Include every organization available to you
                   </p>
                 </div>
                 {isAllScope && (

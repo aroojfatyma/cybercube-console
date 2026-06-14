@@ -7,8 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
+  formatCheckResultLabel,
   formatCheckStatusLabel,
   formatDateTime,
+  formatIncidentResult,
   formatIntervalLabel,
   formatLatency,
   formatLatencyPrecise,
@@ -23,7 +25,7 @@ import {
   UPTIME_TABLE_SCROLL_MAX_HEIGHT,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
-  type UptimeLogEntry,
+  type UptimeGroupedIncident,
   type UptimeMonitor,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
@@ -35,7 +37,7 @@ import { uptimeType } from "./uptime-typography"
 type UptimeMonitorDetailPanelProps = {
   monitor: UptimeMonitor
   analytics: UptimeAnalytics | null
-  logs: UptimeLogEntry[]
+  groupedIncidents: UptimeGroupedIncident[]
   analyticsLoading: boolean
   logsLoading: boolean
   period: UptimeAnalyticsPeriod
@@ -49,7 +51,7 @@ type UptimeMonitorDetailPanelProps = {
 export function UptimeMonitorDetailPanel({
   monitor,
   analytics,
-  logs,
+  groupedIncidents,
   analyticsLoading,
   logsLoading,
   period,
@@ -64,8 +66,7 @@ export function UptimeMonitorDetailPanel({
   const displayStatus = getDisplayStatus(monitor)
   const summary = analytics?.summary
   const recentLogs = analytics?.recent_logs ?? []
-  const incidents = analytics?.incidents ?? []
-  const checkRows = recentLogs.length > 0 ? recentLogs : logs
+  const checkRows = recentLogs
   const visibleCheckRows = showAllChecks ? checkRows : checkRows.slice(0, UPTIME_RECENT_CHECKS_PREVIEW)
   const hasMoreChecks = checkRows.length > UPTIME_RECENT_CHECKS_PREVIEW
 
@@ -214,12 +215,12 @@ export function UptimeMonitorDetailPanel({
               Recent Checks
             </TabsTrigger>
             <TabsTrigger value="incidents" className="text-sm">
-              Incidents ({incidents.length})
+              Incidents ({groupedIncidents.length})
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="checks" className="mt-3">
-            {logsLoading ? (
+            {analyticsLoading ? (
               <div className="flex items-center justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
@@ -251,7 +252,7 @@ export function UptimeMonitorDetailPanel({
                           {formatLatency(log.latency_ms)}
                         </td>
                         <td className={cn("px-4 py-3", uptimeType.tableCell, uptimeType.meta)}>
-                          {log.status_code != null ? `HTTP ${log.status_code}` : log.ssl_status || "—"}
+                          {formatCheckResultLabel(log)}
                         </td>
                       </tr>
                     ))}
@@ -276,16 +277,16 @@ export function UptimeMonitorDetailPanel({
           </TabsContent>
 
           <TabsContent value="incidents" className="mt-3">
-            {analyticsLoading ? (
+            {logsLoading ? (
               <div className="flex items-center justify-center py-10">
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               </div>
-            ) : incidents.length === 0 ? (
+            ) : groupedIncidents.length === 0 ? (
               <p className={cn("py-10 text-center", uptimeType.bodyMuted)}>No incidents in this period.</p>
             ) : (
               <div className={cn("space-y-3 overflow-y-auto pr-1", UPTIME_TABLE_SCROLL_MAX_HEIGHT)}>
-                {incidents.map((incident, idx) => (
-                  <div key={`${incident.start_time}-${idx}`} className="rounded-lg border border-border/70 bg-muted/15 px-4 py-3">
+                {groupedIncidents.map((incident) => (
+                  <div key={incident.id} className="rounded-lg border border-border/70 bg-muted/15 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Badge variant="outline" className={cn("text-xs capitalize", incidentBadgeClass(incident.type))}>
                         {incident.type}
@@ -293,12 +294,15 @@ export function UptimeMonitorDetailPanel({
                       <span className={uptimeType.meta}>{incident.duration_formatted}</span>
                     </div>
                     <p className={cn("mt-2", uptimeType.tableCell)}>
-                      {formatDateTime(incident.start_time)}
-                      {incident.end_time ? ` → ${formatDateTime(incident.end_time)}` : " → ongoing"}
+                      {formatDateTime(incident.start_time)} → {formatDateTime(incident.end_time)}
                     </p>
-                    {incident.status_code != null ? (
-                      <p className={cn("mt-1", uptimeType.meta)}>HTTP {incident.status_code}</p>
-                    ) : null}
+                    <p className={cn("mt-1", uptimeType.meta)}>
+                      {incident.checks_count} check{incident.checks_count === 1 ? "" : "s"}
+                      {incident.type === "warning"
+                        ? ` · avg ${formatLatency(incident.avg_latency)} · max ${formatLatency(incident.max_latency)}`
+                        : null}
+                    </p>
+                    <p className={cn("mt-1", uptimeType.meta)}>{formatIncidentResult(incident)}</p>
                   </div>
                 ))}
               </div>

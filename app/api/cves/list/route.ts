@@ -3,7 +3,8 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
-import { isAuthenticated, isInternalUserRequest } from "@/lib/auth-utils"
+import { isInternalUserRequest } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 const MAX_PAGE_SIZE = 200
 const TEMPLATE_KEYS = ["Template", "Template Source", "Template Name", "Template File"] as const

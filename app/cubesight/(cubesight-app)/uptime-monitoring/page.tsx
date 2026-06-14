@@ -28,6 +28,7 @@ import {
   isPartiallyProvisionedMonitor,
   mergeUptimeMonitorSocketUpdate,
   normalizeUptimeTarget,
+  parseUptimeLogsResponse,
   resolveUptimeMonitorSocketId,
   resolveUptimeMonitorSocketOrgId,
   parseUptimeApiError,
@@ -37,7 +38,7 @@ import {
   validateUptimeMonitorForm,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
-  type UptimeLogEntry,
+  type UptimeGroupedIncident,
   type UptimeMonitor,
   type UptimeStatusFilter,
   type UptimeUserError,
@@ -76,7 +77,7 @@ export default function UptimeMonitoringPage() {
   const [isMonitorDialogOpen, setIsMonitorDialogOpen] = useState(false)
   const [monitors, setMonitors] = useState<UptimeMonitor[]>([])
   const [analyticsMap, setAnalyticsMap] = useState<Record<number, UptimeAnalytics>>({})
-  const [logsMap, setLogsMap] = useState<Record<number, UptimeLogEntry[]>>({})
+  const [groupedIncidentsMap, setGroupedIncidentsMap] = useState<Record<number, UptimeGroupedIncident[]>>({})
   const [analyticsLoadingMap, setAnalyticsLoadingMap] = useState<Record<number, boolean>>({})
   const [logsLoadingMap, setLogsLoadingMap] = useState<Record<number, boolean>>({})
   const [pageError, setPageError] = useState<UptimeUserError | null>(null)
@@ -211,13 +212,10 @@ export default function UptimeMonitoringPage() {
       setAnalyticsMap((prev) => ({ ...prev, [monitorId]: analyticsRes.data as UptimeAnalytics }))
     }
 
-    const logsPayload = logsRes.data as { data?: UptimeLogEntry[] } | UptimeLogEntry[] | null
-    const logs = Array.isArray(logsPayload)
-      ? logsPayload
-      : Array.isArray(logsPayload?.data)
-        ? logsPayload.data
-        : []
-    setLogsMap((prev) => ({ ...prev, [monitorId]: logs }))
+    if (logsRes.data) {
+      const incidents = parseUptimeLogsResponse(logsRes.data)
+      setGroupedIncidentsMap((prev) => ({ ...prev, [monitorId]: incidents }))
+    }
   }, [])
 
   const loadMonitorExtras = useCallback(
@@ -268,7 +266,7 @@ export default function UptimeMonitoringPage() {
   useEffect(() => {
     setMonitors([])
     setAnalyticsMap({})
-    setLogsMap({})
+    setGroupedIncidentsMap({})
     setDeepLinkHandled(false)
     setPageWarning(null)
     void refresh(true)
@@ -605,7 +603,7 @@ export default function UptimeMonitoringPage() {
         delete next[id]
         return next
       })
-      setLogsMap((prev) => {
+      setGroupedIncidentsMap((prev) => {
         const next = { ...prev }
         delete next[id]
         return next
@@ -758,7 +756,7 @@ export default function UptimeMonitoringPage() {
                     <UptimeMonitorDetailPanel
                       monitor={selectedMonitor}
                       analytics={analyticsMap[selectedMonitor.id] ?? null}
-                      logs={logsMap[selectedMonitor.id] ?? []}
+                      groupedIncidents={groupedIncidentsMap[selectedMonitor.id] ?? []}
                       analyticsLoading={Boolean(analyticsLoadingMap[selectedMonitor.id])}
                       logsLoading={Boolean(logsLoadingMap[selectedMonitor.id])}
                       period={analyticsPeriod}

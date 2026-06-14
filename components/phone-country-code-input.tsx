@@ -14,8 +14,10 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { CountryFlag } from "@/components/organization/country-flag"
 import { cn } from "@/lib/utils"
 import {
+  buildPhoneCountryCommandValue,
   getPhoneCountryOptions,
   normalizePhoneCountryCode,
+  phoneCountryCommandFilter,
   resolvePhoneCountryOption,
   type PhoneCountryOption,
 } from "@/lib/phone-utils"
@@ -115,20 +117,21 @@ export function PhoneNumberField({
         />
       </div>
       <PopoverContent
-        className="w-[min(100vw-2rem,280px)] p-0"
+        className="w-[min(100vw-2rem,340px)] p-0"
         align="start"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onInteractOutside={() => setOpen(false)}
       >
-        <Command>
-          <CommandInput placeholder="Search country or code..." />
+        <Command filter={phoneCountryCommandFilter}>
+          <CommandInput placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..." />
           <CommandList className="max-h-[280px]">
             <CommandEmpty>No country found.</CommandEmpty>
             <CommandGroup>
               {countryOptions.map((opt) => (
                 <CommandItem
-                  key={`${opt.countryCode}-${opt.value}`}
-                  value={`${opt.value} ${opt.countryCode} ${opt.countryName}`}
+                  key={opt.countryCode}
+                  value={buildPhoneCountryCommandValue(opt)}
+                  keywords={opt.searchKeywords}
                   onMouseDown={(event) => event.preventDefault()}
                   onSelect={() => {
                     onCountryCodeChange(opt.value)
