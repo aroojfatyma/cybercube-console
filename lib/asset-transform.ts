@@ -586,7 +586,6 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "Protocol", value: (asset.protocol || "tcp").toUpperCase() || "-" },
         { label: "State", value: state || "-" },
         { label: "IP ID", value: asset.ip_id?.toString() || "-" },
-        { label: "Organization ID", value: getNumericOrganizationId(asset) != null ? String(getNumericOrganizationId(asset)) : (asset.org_id || "-") },
         { label: "Banner", value: banner || "-" },
         { label: "Product Name", value: productName || "-" },
         { label: "Host", value: asset.hostname?.hostname || asset.hostname || "-" },
