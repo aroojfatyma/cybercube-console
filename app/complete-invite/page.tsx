@@ -924,14 +924,15 @@ function CompleteInviteContent() {
                         <PhoneNumberField
                           countryCode={userInfo.phoneCountryCode}
                           phoneNumber={userInfo.phoneNumber}
-                          onCountryCodeChange={(value) =>
-                            setUserInfo({ ...userInfo, phoneCountryCode: value })
+                          onCountryCodeChange={(phoneCountryCode) =>
+                            setUserInfo((prev) => ({ ...prev, phoneCountryCode }))
                           }
-                          onPhoneNumberChange={(value) =>
-                            setUserInfo({ ...userInfo, phoneNumber: value })
+                          onPhoneNumberChange={(phoneNumber) =>
+                            setUserInfo((prev) => ({ ...prev, phoneNumber }))
                           }
                           options={phoneCountryOptions}
-                          className="h-11 max-w-none bg-background/50"
+                          className="h-11 max-w-none bg-background/50 border-border/50"
+                          phonePlaceholder="Enter your phone number"
                         />
                       </div>
                     </div>

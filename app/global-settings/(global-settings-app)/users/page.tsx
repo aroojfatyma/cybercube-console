@@ -540,7 +540,8 @@ export default function GlobalUsersPage() {
   const [subscriptionOrgs, setSubscriptionOrgs] = useState<any[]>([])
   const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
-  const fetchingSubscriptionDetailsRef = useRef(false)
+  const latestSubscriptionDetailsIdRef = useRef<string | null>(null)
+  const preserveScopeSelectionOnNextFetchRef = useRef(false)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
   const [editOriginalClientSubscriptionId, setEditOriginalClientSubscriptionId] = useState<
@@ -572,6 +573,27 @@ export default function GlobalUsersPage() {
     })
     return out
   }, [subscriptionDetails])
+
+  const subscriptionOrgNumericIds = useMemo(
+    () =>
+      normalizeOrganizationIdsList(
+        subscriptionOrgs.map((org) => resolveOrganizationNumericId(org as Record<string, unknown>)),
+      ),
+    [subscriptionOrgs],
+  )
+
+  const selectedVisibleOrgIds = useMemo(
+    () => selectedOrgIds.filter((id) => subscriptionOrgNumericIds.includes(id)),
+    [selectedOrgIds, subscriptionOrgNumericIds],
+  )
+
+  useEffect(() => {
+    if (subscriptionOrgNumericIds.length === 0) return
+    setSelectedOrgIds((prev) => {
+      const next = prev.filter((id) => subscriptionOrgNumericIds.includes(id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [subscriptionOrgNumericIds])
 
   const selectedSubscription = subscriptions.find((sub) => sub.name === clientSubscription)
   /** Seat used/total from subscription detail (GET /subscriptions/:id), not list row / org context. */
@@ -759,16 +781,19 @@ export default function GlobalUsersPage() {
       return
     }
     
-    if (fetchingSubscriptionDetailsRef.current) {
-      return
-    }
-    
-    fetchingSubscriptionDetailsRef.current = true
+    const requestKey = String(subscriptionId)
+    latestSubscriptionDetailsIdRef.current = requestKey
+    const preserveScopeSelection = preserveScopeSelectionOnNextFetchRef.current
+    preserveScopeSelectionOnNextFetchRef.current = false
     setIsLoadingSubscriptionDetails(true)
-    
+
     try {
       const response = await apiClient.get(`/subscriptions/${subscriptionId}`)
-      
+
+      if (latestSubscriptionDetailsIdRef.current !== requestKey) {
+        return
+      }
+
       if (response.error) {
         console.error('Failed to fetch subscription details:', response.error)
         setSubscriptionDetails(null)
@@ -809,11 +834,6 @@ export default function GlobalUsersPage() {
             ]
           }
           setSubscriptionOrgs(orgs)
-          setSelectedOrgIds(
-            normalizeOrganizationIdsList(
-              orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-            ),
-          )
 
           const flatDomains: Array<{
             id?: number
@@ -835,22 +855,36 @@ export default function GlobalUsersPage() {
           let domainsHydratedFromSubscriptionOrgs = false
           if (flatDomains.length > 0) {
             setSubscriptionDomains(flatDomains)
-            setSelectedDomainIds(
-              flatDomains
-                .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
-                .filter((n): n is number => n != null),
-            )
-            setSelectedDomainHostnames(
-              flatDomains
-                .filter((d) => resolveDomainNumericId(d as Record<string, unknown>) == null)
-                .map((d) => d.domain.trim().toLowerCase())
-                .filter(Boolean),
-            )
+            if (!preserveScopeSelection) {
+              setSelectedOrgIds(
+                normalizeOrganizationIdsList(
+                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+                ),
+              )
+              setSelectedDomainIds(
+                flatDomains
+                  .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
+                  .filter((n): n is number => n != null),
+              )
+              setSelectedDomainHostnames(
+                flatDomains
+                  .filter((d) => resolveDomainNumericId(d as Record<string, unknown>) == null)
+                  .map((d) => d.domain.trim().toLowerCase())
+                  .filter(Boolean),
+              )
+            }
             domainsHydratedFromSubscriptionOrgs = true
           } else {
             setSubscriptionDomains([])
-            setSelectedDomainIds([])
-            setSelectedDomainHostnames([])
+            if (!preserveScopeSelection) {
+              setSelectedOrgIds(
+                normalizeOrganizationIdsList(
+                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+                ),
+              )
+              setSelectedDomainIds([])
+              setSelectedDomainHostnames([])
+            }
           }
 
           if (!domainsHydratedFromSubscriptionOrgs && sub.organization?.rawData) {
@@ -861,10 +895,17 @@ export default function GlobalUsersPage() {
                 name: domain,
               }))
               setSubscriptionDomains(domains)
-              setSelectedDomainIds([])
-              setSelectedDomainHostnames(
-                domains.map((d) => d.domain.trim().toLowerCase()).filter(Boolean),
-              )
+              if (!preserveScopeSelection) {
+                setSelectedOrgIds(
+                  normalizeOrganizationIdsList(
+                    orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+                  ),
+                )
+                setSelectedDomainIds([])
+                setSelectedDomainHostnames(
+                  domains.map((d) => d.domain.trim().toLowerCase()).filter(Boolean),
+                )
+              }
             }
           }
 
@@ -886,14 +927,18 @@ export default function GlobalUsersPage() {
         }
       }
     } catch (err: any) {
+      if (latestSubscriptionDetailsIdRef.current !== requestKey) {
+        return
+      }
       console.error('Failed to fetch subscription details:', err)
       setSubscriptionDetails(null)
       setSubscriptionOrgs([])
       setSubscriptionDomains([])
       setModuleBindings({})
     } finally {
-      setIsLoadingSubscriptionDetails(false)
-      fetchingSubscriptionDetailsRef.current = false
+      if (latestSubscriptionDetailsIdRef.current === requestKey) {
+        setIsLoadingSubscriptionDetails(false)
+      }
     }
   }, [])
 
@@ -1008,6 +1053,7 @@ export default function GlobalUsersPage() {
           if (subBinding) {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
+            preserveScopeSelectionOnNextFetchRef.current = true
             setInternalSubscriptionId(subId)
             setInternalSubscription(sub?.name ?? '')
             const orgIds = normalizeOrganizationIdsList(
@@ -1039,6 +1085,7 @@ export default function GlobalUsersPage() {
           if (subBinding) {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
+            preserveScopeSelectionOnNextFetchRef.current = true
             setEditOriginalClientSubscriptionId(subId)
             setClientSubscriptionId(subId)
             setClientSubscription(sub?.name ?? '')
@@ -1444,6 +1491,11 @@ export default function GlobalUsersPage() {
   }, [userToResendInvite, fetchUsers, invalidateUsersCache, resendInvitationFallback])
 
   const openEditUser = useCallback((user: User) => {
+    latestSubscriptionDetailsIdRef.current = null
+    setSubscriptionOrgs([])
+    setSubscriptionDomains([])
+    setSubscriptionDetails(null)
+    setIsLoadingSubscriptionDetails(true)
     setEditingUser(user)
     setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
     setStepIndex(0)
@@ -1661,8 +1713,15 @@ export default function GlobalUsersPage() {
       toast.error("No available seats in this subscription")
       return
     }
-    if (!clientFullName.trim() || !clientEmail.trim()) {
-      toast.error("Full name and email are required")
+    if (!clientFullName.trim()) {
+      toast.error("Full name is required")
+      return
+    }
+    const emailForSave = isClientByRole
+      ? String(editingUser.email ?? clientEmail).trim()
+      : clientEmail.trim()
+    if (!emailForSave) {
+      toast.error("Email is required")
       return
     }
     const editUserId = typeof editingUser.id === "number" ? editingUser.id : Number(editingUser.id)
@@ -1680,7 +1739,7 @@ export default function GlobalUsersPage() {
       const patchRes = await apiClient.patch(`/users/${editUserId}`, {
         firstname,
         lastname,
-        email: clientEmail.trim(),
+        ...(isClientByRole ? {} : { email: emailForSave }),
         ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
         position: clientDesignation.trim() || null,
         socialProfiles: buildClientSocialProfilesPayload() ?? null,
@@ -1760,6 +1819,7 @@ export default function GlobalUsersPage() {
     buildClientSocialProfilesPayload,
     buildClientScopeBindings,
     canAssignRoles,
+    isClientByRole,
     invalidateUsersCache,
     fetchUsers,
     fetchSubscriptions,
@@ -2550,7 +2610,16 @@ export default function GlobalUsersPage() {
                           value={clientEmail}
                           onChange={(event) => setClientEmail(event.target.value)}
                           placeholder="Email"
+                          readOnly={isClientByRole}
+                          disabled={isClientByRole}
+                          className={isClientByRole ? "cursor-not-allowed bg-muted/50" : undefined}
+                          aria-readonly={isClientByRole}
                         />
+                        {isClientByRole ? (
+                          <p className="text-xs text-muted-foreground">
+                            Email cannot be changed because it is used for login and account access.
+                          </p>
+                        ) : null}
                       </div>
                       <div className="space-y-2 md:col-span-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -2838,9 +2907,10 @@ export default function GlobalUsersPage() {
                       <p className="text-sm text-foreground">
                         {subscriptionOrgs.length === 0
                           ? "—"
-                          : selectedOrgIds.length === subscriptionOrgs.length
+                          : selectedVisibleOrgIds.length === subscriptionOrgNumericIds.length &&
+                              subscriptionOrgNumericIds.length > 0
                             ? `All (${subscriptionOrgs.length})`
-                            : `${selectedOrgIds.length} of ${subscriptionOrgs.length}`}
+                            : `${selectedVisibleOrgIds.length} of ${subscriptionOrgs.length}`}
                       </p>
                     </div>
                     {clientSeatAssignmentBlocked ? (
@@ -3091,8 +3161,12 @@ export default function GlobalUsersPage() {
 
                   if (userType === "client" && stepIndex === 0) {
                     if (isEditMode) {
-                      if (!clientFullName.trim() || !clientEmail.trim()) {
-                        toast.error("Full name and email are required")
+                      if (!clientFullName.trim()) {
+                        toast.error("Full name is required")
+                        return
+                      }
+                      if (!isClientByRole && !clientEmail.trim()) {
+                        toast.error("Email is required")
                         return
                       }
                     } else if (!validateDraftRows(clientDrafts)) {

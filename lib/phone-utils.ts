@@ -15,6 +15,61 @@ export type PhoneCountryOption = {
   label: string
   countryCode: string
   countryName: string
+  /** Extra terms for search (aliases, dial code without +, etc.). */
+  searchKeywords: string[]
+}
+
+/** Common search aliases beyond ISO code and display name. */
+const PHONE_COUNTRY_ALIAS_MAP: Record<string, string[]> = {
+  SA: ['ksa', 'saudi', 'saudi arabia', 'kingdom'],
+  AE: ['uae', 'emirates', 'dubai', 'abu dhabi'],
+  US: ['usa', 'america', 'united states of america', 'states'],
+  GB: ['uk', 'britain', 'great britain', 'england', 'scotland', 'wales'],
+  KR: ['korea', 'south korea', 'republic of korea'],
+  KP: ['north korea', 'dprk'],
+  CN: ['china', 'prc'],
+  TW: ['taiwan'],
+  HK: ['hong kong'],
+  RU: ['russia'],
+  NL: ['holland', 'netherlands', 'dutch'],
+  CH: ['switzerland', 'swiss'],
+  NZ: ['new zealand', 'kiwi'],
+  CZ: ['czech', 'czechia', 'czech republic'],
+  TR: ['turkey', 'turkiye'],
+  EG: ['egypt'],
+  QA: ['qatar'],
+  KW: ['kuwait'],
+  BH: ['bahrain'],
+  OM: ['oman'],
+  JO: ['jordan'],
+  LB: ['lebanon'],
+  IQ: ['iraq'],
+  SY: ['syria'],
+  YE: ['yemen'],
+  PK: ['pakistan'],
+  IN: ['india'],
+  CA: ['canada'],
+  AU: ['australia', 'oz'],
+  IE: ['ireland', 'eire'],
+  MX: ['mexico'],
+  BR: ['brazil', 'brasil'],
+  DE: ['germany', 'deutschland'],
+  FR: ['france'],
+  IT: ['italy', 'italia'],
+  ES: ['spain', 'espana'],
+  PT: ['portugal'],
+  GR: ['greece'],
+  IL: ['israel'],
+  PS: ['palestine'],
+  IR: ['iran'],
+  AF: ['afghanistan'],
+  MY: ['malaysia'],
+  SG: ['singapore'],
+  TH: ['thailand'],
+  PH: ['philippines'],
+  ID: ['indonesia'],
+  VN: ['vietnam', 'viet nam'],
+  JP: ['japan'],
 }
 
 const regionDisplayNames =
@@ -30,31 +85,66 @@ function getCountryDisplayName(iso: string): string {
   }
 }
 
+function buildPhoneCountrySearchKeywords(
+  countryCode: string,
+  dialCode: string,
+  countryName: string,
+): string[] {
+  const digits = dialCode.replace(/\D/g, '')
+  const aliases = PHONE_COUNTRY_ALIAS_MAP[countryCode] ?? []
+  const nameParts = countryName
+    .toLowerCase()
+    .split(/[\s,().-]+/)
+    .filter((part) => part.length > 1)
+  return Array.from(
+    new Set([
+      countryCode.toLowerCase(),
+      dialCode.toLowerCase(),
+      digits,
+      countryName.toLowerCase(),
+      ...nameParts,
+      ...aliases.map((alias) => alias.toLowerCase()),
+    ]),
+  )
+}
+
+/** Flattened search string for cmdk CommandItem value. */
+export function buildPhoneCountryCommandValue(opt: PhoneCountryOption): string {
+  return [opt.value, opt.value.replace('+', ''), opt.countryCode, opt.countryName, ...opt.searchKeywords].join(
+    ' ',
+  )
+}
+
+/** Custom cmdk filter: country name, ISO code, dial code (+966 / 966), and aliases. */
+export function phoneCountryCommandFilter(value: string, search: string): number {
+  const query = search.trim().toLowerCase().replace(/^\+/, '')
+  if (!query) return 1
+  const haystack = value.toLowerCase()
+  if (haystack.includes(query)) return 1
+  if (/^\d+$/.test(query) && haystack.includes(`+${query}`)) return 1
+  return 0
+}
+
 /**
- * List of phone country options. One entry per unique calling code; sorted numerically.
+ * List of phone country options — one row per country so shared dial codes (e.g. +1) stay searchable.
  */
 export function getPhoneCountryOptions(): PhoneCountryOption[] {
   const countries = getCountries();
-  const byCode = new Map<string, { value: string; countryCode: string }>();
-  for (const cc of countries) {
-    const callingCode = getCountryCallingCode(cc);
+  const options: PhoneCountryOption[] = countries.map((countryCode) => {
+    const callingCode = getCountryCallingCode(countryCode);
     const value = `+${callingCode}`;
-    if (!byCode.has(value)) byCode.set(value, { value, countryCode: cc });
-  }
-  const options: PhoneCountryOption[] = Array.from(byCode.values()).map(({ value, countryCode }) => {
     const countryName = getCountryDisplayName(countryCode)
     return {
       value,
       label: value,
       countryCode,
       countryName,
+      searchKeywords: buildPhoneCountrySearchKeywords(countryCode, value, countryName),
     }
   });
-  options.sort((a, b) => {
-    const numA = parseInt(a.value.replace(/\D/g, ''), 10) || 0;
-    const numB = parseInt(b.value.replace(/\D/g, ''), 10) || 0;
-    return numA - numB || a.countryCode.localeCompare(b.countryCode);
-  });
+  options.sort(
+    (a, b) => a.countryName.localeCompare(b.countryName) || a.value.localeCompare(b.value) || a.countryCode.localeCompare(b.countryCode),
+  );
   return options;
 }
 
