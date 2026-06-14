@@ -3,7 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 
 /**
@@ -114,13 +114,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   const { id: claimId } = await params
 

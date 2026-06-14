@@ -2,7 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from "next/server"
 import OpenAI from "openai"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 const LANGUAGE_NAMES: Record<string, string> = {
   Arabic: "Arabic",
@@ -63,13 +63,8 @@ function sanitizeTranslation(text: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   try {
     // Validate OpenAI API key is configured

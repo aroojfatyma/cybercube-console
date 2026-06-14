@@ -2,7 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from "next/server"
 import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 /** In-memory cache for landscape responses. TTL 60s to reduce DB load without stale data. */
 const LANDSCAPE_CACHE_TTL_MS = 60_000
@@ -13,13 +13,8 @@ const landscapeCache = new Map<string, { body: object; expires: number }>()
  * Uses same filter semantics as /api/threat/feed (adversary claims). Queries run in parallel for speed.
  */
 export async function GET(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   // Check if database environment variables are set
   const dbVars = {

@@ -1,7 +1,8 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { getCurrentUserProfile, isAuthenticated } from "@/lib/auth-utils"
+import { getCurrentUserProfile } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { fetchActorProfileFromRequest } from "@/lib/server/actor-profile"
 import pool from "@/lib/db/connection"
 import {
@@ -11,9 +12,8 @@ import {
 } from "@/lib/cubeintel/taxii-key-management"
 
 export async function GET(request: NextRequest) {
-  if (!isAuthenticated(request)) {
-    return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   const { searchParams } = new URL(request.url)
   const profile = await getCurrentUserProfile(request)
