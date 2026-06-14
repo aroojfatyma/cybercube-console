@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -16,16 +16,25 @@ import {
   Search,
   Loader2,
   RefreshCw,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   Eye,
+  Check,
+  ChevronsUpDown,
 } from "lucide-react"
 import CVEPanel from "@/components/cves/cve-panel"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
-import { fetchWithAuth } from "@/lib/utils"
+import { cn, fetchWithAuth } from "@/lib/utils"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import {
   Table,
   TableBody,
@@ -36,15 +45,46 @@ import {
 } from "@/components/ui/table"
 
 interface CVE {
-  cveId: string
+  cve_id: string
+  primary_vendor: string | null
+  primary_product: string | null
+  primary_inferred: boolean
+  cpes?: CPE[]
   description: string
-  cvssScore: number | null
-  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | null
+  cvss_score: number | null
+  cvss_version: string | null
+  severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | "UNKNOWN" | null
+  published_at: string
+  last_modified_at: string
+  cwe_ids: string[]
+  references: string[]
+  Template?: boolean
+  "Template Source"?: string | null
+  "Template Name"?: string | null
+  "Template File"?: string | null
+}
+
+interface CPE {
+  criteria: string
   vendor: string | null
   product: string | null
-  publishedDate: string
-  lastModified: string
-  references: string[]
+  source_type: string | null
+  inferred?: boolean
+  match_criteria_id: string | null
+}
+
+interface CVEListResponse {
+  page: number
+  page_size: number
+  total: number
+  items: CVE[]
+  error?: string
+}
+
+interface CVEFiltersResponse {
+  vendors?: string[]
+  products?: string[]
+  error?: string
 }
 
 const getSeverityColor = (severity: string | null): string => {
@@ -60,6 +100,8 @@ const getSeverityColor = (severity: string | null): string => {
       return "bg-orange-600 text-white"
     case "CRITICAL":
       return "bg-red-600 text-white"
+    case "UNKNOWN":
+      return "bg-muted text-muted-foreground"
     default:
       return "bg-muted text-muted-foreground"
   }
@@ -79,7 +121,106 @@ const formatDate = (dateString: string): string => {
   }
 }
 
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debouncedValue, setDebouncedValue] = useState(value)
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedValue(value)
+    }, delayMs)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [value, delayMs])
+
+  return debouncedValue
+}
+
+interface SearchableCVEFilterSelectProps {
+  value: string
+  options: string[]
+  allLabel: string
+  searchPlaceholder: string
+  emptyMessage: string
+  onChange: (value: string) => void
+}
+
+function SearchableCVEFilterSelect({
+  value,
+  options,
+  allLabel,
+  searchPlaceholder,
+  emptyMessage,
+  onChange,
+}: SearchableCVEFilterSelectProps) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const normalizedQuery = query.trim().toLowerCase()
+  const selectedLabel = value || allLabel
+
+  const visibleOptions = useMemo(() => {
+    const uniqueOptions = Array.from(new Set(options.filter(Boolean)))
+    const filteredOptions = normalizedQuery
+      ? uniqueOptions.filter((option) => option.toLowerCase().includes(normalizedQuery))
+      : uniqueOptions
+
+    return filteredOptions.slice(0, 100)
+  }, [normalizedQuery, options])
+
+  const handleSelect = (nextValue: string) => {
+    onChange(nextValue === "__all__" ? "" : nextValue)
+    setQuery("")
+    setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-expanded={open}
+          className="w-full justify-between bg-transparent font-normal"
+        >
+          <span className={cn("truncate", !value && "text-muted-foreground")}>{selectedLabel}</span>
+          <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[280px] p-0" align="start">
+        <Command shouldFilter={false}>
+          <CommandInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={searchPlaceholder}
+          />
+          <CommandList>
+            <CommandEmpty>{emptyMessage}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem value="__all__" onSelect={handleSelect} className="justify-between">
+                <span className="truncate">{allLabel}</span>
+                <Check className={cn("ml-2 h-4 w-4 shrink-0", !value ? "opacity-100" : "opacity-0")} />
+              </CommandItem>
+              {visibleOptions.map((option) => (
+                <CommandItem
+                  key={option}
+                  value={option}
+                  onSelect={handleSelect}
+                  className="justify-between"
+                >
+                  <span className="truncate">{option}</span>
+                  <Check className={cn("ml-2 h-4 w-4 shrink-0", value === option ? "opacity-100" : "opacity-0")} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export default function CVEIntelligencePage() {
+  const { isInternalUser } = useCurrentUserProfile()
   const [cves, setCves] = useState<CVE[]>([])
   const [totalResults, setTotalResults] = useState<number>(0)
   const [totalPages, setTotalPages] = useState<number>(0)
@@ -87,58 +228,62 @@ export default function CVEIntelligencePage() {
   const [error, setError] = useState<string | null>(null)
   const [selectedCVE, setSelectedCVE] = useState<CVE | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
-  const [sort, setSort] = useState<{ field: string; direction: "asc" | "desc" }>({
-    field: "publishedDate",
-    direction: "desc",
+  const [filterOptions, setFilterOptions] = useState<{ vendors: string[]; products: string[] }>({
+    vendors: [],
+    products: [],
   })
   const itemsPerPage = 15
 
   const [filters, setFilters] = useState({
     severity: "all",
     year: "all",
-    vendor: "all",
-    product: "all",
+    vendor: "",
+    product: "",
+    cpe: "",
     keyword: "",
     startDate: "",
     endDate: "",
   })
+  const debouncedFilters = useDebouncedValue(filters, 350)
 
-  const [filterOptions, setFilterOptions] = useState<{
-    vendors: string[]
-    products: string[]
-    years: string[]
-  }>({
-    vendors: [],
-    products: [],
-    years: [],
-  })
+  const requestSequenceRef = useRef(0)
 
-  const fetchingRef = useRef(false)
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear()
+    return Array.from({ length: currentYear - 1999 + 1 }, (_, index) => String(currentYear - index))
+  }, [])
 
-  // Fetch filter options
+  const updateFilters = (patch: Partial<typeof filters>) => {
+    setCurrentPage(1)
+    setFilters((current) => ({ ...current, ...patch }))
+  }
+
   const fetchFilterOptions = useCallback(async () => {
     try {
-      const params = new URLSearchParams({
-        page: "1",
-        limit: "1",
-        includeFilterOptions: "true",
-      })
-      const response = await fetchWithAuth(`/api/cves/list?${params.toString()}`)
-      if (response.ok) {
-        const data = await response.json()
-        if (data.filterOptions) {
-          setFilterOptions(data.filterOptions)
-        }
+      const response = await fetchWithAuth("/api/cves/filters/")
+      if (!response.ok) {
+        throw new Error(`Failed to fetch CVE filters: ${response.status}`)
       }
+
+      const data = (await response.json()) as CVEFiltersResponse
+      if (data.error) {
+        throw new Error(data.error)
+      }
+
+      setFilterOptions({
+        vendors: Array.isArray(data.vendors) ? data.vendors : [],
+        products: Array.isArray(data.products) ? data.products : [],
+      })
     } catch (err) {
-      console.error("Failed to fetch filter options:", err)
+      console.error("[CVE Filters] Failed to load filter options:", err)
+      setFilterOptions({ vendors: [], products: [] })
     }
   }, [])
 
   // Fetch CVEs
   const fetchCVEs = useCallback(async () => {
-    if (fetchingRef.current) return
-    fetchingRef.current = true
+    const requestId = requestSequenceRef.current + 1
+    requestSequenceRef.current = requestId
 
     setLoading(true)
     setError(null)
@@ -146,44 +291,42 @@ export default function CVEIntelligencePage() {
     try {
       const params = new URLSearchParams({
         page: currentPage.toString(),
-        limit: itemsPerPage.toString(),
-        sortField: sort.field,
-        sortDirection: sort.direction,
+        page_size: itemsPerPage.toString(),
       })
 
-      if (filters.severity !== "all") {
-        params.append("severity", filters.severity)
+      if (debouncedFilters.severity !== "all") {
+        params.append("severity", debouncedFilters.severity)
       }
-      if (filters.vendor !== "all") {
-        params.append("vendor", filters.vendor)
+      if (debouncedFilters.vendor.trim()) {
+        params.append("vendor", debouncedFilters.vendor.trim())
       }
-      if (filters.product !== "all") {
-        params.append("product", filters.product)
+      if (debouncedFilters.product.trim()) {
+        params.append("product", debouncedFilters.product.trim())
       }
-      if (filters.keyword) {
-        params.append("keyword", filters.keyword)
+      if (debouncedFilters.cpe.trim()) {
+        params.append("cpe", debouncedFilters.cpe.trim())
       }
-      if (filters.startDate) {
-        params.append("startDate", filters.startDate)
+      if (debouncedFilters.keyword.trim()) {
+        params.append("q", debouncedFilters.keyword.trim())
       }
-      if (filters.endDate) {
-        params.append("endDate", filters.endDate)
+      if (debouncedFilters.startDate) {
+        params.append("startDate", debouncedFilters.startDate)
       }
-      if (filters.year !== "all" && filters.year !== "select-date" && !filters.startDate && !filters.endDate) {
-        params.append("year", filters.year)
+      if (debouncedFilters.endDate) {
+        params.append("endDate", debouncedFilters.endDate)
+      }
+      if (debouncedFilters.year !== "all" && debouncedFilters.year !== "select-date" && !debouncedFilters.startDate && !debouncedFilters.endDate) {
+        params.append("year", debouncedFilters.year)
       }
 
-      if (filterOptions.vendors.length === 0) {
-        params.append("includeFilterOptions", "true")
-      }
-
-      const response = await fetchWithAuth(`/api/cves/list?${params.toString()}`)
+      const response = await fetchWithAuth(`/api/cves/list/?${params.toString()}`)
       
       if (!response.ok) {
         throw new Error(`Failed to fetch CVEs: ${response.status}`)
       }
 
-      const data = await response.json()
+      const data = (await response.json()) as CVEListResponse
+      if (requestId !== requestSequenceRef.current) return
       
       if (data.error) {
         setError(data.error)
@@ -191,63 +334,40 @@ export default function CVEIntelligencePage() {
         setTotalResults(0)
         setTotalPages(0)
         setLoading(false)
-        fetchingRef.current = false
         return
       }
 
-      if (data.filterOptions) {
-        setFilterOptions(data.filterOptions)
-      }
-
       setCves(data.items || [])
-      setTotalResults(data.totalResults || 0)
-      setTotalPages(data.totalPages || 0)
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch CVEs")
+      setTotalResults(data.total || 0)
+      setTotalPages(Math.ceil((data.total || 0) / (data.page_size || itemsPerPage)))
+    } catch (err: unknown) {
+      if (requestId !== requestSequenceRef.current) return
+      setError(err instanceof Error ? err.message : "Failed to fetch CVEs")
       setCves([])
       setTotalResults(0)
       setTotalPages(0)
     } finally {
-      setLoading(false)
-      fetchingRef.current = false
+      if (requestId === requestSequenceRef.current) {
+        setLoading(false)
+      }
     }
-  }, [currentPage, filters, sort, itemsPerPage, filterOptions.vendors.length])
+  }, [currentPage, debouncedFilters, itemsPerPage])
 
   useEffect(() => {
-    fetchFilterOptions()
-  }, [fetchFilterOptions])
+    const timeoutId = window.setTimeout(() => {
+      void fetchCVEs()
+    }, 0)
 
-  useEffect(() => {
-    fetchCVEs()
+    return () => window.clearTimeout(timeoutId)
   }, [fetchCVEs])
 
   useEffect(() => {
-    if (currentPage !== 1) {
-      setCurrentPage(1)
-    }
-  }, [filters.severity, filters.year, filters.vendor, filters.product, filters.keyword, filters.startDate, filters.endDate, sort.field, sort.direction])
+    const timeoutId = window.setTimeout(() => {
+      void fetchFilterOptions()
+    }, 0)
 
-  const uniqueVendors = filterOptions.vendors
-  const uniqueProducts = filterOptions.products
-  const uniqueYears = filterOptions.years
-
-  const handleSort = (field: string) => {
-    setSort((prev) => ({
-      field,
-      direction: prev.field === field && prev.direction === "asc" ? "desc" : "asc",
-    }))
-  }
-
-  const getSortIcon = (field: string) => {
-    if (sort.field !== field) {
-      return <ArrowUpDown className="w-3 h-3 ml-1 text-muted-foreground" />
-    }
-    return sort.direction === "asc" ? (
-      <ArrowUp className="w-3 h-3 ml-1" />
-    ) : (
-      <ArrowDown className="w-3 h-3 ml-1" />
-    )
-  }
+    return () => window.clearTimeout(timeoutId)
+  }, [fetchFilterOptions])
 
   // Build active filters
   const activeFilters = []
@@ -256,7 +376,7 @@ export default function CVEIntelligencePage() {
       key: "severity",
       label: "Severity",
       value: filters.severity,
-      onRemove: () => setFilters({ ...filters, severity: "all" }),
+      onRemove: () => updateFilters({ severity: "all" }),
     })
   }
   if (filters.year !== "all" && filters.year !== "select-date") {
@@ -264,7 +384,7 @@ export default function CVEIntelligencePage() {
       key: "year",
       label: "Year",
       value: filters.year,
-      onRemove: () => setFilters({ ...filters, year: "all", startDate: "", endDate: "" }),
+      onRemove: () => updateFilters({ year: "all", startDate: "", endDate: "" }),
     })
   }
   if (filters.startDate || filters.endDate) {
@@ -276,40 +396,49 @@ export default function CVEIntelligencePage() {
         : filters.startDate 
         ? `From ${formatDate(filters.startDate)}`
         : `Until ${formatDate(filters.endDate)}`,
-      onRemove: () => setFilters({ ...filters, year: "all", startDate: "", endDate: "" }),
+      onRemove: () => updateFilters({ year: "all", startDate: "", endDate: "" }),
     })
   }
-  if (filters.vendor !== "all") {
+  if (filters.vendor.trim()) {
     activeFilters.push({
       key: "vendor",
       label: "Vendor",
       value: filters.vendor,
-      onRemove: () => setFilters({ ...filters, vendor: "all" }),
+      onRemove: () => updateFilters({ vendor: "" }),
     })
   }
-  if (filters.product !== "all") {
+  if (filters.product.trim()) {
     activeFilters.push({
       key: "product",
       label: "Product",
       value: filters.product,
-      onRemove: () => setFilters({ ...filters, product: "all" }),
+      onRemove: () => updateFilters({ product: "" }),
     })
   }
-  if (filters.keyword) {
+  if (filters.cpe.trim()) {
+    activeFilters.push({
+      key: "cpe",
+      label: "CPE",
+      value: filters.cpe,
+      onRemove: () => updateFilters({ cpe: "" }),
+    })
+  }
+  if (filters.keyword.trim()) {
     activeFilters.push({
       key: "keyword",
       label: "Search",
       value: filters.keyword,
-      onRemove: () => setFilters({ ...filters, keyword: "" }),
+      onRemove: () => updateFilters({ keyword: "" }),
     })
   }
 
   const handleClearAllFilters = () => {
-    setFilters({
+    updateFilters({
       severity: "all",
       year: "all",
-      vendor: "all",
-      product: "all",
+      vendor: "",
+      product: "",
+      cpe: "",
       keyword: "",
       startDate: "",
       endDate: "",
@@ -331,14 +460,14 @@ export default function CVEIntelligencePage() {
             <Input
               placeholder="Search by CVE ID, vendor, product, or description..."
               value={filters.keyword}
-              onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
+              onChange={(e) => updateFilters({ keyword: e.target.value })}
               className="pl-10 w-full"
             />
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 w-full">
             <Select
               value={filters.severity}
-              onValueChange={(value) => setFilters({ ...filters, severity: value })}
+              onValueChange={(value) => updateFilters({ severity: value })}
             >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Severity" />
@@ -349,6 +478,7 @@ export default function CVEIntelligencePage() {
                 <SelectItem value="HIGH">High</SelectItem>
                 <SelectItem value="MEDIUM">Medium</SelectItem>
                 <SelectItem value="LOW">Low</SelectItem>
+                <SelectItem value="UNKNOWN">Unknown</SelectItem>
               </SelectContent>
             </Select>
 
@@ -356,9 +486,9 @@ export default function CVEIntelligencePage() {
               value={filters.year}
               onValueChange={(value) => {
                 if (value === "select-date") {
-                  setFilters({ ...filters, year: "select-date", startDate: "", endDate: "" })
+                  updateFilters({ year: "select-date", startDate: "", endDate: "" })
                 } else {
-                  setFilters({ ...filters, year: value, startDate: "", endDate: "" })
+                  updateFilters({ year: value, startDate: "", endDate: "" })
                 }
               }}
             >
@@ -368,7 +498,7 @@ export default function CVEIntelligencePage() {
               <SelectContent>
                 <SelectItem value="all">All Years</SelectItem>
                 <SelectItem value="select-date">Select Date</SelectItem>
-                {uniqueYears.map((year) => (
+                {yearOptions.map((year) => (
                   <SelectItem key={year} value={year}>
                     {year}
                   </SelectItem>
@@ -376,39 +506,30 @@ export default function CVEIntelligencePage() {
               </SelectContent>
             </Select>
 
-            <Select
+            <SearchableCVEFilterSelect
               value={filters.vendor}
-              onValueChange={(value) => setFilters({ ...filters, vendor: value })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Vendor" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Vendors</SelectItem>
-                {uniqueVendors.slice(0, 50).map((vendor) => (
-                  <SelectItem key={vendor} value={vendor}>
-                    {vendor}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={filterOptions.vendors}
+              allLabel="All Vendors"
+              searchPlaceholder="Search vendors..."
+              emptyMessage="No vendors found."
+              onChange={(value) => updateFilters({ vendor: value })}
+            />
 
-            <Select
+            <SearchableCVEFilterSelect
               value={filters.product}
-              onValueChange={(value) => setFilters({ ...filters, product: value })}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue placeholder="Product" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Products</SelectItem>
-                {uniqueProducts.slice(0, 50).map((product) => (
-                  <SelectItem key={product} value={product}>
-                    {product}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={filterOptions.products}
+              allLabel="All Products"
+              searchPlaceholder="Search products..."
+              emptyMessage="No products found."
+              onChange={(value) => updateFilters({ product: value })}
+            />
+
+            <Input
+              placeholder="CPE"
+              value={filters.cpe}
+              onChange={(e) => updateFilters({ cpe: e.target.value })}
+              className="w-full"
+            />
           </div>
 
           {/* Date Range Filter */}
@@ -419,7 +540,7 @@ export default function CVEIntelligencePage() {
                 <Input
                   type="date"
                   value={filters.startDate}
-                  onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
+                  onChange={(e) => updateFilters({ startDate: e.target.value })}
                   className="w-full"
                 />
               </div>
@@ -428,7 +549,7 @@ export default function CVEIntelligencePage() {
                 <Input
                   type="date"
                   value={filters.endDate}
-                  onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
+                  onChange={(e) => updateFilters({ endDate: e.target.value })}
                   className="w-full"
                 />
               </div>
@@ -446,8 +567,11 @@ export default function CVEIntelligencePage() {
           <CardTitle className="text-base">CVE Database</CardTitle>
           <Button
             onClick={() => {
-              setCurrentPage(1)
-              fetchCVEs()
+              if (currentPage === 1) {
+                fetchCVEs()
+              } else {
+                setCurrentPage(1)
+              }
             }}
             disabled={loading}
             variant="outline"
@@ -481,68 +605,26 @@ export default function CVEIntelligencePage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("cveId")}
-                      >
-                        <div className="flex items-center">
-                          CVE ID
-                          {getSortIcon("cveId")}
-                        </div>
+                      <TableHead>
+                        CVE ID
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("product")}
-                      >
-                        <div className="flex items-center">
-                          Product
-                          {getSortIcon("product")}
-                        </div>
+                      <TableHead>
+                        Product
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("vendor")}
-                      >
-                        <div className="flex items-center">
-                          Vendor
-                          {getSortIcon("vendor")}
-                        </div>
+                      <TableHead>
+                        Vendor
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("severity")}
-                      >
-                        <div className="flex items-center">
-                          Severity
-                          {getSortIcon("severity")}
-                        </div>
+                      <TableHead>
+                        Severity
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("cvssScore")}
-                      >
-                        <div className="flex items-center">
-                          Score
-                          {getSortIcon("cvssScore")}
-                        </div>
+                      <TableHead>
+                        Score
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("publishedDate")}
-                      >
-                        <div className="flex items-center">
-                          Published
-                          {getSortIcon("publishedDate")}
-                        </div>
+                      <TableHead>
+                        Published
                       </TableHead>
-                      <TableHead 
-                        className="cursor-pointer hover:text-foreground"
-                        onClick={() => handleSort("lastModified")}
-                      >
-                        <div className="flex items-center">
-                          Last Modified
-                          {getSortIcon("lastModified")}
-                        </div>
+                      <TableHead>
+                        Last Modified
                       </TableHead>
                       <TableHead className="text-center">Actions</TableHead>
                     </TableRow>
@@ -550,22 +632,22 @@ export default function CVEIntelligencePage() {
                   <TableBody>
                     {cves.map((cve) => (
                       <TableRow
-                        key={cve.cveId}
+                        key={cve.cve_id}
                         className="hover:bg-muted/50"
                       >
                         <TableCell>
                           <span className="text-sm font-semibold text-primary font-mono">
-                            {cve.cveId}
+                            {cve.cve_id}
                           </span>
                         </TableCell>
                         <TableCell>
                           <span className="text-sm">
-                            {cve.product || "N/A"}
+                            {cve.primary_product || "N/A"}
                           </span>
                         </TableCell>
                         <TableCell>
                           <span className="text-sm">
-                            {cve.vendor || "N/A"}
+                            {cve.primary_vendor || "N/A"}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -579,17 +661,17 @@ export default function CVEIntelligencePage() {
                         </TableCell>
                         <TableCell>
                           <span className="text-sm font-mono">
-                            {cve.cvssScore !== null && typeof cve.cvssScore === 'number' ? cve.cvssScore.toFixed(1) : "N/A"}
+                            {cve.cvss_score !== null && typeof cve.cvss_score === 'number' ? cve.cvss_score.toFixed(1) : "N/A"}
                           </span>
                         </TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground">
-                            {formatDate(cve.publishedDate)}
+                            {formatDate(cve.published_at)}
                           </span>
                         </TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground">
-                            {formatDate(cve.lastModified)}
+                            {formatDate(cve.last_modified_at)}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -630,7 +712,7 @@ export default function CVEIntelligencePage() {
 
       {/* CVE Detail Panel */}
       {selectedCVE && (
-        <CVEPanel cve={selectedCVE} onClose={() => setSelectedCVE(null)} />
+        <CVEPanel cve={selectedCVE} onClose={() => setSelectedCVE(null)} showTemplateDetails={isInternalUser} />
       )}
     </div>
   )

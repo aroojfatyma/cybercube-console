@@ -4942,7 +4942,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                 const protocol = getStringField((asset as any).protocol)
                 const state = getStringField((asset as any).state)
                 const ipId = getStringField((asset as any).ipId)
-                const orgId = getStringField((asset as any).orgId)
                 const banner = getStringField((asset as any).banner)
                 const productName = getStringField((asset as any).productName)
                 const firstSeen = getStringField((asset as any).firstSeen)
@@ -4985,10 +4984,6 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">IP ID</span>
                         <span className="font-medium font-mono text-xs">{ipId || "-"}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-muted-foreground">Organization ID</span>
-                        <span className="font-medium font-mono text-xs">{orgId || "-"}</span>
                       </div>
                       {banner && (
                         <div className="flex items-center justify-between">
