@@ -103,7 +103,7 @@ export function resolveNotificationHref(item: NotificationItem): string | null {
     })
   }
 
-  const isUptimeEvent = eventKey?.startsWith("UPTIME_INCIDENT_") ?? false
+  const isUptimeEvent = eventKey?.startsWith("UPTIME_") ?? false
   const isUptimeSubject = subjectType === "uptime_monitor"
 
   if (isUptimeEvent || isUptimeSubject) {
