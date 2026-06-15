@@ -1,9 +1,9 @@
 "use client"
 
 import { useMemo } from "react"
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
+import { ChartContainer } from "@/components/ui/chart"
 import { buildLatencyChartData, formatChartTimeLabel, type UptimeChartLogEntry } from "@/lib/uptime-monitoring"
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
+import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts"
 import { uptimeType } from "./uptime-typography"
 
 type UptimeLatencyChartProps = {
@@ -58,16 +58,26 @@ export function UptimeLatencyChart({ logs }: UptimeLatencyChartProps) {
           domain={yDomain}
           tick={{ fill: AXIS_TICK_COLOR, fontSize: 11 }}
         />
-        <ChartTooltip
-          content={
-            <ChartTooltipContent
-              labelFormatter={(_, payload) => {
-                const row = payload?.[0]?.payload as { time?: string } | undefined
-                return row?.time ? formatChartTimeLabel(row.time) : ""
-              }}
-              formatter={(value) => [`${Number(value).toFixed(2)} ms`, "Latency"]}
-            />
-          }
+        <Tooltip
+          cursor={{ stroke: "rgba(148, 163, 184, 0.35)", strokeWidth: 1 }}
+          content={({ active, payload }) => {
+            if (!active || !payload?.length) return null
+            const row = payload[0]?.payload as { time?: string; latency?: number } | undefined
+            if (!row) return null
+            return (
+              <div className="grid min-w-[8rem] gap-1 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl">
+                <p className="font-medium text-foreground">
+                  {row.time ? formatChartTimeLabel(row.time) : ""}
+                </p>
+                <p className="flex items-baseline gap-1.5 text-foreground">
+                  <span className="font-mono font-medium tabular-nums">
+                    {Number(row.latency).toFixed(2)} ms
+                  </span>
+                  <span className="font-medium">Latency</span>
+                </p>
+              </div>
+            )
+          }}
         />
         <Line
           type="monotone"

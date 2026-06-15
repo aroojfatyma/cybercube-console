@@ -2,8 +2,35 @@
 
 import type { UptimeMonitorUpdatedPayload } from "@/types/uptime-monitor-socket"
 
+const NOTIFICATION_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const NOTIFICATION_EMAIL_MAX_LENGTH = 255
+
+export function formatNotificationEmailForDisplay(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim() : ""
+}
+
+export function normalizeNotificationEmailForApi(value: string): string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.toLowerCase()
+}
+
+function isValidNotificationEmail(value: string): boolean {
+  const trimmed = value.trim()
+  return trimmed.length > 0 && trimmed.length <= NOTIFICATION_EMAIL_MAX_LENGTH && NOTIFICATION_EMAIL_PATTERN.test(trimmed)
+}
+
 export type UptimeMonitorType = "http" | "ping"
-export type UptimeMonitorStatus = "up" | "down" | "pending" | "paused"
+export type UptimeMonitorStatus = "up" | "down" | "pending" | "paused" | "warning"
+
+export type UptimeAlertingRules = {
+  down?: { threshold_duration_seconds?: number }
+  latency_warning?: {
+    metric?: string
+    threshold?: number
+    threshold_duration_seconds?: number
+  }
+}
 
 export type UptimeMonitor = {
   id: number
@@ -13,6 +40,7 @@ export type UptimeMonitor = {
   target: string
   interval: number
   config: Record<string, unknown> | null
+  alerting_rules?: UptimeAlertingRules | null
   ccMonitorUuid: string
   status: UptimeMonitorStatus
   isPaused: boolean
@@ -24,6 +52,48 @@ export type UptimeMonitor = {
   created_at?: string
   updated_at?: string
 }
+
+export type UptimeConfigSchemaDefaults = {
+  config: Record<string, unknown>
+  alerting_rules: UptimeAlertingRules
+}
+
+export type UptimeMonitorFormInput = {
+  name: string
+  target: string
+  interval: string
+  notificationEmail: string
+  timeout: string
+  retries: string
+  retryInterval: string
+  maxRedirects: string
+  highLatencyThreshold: string
+  checkCertExpiry: boolean
+  ignoreTlsErrors: boolean
+  acceptedStatusCodes: string[]
+  downThresholdDurationSeconds: string
+  latencyWarningThresholdMs: string
+  latencyWarningDurationSeconds: string
+}
+
+export const UPTIME_ACCEPTED_STATUS_CODE_OPTIONS = ["2XX", "3XX", "4XX", "5XX"] as const
+
+export const UPTIME_CONFIG_DEFAULTS = {
+  timeout: 16,
+  retries: 3,
+  retry_interval: 60,
+  max_redirects: 10,
+  high_latency_threshold: 1000,
+  check_cert_expiry: true,
+  ignore_tls_errors: false,
+  accepted_status_codes: ["2XX"] as string[],
+} as const
+
+export const UPTIME_ALERTING_DEFAULTS = {
+  down_threshold_duration_seconds: 300,
+  latency_warning_threshold_ms: 1200,
+  latency_warning_duration_seconds: 600,
+} as const
 
 export type UptimeAnalyticsSummary = {
   total_checks: number
@@ -107,7 +177,7 @@ export type UptimeLogEntry = {
   error_message?: string | null
 }
 
-export type UptimeStatusFilter = "all" | "up" | "down" | "paused" | "pending"
+export type UptimeStatusFilter = "all" | "up" | "down" | "warning" | "paused" | "pending"
 
 export const UPTIME_INTERVAL_MIN = 30
 export const UPTIME_INTERVAL_MAX = 86400
@@ -123,15 +193,308 @@ export function getMonitorDisplayName(monitor: Pick<UptimeMonitor, "name" | "tar
 
 export function getDisplayStatus(monitor: Pick<UptimeMonitor, "isPaused" | "status">): UptimeMonitorStatus {
   if (monitor.isPaused) return "paused"
-  return monitor.status
+  return normalizeUptimeMonitorStatus(monitor.status)
+}
+
+export function normalizeUptimeMonitorStatus(raw: string | null | undefined): UptimeMonitorStatus {
+  const normalized = (raw ?? "").trim().toLowerCase()
+  if (normalized === "up" || normalized === "healthy" || normalized === "online") return "up"
+  if (normalized === "down" || normalized === "critical" || normalized === "offline") return "down"
+  if (normalized === "warning" || normalized === "degraded") return "warning"
+  if (normalized === "paused") return "paused"
+  if (normalized === "pending" || normalized === "unknown" || normalized === "no data") return "pending"
+  return "pending"
+}
+
+export function normalizeUptimeMonitor(monitor: UptimeMonitor): UptimeMonitor {
+  return {
+    ...monitor,
+    status: monitor.isPaused ? "paused" : normalizeUptimeMonitorStatus(monitor.status),
+  }
+}
+
+export type UptimeMonitorStats = {
+  total: number
+  operational: number
+  warning: number
+  down: number
+  paused: number
+  pending: number
+  running: number
+}
+
+export function computeUptimeMonitorStats(monitors: UptimeMonitor[]): UptimeMonitorStats {
+  let operational = 0
+  let warning = 0
+  let down = 0
+  let paused = 0
+  let pending = 0
+
+  for (const monitor of monitors) {
+    const status = getDisplayStatus(monitor)
+    if (status === "paused") paused += 1
+    else if (status === "up") operational += 1
+    else if (status === "warning") warning += 1
+    else if (status === "down") down += 1
+    else pending += 1
+  }
+
+  return {
+    total: monitors.length,
+    operational,
+    warning,
+    down,
+    paused,
+    pending,
+    running: monitors.length - paused,
+  }
+}
+
+export function formatGroupedIncidentDuration(
+  incident: Pick<UptimeGroupedIncident, "duration_formatted" | "duration_seconds" | "start_time" | "end_time" | "checks_count">,
+): string {
+  const seconds = Number(incident.duration_seconds)
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return formatDurationSecondsLabel(seconds)
+  }
+
+  const start = new Date(incident.start_time).getTime()
+  const end = new Date(incident.end_time).getTime()
+  if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+    return formatDurationSecondsLabel(Math.max(1, Math.round((end - start) / 1000)))
+  }
+
+  const formatted = typeof incident.duration_formatted === "string" ? incident.duration_formatted.trim() : ""
+  if (formatted && formatted !== "0s" && formatted !== "0") return formatted
+
+  return incident.checks_count <= 1 ? "<1s" : formatted || "<1s"
 }
 
 export function statusBadgeClass(status?: string): string {
   if (status === "up") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
   if (status === "down") return "border-rose-500/40 bg-rose-500/10 text-rose-400"
+  if (status === "warning") return "border-amber-500/40 bg-amber-500/10 text-amber-400"
   if (status === "paused") return "border-slate-500/40 bg-slate-500/10 text-slate-300"
   if (status === "pending") return "border-border bg-transparent text-muted-foreground"
   return "border-slate-500/40 bg-slate-500/10 text-slate-300"
+}
+
+export function hasUptimeDirectNotifications(monitor: Pick<UptimeMonitor, "notificationEmail">): boolean {
+  return Boolean(formatNotificationEmailForDisplay(monitor.notificationEmail))
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null
+}
+
+function asPositiveInt(value: unknown, fallback: number): number {
+  const n = Math.floor(Number(value))
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
+function asStringArray(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return fallback
+  const items = value.map((item) => String(item).trim().toUpperCase()).filter(Boolean)
+  return items.length > 0 ? items : fallback
+}
+
+function readAlertingRules(source: Record<string, unknown> | null | undefined): UptimeAlertingRules {
+  const rules = asRecord(source?.alerting_rules) ?? source
+  const down = asRecord(rules?.down)
+  const latency = asRecord(rules?.latency_warning)
+  return {
+    down: down?.threshold_duration_seconds != null
+      ? { threshold_duration_seconds: asPositiveInt(down.threshold_duration_seconds, UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds) }
+      : undefined,
+    latency_warning:
+      latency?.threshold != null || latency?.threshold_duration_seconds != null
+        ? {
+            metric: typeof latency.metric === "string" ? latency.metric : "response_time_ms",
+            threshold: asPositiveInt(latency.threshold, UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms),
+            threshold_duration_seconds: asPositiveInt(
+              latency.threshold_duration_seconds,
+              UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+            ),
+          }
+        : undefined,
+  }
+}
+
+export function parseUptimeConfigSchema(payload: unknown): UptimeConfigSchemaDefaults {
+  const root = asRecord(payload) ?? {}
+  const defaults = asRecord(root.defaults) ?? root
+  const configSource = asRecord(defaults.config) ?? asRecord(root.config) ?? {}
+  const alertingSource = readAlertingRules(defaults)
+  const rootAlerting = readAlertingRules(root)
+  const mergedAlerting: UptimeAlertingRules = {
+    down: alertingSource.down ?? rootAlerting.down ?? { threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds },
+    latency_warning:
+      alertingSource.latency_warning ??
+      rootAlerting.latency_warning ?? {
+        metric: "response_time_ms",
+        threshold: UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+        threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+      },
+  }
+
+  return {
+    config: {
+      timeout: asPositiveInt(configSource.timeout, UPTIME_CONFIG_DEFAULTS.timeout),
+      retries: asPositiveInt(configSource.retries, UPTIME_CONFIG_DEFAULTS.retries),
+      retry_interval: asPositiveInt(configSource.retry_interval, UPTIME_CONFIG_DEFAULTS.retry_interval),
+      max_redirects: asPositiveInt(configSource.max_redirects, UPTIME_CONFIG_DEFAULTS.max_redirects),
+      high_latency_threshold: asPositiveInt(
+        configSource.high_latency_threshold,
+        UPTIME_CONFIG_DEFAULTS.high_latency_threshold,
+      ),
+      check_cert_expiry:
+        typeof configSource.check_cert_expiry === "boolean"
+          ? configSource.check_cert_expiry
+          : UPTIME_CONFIG_DEFAULTS.check_cert_expiry,
+      ignore_tls_errors:
+        typeof configSource.ignore_tls_errors === "boolean"
+          ? configSource.ignore_tls_errors
+          : UPTIME_CONFIG_DEFAULTS.ignore_tls_errors,
+      accepted_status_codes: asStringArray(
+        configSource.accepted_status_codes,
+        [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes],
+      ),
+    },
+    alerting_rules: mergedAlerting,
+  }
+}
+
+export function createDefaultUptimeFormInput(schema?: UptimeConfigSchemaDefaults | null): UptimeMonitorFormInput {
+  const config = schema?.config ?? UPTIME_CONFIG_DEFAULTS
+  const alerting = schema?.alerting_rules ?? {
+    down: { threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds },
+    latency_warning: {
+      metric: "response_time_ms",
+      threshold: UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+      threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+    },
+  }
+
+  return {
+    name: "",
+    target: "",
+    interval: String(UPTIME_INTERVAL_DEFAULT),
+    notificationEmail: "",
+    timeout: String(config.timeout ?? UPTIME_CONFIG_DEFAULTS.timeout),
+    retries: String(config.retries ?? UPTIME_CONFIG_DEFAULTS.retries),
+    retryInterval: String(config.retry_interval ?? UPTIME_CONFIG_DEFAULTS.retry_interval),
+    maxRedirects: String(config.max_redirects ?? UPTIME_CONFIG_DEFAULTS.max_redirects),
+    highLatencyThreshold: String(config.high_latency_threshold ?? UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
+    checkCertExpiry: Boolean(config.check_cert_expiry ?? UPTIME_CONFIG_DEFAULTS.check_cert_expiry),
+    ignoreTlsErrors: Boolean(config.ignore_tls_errors ?? UPTIME_CONFIG_DEFAULTS.ignore_tls_errors),
+    acceptedStatusCodes: asStringArray(config.accepted_status_codes, [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes]),
+    downThresholdDurationSeconds: String(
+      alerting.down?.threshold_duration_seconds ?? UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
+    ),
+    latencyWarningThresholdMs: String(
+      alerting.latency_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+    ),
+    latencyWarningDurationSeconds: String(
+      alerting.latency_warning?.threshold_duration_seconds ??
+        UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+    ),
+  }
+}
+
+export function uptimeMonitorToFormInput(monitor: UptimeMonitor): UptimeMonitorFormInput {
+  const config = asRecord(monitor.config) ?? {}
+  const alerting = readAlertingRules(monitor.alerting_rules ? { alerting_rules: monitor.alerting_rules } : config)
+
+  return {
+    name: monitor.name?.trim() ?? "",
+    target: monitor.target ?? "",
+    interval: String(monitor.interval || UPTIME_INTERVAL_DEFAULT),
+    notificationEmail: formatNotificationEmailForDisplay(monitor.notificationEmail),
+    timeout: String(config.timeout ?? UPTIME_CONFIG_DEFAULTS.timeout),
+    retries: String(config.retries ?? UPTIME_CONFIG_DEFAULTS.retries),
+    retryInterval: String(config.retry_interval ?? UPTIME_CONFIG_DEFAULTS.retry_interval),
+    maxRedirects: String(config.max_redirects ?? UPTIME_CONFIG_DEFAULTS.max_redirects),
+    highLatencyThreshold: String(config.high_latency_threshold ?? UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
+    checkCertExpiry: Boolean(config.check_cert_expiry ?? UPTIME_CONFIG_DEFAULTS.check_cert_expiry),
+    ignoreTlsErrors: Boolean(config.ignore_tls_errors ?? UPTIME_CONFIG_DEFAULTS.ignore_tls_errors),
+    acceptedStatusCodes: asStringArray(config.accepted_status_codes, [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes]),
+    downThresholdDurationSeconds: String(
+      alerting.down?.threshold_duration_seconds ?? UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
+    ),
+    latencyWarningThresholdMs: String(
+      alerting.latency_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+    ),
+    latencyWarningDurationSeconds: String(
+      alerting.latency_warning?.threshold_duration_seconds ??
+        UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+    ),
+  }
+}
+
+export function buildUptimeConfigFromForm(input: UptimeMonitorFormInput): Record<string, unknown> {
+  return {
+    timeout: asPositiveInt(input.timeout, UPTIME_CONFIG_DEFAULTS.timeout),
+    retries: asPositiveInt(input.retries, UPTIME_CONFIG_DEFAULTS.retries),
+    retry_interval: asPositiveInt(input.retryInterval, UPTIME_CONFIG_DEFAULTS.retry_interval),
+    max_redirects: asPositiveInt(input.maxRedirects, UPTIME_CONFIG_DEFAULTS.max_redirects),
+    high_latency_threshold: asPositiveInt(input.highLatencyThreshold, UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
+    check_cert_expiry: input.checkCertExpiry,
+    ignore_tls_errors: input.ignoreTlsErrors,
+    accepted_status_codes:
+      input.acceptedStatusCodes.length > 0
+        ? input.acceptedStatusCodes.map((code) => code.toUpperCase())
+        : [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes],
+  }
+}
+
+export function buildUptimeAlertingRulesFromForm(input: UptimeMonitorFormInput): UptimeAlertingRules {
+  return {
+    down: {
+      threshold_duration_seconds: asPositiveInt(
+        input.downThresholdDurationSeconds,
+        UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
+      ),
+    },
+    latency_warning: {
+      metric: "response_time_ms",
+      threshold: asPositiveInt(input.latencyWarningThresholdMs, UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms),
+      threshold_duration_seconds: asPositiveInt(
+        input.latencyWarningDurationSeconds,
+        UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+      ),
+    },
+  }
+}
+
+export function formatDurationSecondsLabel(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
+  return `${Math.round(seconds / 3600)}h`
+}
+
+export function formatAlertingRulesSummary(
+  monitor: Pick<UptimeMonitor, "config" | "alerting_rules">,
+): string[] {
+  const config = asRecord(monitor.config) ?? {}
+  const alerting = readAlertingRules(monitor.alerting_rules ? { alerting_rules: monitor.alerting_rules } : config)
+  const lines: string[] = []
+
+  if (alerting.down?.threshold_duration_seconds) {
+    lines.push(
+      `Down alerts after ${formatDurationSecondsLabel(alerting.down.threshold_duration_seconds)} continuous downtime`,
+    )
+  }
+  if (alerting.latency_warning?.threshold && alerting.latency_warning.threshold_duration_seconds) {
+    lines.push(
+      `Warning when latency ≥ ${alerting.latency_warning.threshold} ms for ${formatDurationSecondsLabel(alerting.latency_warning.threshold_duration_seconds)}`,
+    )
+  }
+  const highLatency = asPositiveInt(config.high_latency_threshold, 0)
+  if (highLatency > 0) {
+    lines.push(`High latency threshold: ${highLatency} ms`)
+  }
+
+  return lines
 }
 
 export function incidentBadgeClass(type?: string): string {
@@ -315,11 +678,7 @@ export function normalizeUptimeTarget(value: string): string {
   return `https://${trimmed}`
 }
 
-export function validateUptimeMonitorForm(input: {
-  name: string
-  target: string
-  interval: string
-}): string | null {
+export function validateUptimeMonitorForm(input: UptimeMonitorFormInput): string | null {
   const name = input.name.trim()
   if (!name) return "Monitor name is required"
   if (name.length > 255) return "Monitor name must be 255 characters or fewer"
@@ -335,14 +694,38 @@ export function validateUptimeMonitorForm(input: {
     return `Check interval must be between ${UPTIME_INTERVAL_MIN} and ${UPTIME_INTERVAL_MAX} seconds`
   }
 
+  const email = input.notificationEmail.trim()
+  if (email && !isValidNotificationEmail(email)) {
+    return "Enter a valid notification email or leave the field empty"
+  }
+
+  if (input.acceptedStatusCodes.length === 0) {
+    return "Select at least one accepted status code range"
+  }
+
+  const numericFields: Array<[string, string, number]> = [
+    ["Request timeout", input.timeout, 1],
+    ["Retries", input.retries, 0],
+    ["Retry interval", input.retryInterval, 1],
+    ["Max redirects", input.maxRedirects, 0],
+    ["High latency threshold", input.highLatencyThreshold, 1],
+    ["Down alert duration", input.downThresholdDurationSeconds, 1],
+    ["Warning latency threshold", input.latencyWarningThresholdMs, 1],
+    ["Warning duration", input.latencyWarningDurationSeconds, 1],
+  ]
+  for (const [label, raw, min] of numericFields) {
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < min) {
+      return `${label} must be a number${min > 0 ? ` of at least ${min}` : ""}`
+    }
+  }
+
   return null
 }
 
 export function buildUptimeCreatePayload(input: {
   organizationId: number
-  name: string
-  target: string
-  interval?: number
+  form: UptimeMonitorFormInput
   type?: UptimeMonitorType
 }): {
   organizationId: number
@@ -350,13 +733,44 @@ export function buildUptimeCreatePayload(input: {
   target: string
   name: string
   interval: number
+  config: Record<string, unknown>
+  alerting_rules: UptimeAlertingRules
+  notificationEmail: string | null
 } {
+  const interval = Math.max(
+    UPTIME_INTERVAL_MIN,
+    Math.min(UPTIME_INTERVAL_MAX, Number(input.form.interval) || UPTIME_INTERVAL_DEFAULT),
+  )
   return {
     organizationId: input.organizationId,
     type: input.type ?? "http",
-    target: normalizeUptimeTarget(input.target),
-    name: input.name.trim(),
-    interval: Math.max(UPTIME_INTERVAL_MIN, Math.min(UPTIME_INTERVAL_MAX, input.interval ?? UPTIME_INTERVAL_DEFAULT)),
+    target: normalizeUptimeTarget(input.form.target),
+    name: input.form.name.trim(),
+    interval,
+    config: buildUptimeConfigFromForm(input.form),
+    alerting_rules: buildUptimeAlertingRulesFromForm(input.form),
+    notificationEmail: normalizeNotificationEmailForApi(input.form.notificationEmail),
+  }
+}
+
+export function buildUptimeUpdatePayload(form: UptimeMonitorFormInput): {
+  name: string
+  target: string
+  interval: number
+  config: Record<string, unknown>
+  alerting_rules: UptimeAlertingRules
+  notificationEmail: string | null
+} {
+  return {
+    name: form.name.trim(),
+    target: normalizeUptimeTarget(form.target),
+    interval: Math.max(
+      UPTIME_INTERVAL_MIN,
+      Math.min(UPTIME_INTERVAL_MAX, Number(form.interval) || UPTIME_INTERVAL_DEFAULT),
+    ),
+    config: buildUptimeConfigFromForm(form),
+    alerting_rules: buildUptimeAlertingRulesFromForm(form),
+    notificationEmail: normalizeNotificationEmailForApi(form.notificationEmail),
   }
 }
 
@@ -529,6 +943,49 @@ export const UPTIME_ANALYTICS_PERIODS: { id: UptimeAnalyticsPeriod; label: strin
   { id: "30d", label: "Last 30 days" },
 ]
 
+/** Expected heartbeat bar count per analytics period (matches CC Monitor). */
+export function getHeartbeatBucketLimit(period: UptimeAnalyticsPeriod): number {
+  switch (period) {
+    case "realtime":
+    case "30m":
+    case "30d":
+      return 30
+    case "24h":
+      return 24
+    case "7d":
+      return 7
+    default:
+      return 30
+  }
+}
+
+export function getHeartbeatPeriodSummaryLabel(period: UptimeAnalyticsPeriod): string {
+  switch (period) {
+    case "realtime":
+      return "real-time logs"
+    case "30m":
+      return "the last 30 minutes"
+    case "24h":
+      return "the last 24 hours"
+    case "7d":
+      return "the last 7 days"
+    case "30d":
+      return "the last 30 days"
+    default:
+      return "selected period"
+  }
+}
+
+export function normalizeHeartbeatBuckets(
+  buckets: UptimeHeartbeatBucket[] | undefined,
+  period: UptimeAnalyticsPeriod,
+): UptimeHeartbeatBucket[] {
+  const limit = getHeartbeatBucketLimit(period)
+  if (!buckets?.length) return []
+  if (buckets.length <= limit) return buckets
+  return buckets.slice(-limit)
+}
+
 export function formatCheckStatusLabel(isUp: boolean): string {
   return isUp ? "Online" : "Offline"
 }
@@ -536,6 +993,7 @@ export function formatCheckStatusLabel(isUp: boolean): string {
 export function getOperationalStatusLabel(status: UptimeMonitorStatus): string {
   if (status === "up") return "Up"
   if (status === "down") return "Down"
+  if (status === "warning") return "Warning"
   if (status === "paused") return "Paused"
   return "Pending"
 }
@@ -543,6 +1001,7 @@ export function getOperationalStatusLabel(status: UptimeMonitorStatus): string {
 export function getStatusDotClass(status: UptimeMonitorStatus): string {
   if (status === "up") return "bg-emerald-500"
   if (status === "down") return "bg-rose-500"
+  if (status === "warning") return "bg-amber-500"
   if (status === "paused") return "bg-slate-400"
   return "bg-amber-500"
 }
@@ -550,6 +1009,7 @@ export function getStatusDotClass(status: UptimeMonitorStatus): string {
 export function getSidebarStatusTextClass(status: UptimeMonitorStatus): string {
   if (status === "up") return "text-emerald-400"
   if (status === "down") return "text-rose-400"
+  if (status === "warning") return "text-amber-400"
   if (status === "paused") return "text-slate-300"
   return "text-amber-400"
 }
@@ -628,17 +1088,17 @@ export function mergeUptimeMonitorSocketUpdate(
 ): UptimeMonitor {
   const nested = payload.monitor
   if (nested && typeof nested === "object") {
-    return {
+    return normalizeUptimeMonitor({
       ...current,
       ...nested,
       id: current.id,
       organizationId: current.organizationId,
-    }
+    })
   }
 
-  return {
+  return normalizeUptimeMonitor({
     ...current,
-    ...(payload.status != null ? { status: payload.status } : {}),
+    ...(payload.status != null ? { status: normalizeUptimeMonitorStatus(String(payload.status)) } : {}),
     ...(typeof payload.isPaused === "boolean" ? { isPaused: payload.isPaused } : {}),
     ...(payload.lastCheckedAt !== undefined ? { lastCheckedAt: payload.lastCheckedAt } : {}),
     ...(payload.lastError !== undefined ? { lastError: payload.lastError } : {}),
@@ -646,5 +1106,5 @@ export function mergeUptimeMonitorSocketUpdate(
     ...(payload.target !== undefined ? { target: payload.target } : {}),
     ...(typeof payload.interval === "number" ? { interval: payload.interval } : {}),
     ...(payload.ccMonitorUuid !== undefined ? { ccMonitorUuid: payload.ccMonitorUuid } : {}),
-  }
+  })
 }

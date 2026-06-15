@@ -20,26 +20,35 @@ import {
   buildPartialCreateNotice,
   buildPausedMonitorNotice,
   buildUptimeCreatePayload,
+  buildUptimeUpdatePayload,
+  computeUptimeMonitorStats,
+  createDefaultUptimeFormInput,
   findMonitorByTarget,
   findOrphanAfterFailedCreate,
   getDisplayStatus,
+  getHeartbeatBucketLimit,
   getMonitorDisplayName,
   getMonitorIdFromResponse,
   isPartiallyProvisionedMonitor,
   mergeUptimeMonitorSocketUpdate,
+  normalizeUptimeMonitor,
+  normalizeUptimeMonitorStatus,
   normalizeUptimeTarget,
+  parseUptimeConfigSchema,
   parseUptimeLogsResponse,
   resolveUptimeMonitorSocketId,
   resolveUptimeMonitorSocketOrgId,
   parseUptimeApiError,
-  UPTIME_INTERVAL_DEFAULT,
+  uptimeMonitorToFormInput,
   UPTIME_LIST_REFRESH_MS,
   uptimeIntervalToMs,
   validateUptimeMonitorForm,
   type UptimeAnalytics,
   type UptimeAnalyticsPeriod,
+  type UptimeConfigSchemaDefaults,
   type UptimeGroupedIncident,
   type UptimeMonitor,
+  type UptimeMonitorFormInput,
   type UptimeStatusFilter,
   type UptimeUserError,
 } from "@/lib/uptime-monitoring"
@@ -67,9 +76,10 @@ export default function UptimeMonitoringPage() {
   const { selectedOrganizations } = useCubeSightUI()
   const { isInternalActor, isClientActor, canManageUptimeMonitors } = useCubeSightRbac()
 
-  const [monitorName, setMonitorName] = useState("")
-  const [target, setTarget] = useState("")
-  const [interval, setInterval] = useState(String(UPTIME_INTERVAL_DEFAULT))
+  const [monitorForm, setMonitorForm] = useState<UptimeMonitorFormInput>(() => createDefaultUptimeFormInput())
+  const [configSchema, setConfigSchema] = useState<UptimeConfigSchemaDefaults | null>(null)
+  const [schemaLoading, setSchemaLoading] = useState(false)
+  const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<UptimeStatusFilter>("all")
   const [analyticsPeriod, setAnalyticsPeriod] = useState<UptimeAnalyticsPeriod>("realtime")
@@ -85,7 +95,9 @@ export default function UptimeMonitoringPage() {
   const [formError, setFormError] = useState<UptimeUserError | null>(null)
   const [loading, setLoading] = useState(true)
   const [isSavingMonitor, setIsSavingMonitor] = useState(false)
-  const [activeActionByMonitor, setActiveActionByMonitor] = useState<Record<number, "pause" | "resume" | "delete" | null>>({})
+  const [activeActionByMonitor, setActiveActionByMonitor] = useState<
+    Record<number, "edit" | "pause" | "resume" | "delete" | null>
+  >({})
   const [deepLinkHandled, setDeepLinkHandled] = useState(false)
   const [incidentCountMap, setIncidentCountMap] = useState<Record<number, number>>({})
   const pollInFlightRef = useRef(false)
@@ -151,7 +163,7 @@ export default function UptimeMonitoringPage() {
         return
       }
       const payload = list.data as PaginatedUptimeMonitors
-      setMonitors(Array.isArray(payload.data) ? payload.data : [])
+      setMonitors((Array.isArray(payload.data) ? payload.data : []).map(normalizeUptimeMonitor))
     } catch (e) {
       setMonitors([])
       setPageError(parseUptimeApiError(e instanceof Error ? e.message : "Failed to load monitors"))
@@ -167,7 +179,7 @@ export default function UptimeMonitoringPage() {
       const list = await apiClient.get(`/uptime-monitoring?${query}`, undefined, true)
       if (!list.error && list.data) {
         const payload = list.data as PaginatedUptimeMonitors
-        setMonitors(Array.isArray(payload.data) ? payload.data : [])
+        setMonitors((Array.isArray(payload.data) ? payload.data : []).map(normalizeUptimeMonitor))
       }
     } catch {
       // Background refresh — no user-facing error.
@@ -185,26 +197,41 @@ export default function UptimeMonitoringPage() {
         )
         const data = res.data as UptimeAnalytics | null
         const count = data?.summary?.incidents_count ?? data?.incidents?.length ?? 0
-        return [m.id, count] as const
+        const liveStatus = data?.monitor_details?.status
+        return [m.id, { count, liveStatus }] as const
       }),
     )
-    setIncidentCountMap(Object.fromEntries(entries))
+    setIncidentCountMap(Object.fromEntries(entries.map(([id, entry]) => [id, entry.count])))
+    setMonitors((prev) =>
+      prev.map((monitor) => {
+        const entry = entries.find(([id]) => id === monitor.id)?.[1]
+        if (!entry?.liveStatus || monitor.isPaused) return monitor
+        const nextStatus = normalizeUptimeMonitorStatus(entry.liveStatus)
+        return nextStatus === monitor.status ? monitor : { ...monitor, status: nextStatus }
+      }),
+    )
   }, [hasSingleOrganizationSelection, monitors])
 
   const fetchMonitorDetail = useCallback(async (monitorId: number, period: UptimeAnalyticsPeriod, forceFresh = false) => {
     const ts = forceFresh ? `&_ts=${Date.now()}` : ""
+    const heartbeatLimit = getHeartbeatBucketLimit(period)
     const [detailRes, analyticsRes, logsRes] = await Promise.all([
       apiClient.get(`/uptime-monitoring/${monitorId}?refresh=true${ts}`, undefined, true),
-      apiClient.get(`/uptime-monitoring/${monitorId}/analytics?period=${period}&limit=30${ts}`, undefined, true),
+      apiClient.get(`/uptime-monitoring/${monitorId}/analytics?period=${period}&limit=${heartbeatLimit}${ts}`, undefined, true),
       apiClient.get(`/uptime-monitoring/${monitorId}/logs?period=${period}&limit=100${ts}`, undefined, true),
     ])
 
     if (detailRes.data) {
-      const monitor = detailRes.data as UptimeMonitor
+      const monitor = normalizeUptimeMonitor(detailRes.data as UptimeMonitor)
+      const analytics = analyticsRes.data as UptimeAnalytics | undefined
+      const liveStatus = analytics?.monitor_details?.status
+      const merged = liveStatus && !monitor.isPaused
+        ? normalizeUptimeMonitor({ ...monitor, status: normalizeUptimeMonitorStatus(liveStatus) })
+        : monitor
       setMonitors((prev) => {
         const exists = prev.some((item) => item.id === monitorId)
-        if (exists) return prev.map((item) => (item.id === monitorId ? monitor : item))
-        return [monitor, ...prev]
+        if (exists) return prev.map((item) => (item.id === monitorId ? merged : item))
+        return [merged, ...prev]
       })
     }
 
@@ -348,19 +375,7 @@ export default function UptimeMonitoringPage() {
     })
   }, [monitors, search, statusFilter])
 
-  const stats = useMemo(() => {
-    const operational = monitors.filter((m) => !m.isPaused && m.status === "up").length
-    const down = monitors.filter((m) => !m.isPaused && m.status === "down").length
-    const paused = monitors.filter((m) => m.isPaused).length
-    const running = monitors.length - paused
-    return {
-      total: monitors.length,
-      operational,
-      down,
-      paused,
-      running,
-    }
-  }, [monitors])
+  const stats = useMemo(() => computeUptimeMonitorStats(monitors), [monitors])
 
   useEffect(() => {
     const monitorParam = searchParams.get("monitor")
@@ -451,7 +466,24 @@ export default function UptimeMonitoringPage() {
     return findOrphanAfterFailedCreate(rows, { name: trimmedName, target: normalizedTarget })
   }
 
-  const onCreate = async () => {
+  const loadConfigSchema = useCallback(async () => {
+    setSchemaLoading(true)
+    try {
+      const res = await apiClient.get("/uptime-monitoring/schema/config", undefined, true)
+      if (!res.error && res.data) {
+        const parsed = parseUptimeConfigSchema(res.data)
+        setConfigSchema(parsed)
+        return parsed
+      }
+    } finally {
+      setSchemaLoading(false)
+    }
+    const fallback = parseUptimeConfigSchema(null)
+    setConfigSchema(fallback)
+    return fallback
+  }, [])
+
+  const onCreateOrUpdate = async () => {
     if (!canManageUptimeMonitors) return
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
       return showActionToast({
@@ -461,21 +493,23 @@ export default function UptimeMonitoringPage() {
         isBackendIssue: false,
       })
     }
-    if (isInternalActor) {
-      const billingOrg = await uptimeCredits.ensureBillingOrg()
-      if (billingOrg == null) return
-      const billingSub = await uptimeCredits.ensureBillingSubscription()
-      if (billingSub == null && uptimeCredits.needsSubscriptionPick) return
+    if (!editingMonitorId) {
+      if (isInternalActor) {
+        const billingOrg = await uptimeCredits.ensureBillingOrg()
+        if (billingOrg == null) return
+        const billingSub = await uptimeCredits.ensureBillingSubscription()
+        if (billingSub == null && uptimeCredits.needsSubscriptionPick) return
+      }
+      const remaining = await uptimeCredits.getRemainingForPrecheck()
+      if (remaining != null && remaining <= 0) {
+        toast.error("No uptime monitor slots remaining", {
+          description:
+            "You have reached the uptime monitor limit for this subscription. Contact your administrator to request more.",
+        })
+        return
+      }
     }
-    const remaining = await uptimeCredits.getRemainingForPrecheck()
-    if (remaining != null && remaining <= 0) {
-      toast.error("No uptime monitor slots remaining", {
-        description:
-          "You have reached the uptime monitor limit for this subscription. Contact your administrator to request more.",
-      })
-      return
-    }
-    const validationMessage = validateUptimeMonitorForm({ name: monitorName, target, interval })
+    const validationMessage = validateUptimeMonitorForm(monitorForm)
     if (validationMessage) {
       setFormError({
         kind: "validation",
@@ -489,14 +523,32 @@ export default function UptimeMonitoringPage() {
     setIsSavingMonitor(true)
     setFormError(null)
     setPageWarning(null)
-    const normalizedTarget = normalizeUptimeTarget(target)
-    const trimmedName = monitorName.trim()
+    const normalizedTarget = normalizeUptimeTarget(monitorForm.target)
+    const trimmedName = monitorForm.name.trim()
     try {
+      if (editingMonitorId) {
+        const payload = buildUptimeUpdatePayload(monitorForm)
+        const res = await apiClient.patch(`/uptime-monitoring/${editingMonitorId}`, payload, undefined, true)
+        if (res.error) {
+          setFormError(parseUptimeApiError(res.error, res.status))
+          return
+        }
+        const detailRes = await apiClient.get(`/uptime-monitoring/${editingMonitorId}?refresh=true`, undefined, true)
+        if (detailRes.data) {
+          const updated = detailRes.data as UptimeMonitor
+          setMonitors((prev) => prev.map((item) => (item.id === editingMonitorId ? updated : item)))
+        }
+        setSelectedMonitorId(editingMonitorId)
+        await loadMonitorExtras(editingMonitorId, analyticsPeriod, true)
+        scheduleMonitorSync(editingMonitorId)
+        onCancelCreate()
+        toast.success("Monitor updated")
+        return
+      }
+
       const payload = buildUptimeCreatePayload({
         organizationId: selectedOrgNumericId,
-        name: monitorName,
-        target,
-        interval: Number(interval),
+        form: monitorForm,
       })
       const res = await apiClient.post("/uptime-monitoring", payload, undefined, true)
       if (res.error) {
@@ -569,6 +621,27 @@ export default function UptimeMonitoringPage() {
     }
   }
 
+  const onEdit = async (id: number) => {
+    if (!canManageUptimeMonitors || !hasSingleOrganizationSelection) return
+    setActiveActionByMonitor((prev) => ({ ...prev, [id]: "edit" }))
+    try {
+      const response = await apiClient.get(`/uptime-monitoring/${id}?refresh=true`, undefined, true)
+      if (response.error || !response.data) {
+        showActionToast(parseUptimeApiError(response.error, response.status))
+        return
+      }
+      const monitor = response.data as UptimeMonitor
+      setEditingMonitorId(id)
+      setMonitorForm(uptimeMonitorToFormInput(monitor))
+      setFormError(null)
+      setPageWarning(null)
+      setIsMonitorDialogOpen(true)
+      void loadConfigSchema()
+    } finally {
+      setActiveActionByMonitor((prev) => ({ ...prev, [id]: null }))
+    }
+  }
+
   const onTogglePause = async (id: number, isPaused: boolean) => {
     if (!canManageUptimeMonitors || !hasSingleOrganizationSelection) return
     const action = isPaused ? "resume" : "pause"
@@ -616,9 +689,8 @@ export default function UptimeMonitoringPage() {
   }
 
   const onCancelCreate = () => {
-    setMonitorName("")
-    setTarget("")
-    setInterval(String(UPTIME_INTERVAL_DEFAULT))
+    setEditingMonitorId(null)
+    setMonitorForm(createDefaultUptimeFormInput(configSchema))
     setFormError(null)
     setIsMonitorDialogOpen(false)
   }
@@ -638,12 +710,12 @@ export default function UptimeMonitoringPage() {
       })
       return
     }
-    setMonitorName("")
-    setTarget("")
-    setInterval(String(UPTIME_INTERVAL_DEFAULT))
+    setEditingMonitorId(null)
     setFormError(null)
     setPageWarning(null)
     setIsMonitorDialogOpen(true)
+    const schema = await loadConfigSchema()
+    setMonitorForm(createDefaultUptimeFormInput(schema))
   }
 
   return (
@@ -736,6 +808,7 @@ export default function UptimeMonitoringPage() {
                 <UptimeStatsRow
                   total={stats.total}
                   operational={stats.operational}
+                  warning={stats.warning}
                   down={stats.down}
                   paused={stats.paused}
                 />
@@ -762,9 +835,9 @@ export default function UptimeMonitoringPage() {
                       period={analyticsPeriod}
                       onPeriodChange={setAnalyticsPeriod}
                       activeAction={activeActionByMonitor[selectedMonitor.id] ?? null}
+                      onEdit={() => void onEdit(selectedMonitor.id)}
                       onTogglePause={() => void onTogglePause(selectedMonitor.id, selectedMonitor.isPaused)}
                       onDelete={() => void onDelete(selectedMonitor.id)}
-                      showInternalMetadata={isInternalActor}
                     />
                   ) : (
                     <UptimeSelectMonitorEmpty />
@@ -776,24 +849,28 @@ export default function UptimeMonitoringPage() {
             <UptimeMonitorFormDialog
               open={isMonitorDialogOpen}
               onOpenChange={setIsMonitorDialogOpen}
-              canManage={hasSingleOrganizationSelection && canManageUptimeMonitors && canAddUptimeMonitor}
+              editingId={editingMonitorId}
+              canManage={
+                hasSingleOrganizationSelection &&
+                canManageUptimeMonitors &&
+                (editingMonitorId != null || canAddUptimeMonitor)
+              }
               creditsLoading={uptimeCredits.creditLoading}
               creditsRemaining={
-                uptimeCredits.creditSummary != null && !uptimeCredits.creditSummary.unlimited
+                editingMonitorId == null &&
+                uptimeCredits.creditSummary != null &&
+                !uptimeCredits.creditSummary.unlimited
                   ? uptimeMonitorSlotsRemaining
                   : null
               }
               organizationLabel={organizationLabel}
-              monitorName={monitorName}
-              setMonitorName={setMonitorName}
-              target={target}
-              setTarget={setTarget}
-              interval={interval}
-              setInterval={setInterval}
+              form={monitorForm}
+              onFormChange={setMonitorForm}
+              schemaLoading={schemaLoading}
               isSaving={isSavingMonitor}
               formError={formError ? { title: formError.title, description: formError.description } : null}
               onCancel={onCancelCreate}
-              onSubmit={() => void onCreate()}
+              onSubmit={() => void onCreateOrUpdate()}
             />
             </div>
         </main>

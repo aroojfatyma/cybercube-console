@@ -31,6 +31,7 @@ import { uptimeType } from "./uptime-typography"
 
 const STATUS_FILTER_OPTIONS: { id: UptimeStatusFilter; label: string }[] = [
   { id: "up", label: "Up" },
+  { id: "warning", label: "Warning" },
   { id: "down", label: "Down" },
   { id: "paused", label: "Paused" },
   { id: "pending", label: "Pending" },

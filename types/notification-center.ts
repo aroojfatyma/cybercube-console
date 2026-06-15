@@ -87,6 +87,8 @@ export const CUBESIGHT_EVENTS_FALLBACK: NotificationEventOption[] = [
   { id: "NEW_ASSIGNMENT", key: "NEW_ASSIGNMENT", label: "New Assignment", description: "Remediation workflow assigned." },
   { id: "UPTIME_INCIDENT_DETECTED", key: "UPTIME_INCIDENT_DETECTED", label: "Uptime Incident Detected", description: "An uptime monitor reports the target is down." },
   { id: "UPTIME_INCIDENT_RESOLVED", key: "UPTIME_INCIDENT_RESOLVED", label: "Uptime Incident Resolved", description: "An uptime monitor reports the target is back up." },
+  { id: "UPTIME_WARNING_DETECTED", key: "UPTIME_WARNING_DETECTED", label: "Uptime Warning Detected", description: "An uptime monitor reports sustained high latency or degraded performance." },
+  { id: "UPTIME_WARNING_RESOLVED", key: "UPTIME_WARNING_RESOLVED", label: "Uptime Warning Resolved", description: "An uptime monitor reports latency or performance is back to normal." },
 ]
 
 export interface CubeIntelAdversaryClaimConditions {

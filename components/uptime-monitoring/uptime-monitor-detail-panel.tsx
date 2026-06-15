@@ -4,12 +4,19 @@ import { useEffect, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   formatCheckResultLabel,
   formatCheckStatusLabel,
   formatDateTime,
+  formatGroupedIncidentDuration,
   formatIncidentResult,
   formatIntervalLabel,
   formatLatency,
@@ -29,7 +36,7 @@ import {
   type UptimeMonitor,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
-import { Loader2, Pause, Play, Trash2 } from "lucide-react"
+import { Loader2, MoreVertical, Pause, Pencil, Play, Trash2 } from "lucide-react"
 import { UptimeLatencyChart } from "./uptime-latency-chart"
 import { UptimeLiveStatusBar } from "./uptime-live-status-bar"
 import { uptimeType } from "./uptime-typography"
@@ -42,10 +49,10 @@ type UptimeMonitorDetailPanelProps = {
   logsLoading: boolean
   period: UptimeAnalyticsPeriod
   onPeriodChange: (period: UptimeAnalyticsPeriod) => void
-  activeAction: "pause" | "resume" | "delete" | null
+  activeAction: "edit" | "pause" | "resume" | "delete" | null
+  onEdit: () => void
   onTogglePause: () => void
   onDelete: () => void
-  showInternalMetadata?: boolean
 }
 
 export function UptimeMonitorDetailPanel({
@@ -57,9 +64,9 @@ export function UptimeMonitorDetailPanel({
   period,
   onPeriodChange,
   activeAction,
+  onEdit,
   onTogglePause,
   onDelete,
-  showInternalMetadata = false,
 }: UptimeMonitorDetailPanelProps) {
   const [tab, setTab] = useState("checks")
   const [showAllChecks, setShowAllChecks] = useState(false)
@@ -79,26 +86,22 @@ export function UptimeMonitorDetailPanel({
       ? "text-emerald-400"
       : displayStatus === "down"
         ? "text-rose-400"
-        : displayStatus === "paused"
-          ? "text-slate-300"
-          : "text-amber-400"
+        : displayStatus === "warning"
+          ? "text-amber-400"
+          : displayStatus === "paused"
+            ? "text-slate-300"
+            : "text-amber-400"
 
   return (
     <div className={cn("flex min-h-[37.5rem] flex-col rounded-xl border border-border/70 bg-card shadow-sm")}>
       <div className="border-b border-border/60 px-5 py-4">
-        {showInternalMetadata ? (
-          <p className={uptimeType.meta}>Monitor UUID: {monitor.ccMonitorUuid || "—"}</p>
-        ) : null}
-        <h2
-          className={cn(
-            "break-all text-xl font-semibold text-primary sm:text-2xl",
-            showInternalMetadata && "mt-1",
-          )}
-        >
+        <h2 className="break-all text-xl font-semibold text-primary sm:text-2xl">
           {monitor.target}
         </h2>
-        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className={cn("min-w-0", uptimeType.bodyMuted)}>{getMonitorDisplayName(monitor)}</p>
+        <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <p className={cn("min-w-0", uptimeType.bodyMuted)}>{getMonitorDisplayName(monitor)}</p>
+          </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             <Select value={period} onValueChange={(v) => onPeriodChange(v as UptimeAnalyticsPeriod)}>
@@ -135,6 +138,31 @@ export function UptimeMonitorDetailPanel({
               {activeAction === "delete" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash2 className="mr-2 h-4 w-4" />}
               Delete
             </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 border-border/80 bg-muted/20"
+                  disabled={Boolean(activeAction)}
+                  aria-label={`More actions for ${getMonitorDisplayName(monitor)}`}
+                >
+                  {activeAction === "edit" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <MoreVertical className="h-4 w-4" />
+                  )}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[9.5rem]">
+                <DropdownMenuItem disabled={Boolean(activeAction)} onClick={onEdit}>
+                  <Pencil className="h-4 w-4" />
+                  Edit
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -175,6 +203,7 @@ export function UptimeMonitorDetailPanel({
                   buckets={analytics?.heartbeat}
                   uptimePercentage={summary?.uptime_percentage}
                   recentLogs={recentLogs}
+                  period={period}
                 />
               )}
             </CardContent>
@@ -291,7 +320,7 @@ export function UptimeMonitorDetailPanel({
                       <Badge variant="outline" className={cn("text-xs capitalize", incidentBadgeClass(incident.type))}>
                         {incident.type}
                       </Badge>
-                      <span className={uptimeType.meta}>{incident.duration_formatted}</span>
+                      <span className={uptimeType.meta}>{formatGroupedIncidentDuration(incident)}</span>
                     </div>
                     <p className={cn("mt-2", uptimeType.tableCell)}>
                       {formatDateTime(incident.start_time)} → {formatDateTime(incident.end_time)}

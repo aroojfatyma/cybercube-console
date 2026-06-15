@@ -6,8 +6,12 @@ import {
   formatHeartbeatLatency,
   formatHeartbeatTooltipTime,
   formatUptimePercentage,
+  getHeartbeatBucketLimit,
+  getHeartbeatPeriodSummaryLabel,
   getHeartbeatBarClass,
+  normalizeHeartbeatBuckets,
   type UptimeAnalytics,
+  type UptimeAnalyticsPeriod,
   type UptimeRecentLog,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
@@ -18,6 +22,7 @@ type UptimeLiveStatusBarProps = {
   buckets: UptimeAnalytics["heartbeat"]
   uptimePercentage?: number
   recentLogs?: UptimeRecentLog[]
+  period: UptimeAnalyticsPeriod
 }
 
 function HeartbeatTooltipRow({ label, value }: { label: string; value: string }) {
@@ -29,12 +34,15 @@ function HeartbeatTooltipRow({ label, value }: { label: string; value: string })
   )
 }
 
-export function UptimeLiveStatusBar({ buckets, uptimePercentage, recentLogs = [] }: UptimeLiveStatusBarProps) {
-  if (!buckets?.length) {
+export function UptimeLiveStatusBar({ buckets, uptimePercentage, recentLogs = [], period }: UptimeLiveStatusBarProps) {
+  const bucketLimit = getHeartbeatBucketLimit(period)
+  const displayBuckets = normalizeHeartbeatBuckets(buckets, period)
+
+  if (!displayBuckets.length) {
     return (
       <div className="space-y-2">
         <div className="flex h-10 items-center gap-0.5">
-          {Array.from({ length: 30 }).map((_, idx) => (
+          {Array.from({ length: bucketLimit }).map((_, idx) => (
             <div key={idx} className="h-9 min-w-[4px] flex-1 rounded-full bg-muted/50" />
           ))}
         </div>
@@ -47,7 +55,7 @@ export function UptimeLiveStatusBar({ buckets, uptimePercentage, recentLogs = []
     <div className="space-y-2">
       <TooltipProvider delayDuration={0}>
         <div className="flex h-10 items-center gap-0.5">
-          {buckets.map((bucket, idx) => {
+          {displayBuckets.map((bucket, idx) => {
             const statusCode = findHeartbeatStatusCode(bucket, recentLogs)
             const checksLabel =
               bucket.total_checks > 0 ? `${bucket.up_checks} / ${bucket.total_checks}` : "—"
@@ -84,7 +92,7 @@ export function UptimeLiveStatusBar({ buckets, uptimePercentage, recentLogs = []
         </div>
       </TooltipProvider>
       <p className={uptimeType.meta}>
-        Aggregated over real-time logs · {formatUptimePercentage(uptimePercentage)} uptime
+        Aggregated over {getHeartbeatPeriodSummaryLabel(period)} · {formatUptimePercentage(uptimePercentage)} uptime
       </p>
     </div>
   )
