@@ -41,8 +41,8 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   '/auth/profile': CacheType.NO_CACHE,
   '/auth/totp': CacheType.NO_CACHE,
   
-  // Organizations - medium cache (changes occasionally)
-  '/organizations': CacheType.MEDIUM,
+  // Organizations - user-scoped; must reflect per-user org bindings immediately
+  '/organizations': CacheType.NO_CACHE,
   
   // Assets - medium cache (can change frequently)
   '/cs-domains': CacheType.MEDIUM,

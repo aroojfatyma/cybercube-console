@@ -244,6 +244,6 @@ export function getUserRowMenuState(user: {
   const deactivated = isUserStatusDeactivated(display)
   return {
     showResendInvite: invited && !deactivated,
-    showDisable: !invited,
+    showDisable: !deactivated,
   }
 }

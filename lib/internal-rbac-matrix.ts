@@ -379,25 +379,54 @@ export function isInternalTraineeRole(roleInternal: string | null | undefined): 
   return String(roleInternal ?? '').toLowerCase() === 'internal_trainee'
 }
 
-/** When roleInternal is missing, infer from stored overrides. */
+/** When roleInternal is missing, infer from stored overrides (legacy users only). */
 export function inferInternalRoleFromOverrides(
   overrides: InternalPermissionOverrides | null | undefined,
 ): InternalRbacRoleKey | null {
   if (!overrides || typeof overrides !== 'object') return null
+  const keys = Object.keys(overrides)
+  if (keys.length === 0) return null
+
   for (const perm of INTERNAL_RBAC_PERMISSIONS) {
     if (!Object.prototype.hasOwnProperty.call(overrides, perm.key)) continue
     if (perm.analyst === 'no' && perm.adminAnalyst === 'optional') {
       return 'admin_analyst'
     }
   }
-  for (const perm of INTERNAL_RBAC_PERMISSIONS) {
-    if (!Object.prototype.hasOwnProperty.call(overrides, perm.key)) continue
-    if (perm.adminAnalyst === 'yes' && perm.analyst === 'optional') {
-      return 'analyst'
-    }
+
+  const hasAdminAnalystOnlyOptional = keys.some((key) => {
+    const perm = permissionByKey.get(key)
+    return perm && perm.analyst === 'no' && perm.adminAnalyst === 'optional'
+  })
+  if (!hasAdminAnalystOnlyOptional) {
+    const hasTraineeOptionalGrant = keys.some((key) => {
+      const perm = permissionByKey.get(key)
+      return (
+        perm &&
+        perm.analyst === 'optional' &&
+        perm.adminAnalyst === 'yes' &&
+        overrides[key] === true
+      )
+    })
+    if (hasTraineeOptionalGrant) return 'analyst'
   }
-  if (Object.keys(overrides).length > 0) return 'admin_analyst'
-  return null
+
+  return 'admin_analyst'
+}
+
+function resolveConfigurablePermissionGrant(
+  permissionKey: string,
+  defaultForRole: RoleDefault,
+  overrides: InternalPermissionOverrides | null | undefined,
+): boolean {
+  if (defaultForRole === 'no') return false
+  if (defaultForRole === 'yes' || defaultForRole === 'optional') {
+    if (overrides && Object.prototype.hasOwnProperty.call(overrides, permissionKey)) {
+      return Boolean(overrides[permissionKey])
+    }
+    return defaultForRole === 'yes'
+  }
+  return false
 }
 
 export function resolveEffectiveInternalRoleKey(
@@ -425,9 +454,7 @@ export function isInternalPermissionGranted(
 
   const defaultForRole = getPermissionDefault(permissionKey, roleKey)
   if (!defaultForRole) return false
-  if (defaultForRole === 'yes') return true
-  if (defaultForRole === 'no') return false
-  return Boolean(overrides?.[permissionKey])
+  return resolveConfigurablePermissionGrant(permissionKey, defaultForRole, overrides)
 }
 
 export function resolveInternalGrantedPermissionKeys(
@@ -445,19 +472,22 @@ export function getPermissionsByCategory(category: InternalRbacCategory): Intern
   return INTERNAL_RBAC_PERMISSIONS.filter((p) => p.category === category)
 }
 
-/** Default overrides for optional permissions (least privilege: denied until granted). */
+/** Role template defaults for every permission the admin can configure (yes + optional). */
 export function createDefaultPermissionOverrides(displayRole: string): InternalPermissionOverrides {
   const roleKey = displayRoleToRbacKey(displayRole)
   const overrides: InternalPermissionOverrides = {}
   for (const perm of INTERNAL_RBAC_PERMISSIONS) {
-    if (perm[roleColumn(roleKey)] === 'optional') {
+    const defaultForRole = perm[roleColumn(roleKey)]
+    if (defaultForRole === 'yes') {
+      overrides[perm.key] = true
+    } else if (defaultForRole === 'optional') {
       overrides[perm.key] = false
     }
   }
   return overrides
 }
 
-/** Keep only optional keys valid for the role; coerce to boolean. */
+/** Keep configurable keys for the role; coerce to boolean with role-template fallbacks. */
 export function sanitizePermissionOverrides(
   displayRole: string,
   overrides: InternalPermissionOverrides | null | undefined,
@@ -468,8 +498,11 @@ export function sanitizePermissionOverrides(
     return createDefaultPermissionOverrides(displayRole)
   }
   for (const perm of INTERNAL_RBAC_PERMISSIONS) {
-    if (perm[roleColumn(roleKey)] !== 'optional') continue
-    sanitized[perm.key] = Boolean(overrides[perm.key])
+    const defaultForRole = perm[roleColumn(roleKey)]
+    if (defaultForRole !== 'yes' && defaultForRole !== 'optional') continue
+    sanitized[perm.key] = Object.prototype.hasOwnProperty.call(overrides, perm.key)
+      ? Boolean(overrides[perm.key])
+      : defaultForRole === 'yes'
   }
   return sanitized
 }
@@ -483,9 +516,8 @@ export function isPermissionGranted(
   const def = permissionByKey.get(permissionKey)
   if (!def) return false
   const defaultForRole = def[roleColumn(roleKey)]
-  if (defaultForRole === 'yes') return true
-  if (defaultForRole === 'no') return false
-  return Boolean(overrides[permissionKey])
+  if (!defaultForRole) return false
+  return resolveConfigurablePermissionGrant(permissionKey, defaultForRole, overrides)
 }
 
 export function resolveGrantedPermissionKeys(
@@ -498,9 +530,9 @@ export function resolveGrantedPermissionKeys(
 }
 
 export type InternalPermissionStats = {
-  optionalTotal: number
-  optionalGranted: number
-  lockedGranted: number
+  configurableTotal: number
+  grantedCount: number
+  customizedCount: number
   lockedDenied: number
 }
 
@@ -509,29 +541,38 @@ export function summarizePermissionStats(
   overrides: InternalPermissionOverrides,
 ): InternalPermissionStats {
   const roleKey = displayRoleToRbacKey(displayRole)
-  let optionalTotal = 0
-  let optionalGranted = 0
-  let lockedGranted = 0
+  let configurableTotal = 0
+  let grantedCount = 0
+  let customizedCount = 0
   let lockedDenied = 0
 
   for (const perm of INTERNAL_RBAC_PERMISSIONS) {
     const defaultForRole = perm[roleColumn(roleKey)]
-    if (defaultForRole === 'optional') {
-      optionalTotal += 1
-      if (overrides[perm.key]) optionalGranted += 1
-    } else if (defaultForRole === 'yes') {
-      lockedGranted += 1
-    } else {
+    if (defaultForRole === 'yes' || defaultForRole === 'optional') {
+      configurableTotal += 1
+      const granted = isPermissionGranted(perm.key, displayRole, overrides)
+      const roleDefaultGranted = defaultForRole === 'yes'
+      if (granted) grantedCount += 1
+      if (granted !== roleDefaultGranted) customizedCount += 1
+    } else if (defaultForRole === 'no') {
       lockedDenied += 1
     }
   }
 
-  return { optionalTotal, optionalGranted, lockedGranted, lockedDenied }
+  return { configurableTotal, grantedCount, customizedCount, lockedDenied }
 }
 
-export function listOptionalPermissionKeys(displayRole: string): string[] {
+export function listConfigurablePermissionKeys(displayRole: string): string[] {
   const roleKey = displayRoleToRbacKey(displayRole)
-  return INTERNAL_RBAC_PERMISSIONS.filter((p) => p[roleColumn(roleKey)] === 'optional').map((p) => p.key)
+  return INTERNAL_RBAC_PERMISSIONS.filter((p) => {
+    const defaultForRole = p[roleColumn(roleKey)]
+    return defaultForRole === 'yes' || defaultForRole === 'optional'
+  }).map((p) => p.key)
+}
+
+/** @deprecated Use listConfigurablePermissionKeys */
+export function listOptionalPermissionKeys(displayRole: string): string[] {
+  return listConfigurablePermissionKeys(displayRole)
 }
 
 /** Permissions step helper copy based on assigned role(s). */
@@ -546,5 +587,5 @@ export function getPermissionsStepDescription(displayRoles: string[]): string {
   if (hasSuperAdmin) {
     return 'Grant optional permissions where needed. Users assigned Super Admin already have full access.'
   }
-  return 'Enable extra capabilities beyond what the selected role includes by default.'
+  return 'Configure capabilities for this user. Defaults match the selected role; enable or disable individual permissions as needed.'
 }

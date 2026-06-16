@@ -33,6 +33,7 @@ import { InternalPermissionsSummary } from "@/components/global-settings/interna
 import {
   createDefaultClientPermissionOverrides,
   getClientPermissionsStepDescription,
+  isClientPermissionGranted,
   sanitizeClientPermissionOverrides,
   type ClientPermissionOverrides,
 } from "@/lib/client-rbac-matrix"
@@ -542,6 +543,7 @@ export default function GlobalUsersPage() {
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
   const latestSubscriptionDetailsIdRef = useRef<string | null>(null)
   const preserveScopeSelectionOnNextFetchRef = useRef(false)
+  const pendingAssignedModuleAccessRef = useRef<Array<{ product: string; subModules: string[] }> | null>(null)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
   const [editOriginalClientSubscriptionId, setEditOriginalClientSubscriptionId] = useState<
@@ -612,8 +614,15 @@ export default function GlobalUsersPage() {
     const total = d.seatTotal ?? d.seatsTotal ?? d.numberOfUsers ?? 0
     return { used, total }
   }, [clientSubscriptionId, subscriptionDetails])
-  // Check seat availability from credit balance (user_seats) instead of subscription fields
-  const seatAvailable = userSeatsBalance !== null && userSeatsBalance > 0
+  // Remaining user_seats credits for the selected subscription (from /credits/balances).
+  const seatsRemaining = userSeatsBalance ?? 0
+  const seatAvailable = userSeatsBalance !== null && seatsRemaining > 0
+  const clientInviteExceedsSeats =
+    !isEditMode && userType === "client" && userSeatsBalance !== null && clientDrafts.length > seatsRemaining
+  const maxClientDraftRows = useMemo(() => {
+    if (isEditMode || userType !== "client" || userSeatsBalance === null) return undefined
+    return Math.max(1, seatsRemaining)
+  }, [isEditMode, userType, userSeatsBalance, seatsRemaining])
   const clientRequiresNewSeat = useMemo(() => {
     if (!isEditMode || !clientSubscriptionId) return false
     if (editOriginalClientSubscriptionId === "") return true
@@ -920,8 +929,22 @@ export default function GlobalUsersPage() {
                 })
               }
             })
+            const assignedModules = pendingAssignedModuleAccessRef.current
+            if (assignedModules && assignedModules.length > 0) {
+              const allowedKeys = new Set<string>()
+              for (const entry of assignedModules) {
+                for (const subModule of entry.subModules ?? []) {
+                  allowedKeys.add(`${entry.product}/${subModule}`)
+                }
+              }
+              for (const key of Object.keys(newModuleBindings)) {
+                newModuleBindings[key] = allowedKeys.has(key)
+              }
+            }
+            pendingAssignedModuleAccessRef.current = null
             setModuleBindings(newModuleBindings)
           } else {
+            pendingAssignedModuleAccessRef.current = null
             setModuleBindings({})
           }
         }
@@ -996,6 +1019,13 @@ export default function GlobalUsersPage() {
       setUserSeatsBalance(null)
     }
   }, [clientSubscriptionId, userType, fetchUserSeatsBalance])
+
+  // Trim invite drafts when seat balance drops (e.g. after subscription change).
+  useEffect(() => {
+    if (isEditMode || userType !== "client" || userSeatsBalance === null) return
+    if (seatsRemaining <= 0) return
+    setClientDrafts((prev) => (prev.length > seatsRemaining ? prev.slice(0, seatsRemaining) : prev))
+  }, [clientSubscriptionId, isEditMode, seatsRemaining, userSeatsBalance, userType])
 
   const goNext = () => setStepIndex((prev) => Math.min(steps.length - 1, prev + 1))
   const goBack = () => setStepIndex((prev) => Math.max(0, prev - 1))
@@ -1082,6 +1112,13 @@ export default function GlobalUsersPage() {
           setClientRole(resolvedClientRole)
           const rawClientOverrides = user.clientPermissionOverrides as ClientPermissionOverrides | null | undefined
           setClientPermissionOverrides(sanitizeClientPermissionOverrides(resolvedClientRole, rawClientOverrides))
+          const assignedModuleAccess = user.assignedModuleAccess as
+            | Array<{ product: string; subModules: string[] }>
+            | null
+            | undefined
+          pendingAssignedModuleAccessRef.current = Array.isArray(assignedModuleAccess)
+            ? assignedModuleAccess
+            : null
           if (subBinding) {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
@@ -1620,20 +1657,25 @@ export default function GlobalUsersPage() {
     const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
       { scopeType: "subscription", scopeId: subIdNum },
     ]
-    const orgIdsResolved = normalizeOrganizationIdsList(
-      selectedOrgIds.length > 0
-        ? selectedOrgIds
-        : subscriptionOrgs.map((o: Record<string, unknown>) =>
-            resolveOrganizationNumericId(o),
-          ),
-    )
-    orgIdsResolved.forEach((orgId) => {
-      scopeBindings.push({ scopeType: "organization", scopeId: orgId })
-    })
+    const allOrgIds = subscriptionOrgNumericIds
+    const selectedOrgIdsForScope = normalizeOrganizationIdsList(selectedVisibleOrgIds)
+    // Persist organization bindings only when access is restricted to a strict subset.
+    // Full subscription org access is represented by the subscription binding alone.
+    if (
+      allOrgIds.length > 0 &&
+      selectedOrgIdsForScope.length > 0 &&
+      selectedOrgIdsForScope.length < allOrgIds.length
+    ) {
+      selectedOrgIdsForScope.forEach((orgId) => {
+        scopeBindings.push({ scopeType: "organization", scopeId: orgId })
+      })
+    }
+    const orgIdsForDomains =
+      selectedOrgIdsForScope.length > 0 ? selectedOrgIdsForScope : allOrgIds
     let domainIdsForBindings = [...selectedDomainIds]
-    if (domainIdsForBindings.length === 0 && selectedOrgIds.length > 0) {
+    if (domainIdsForBindings.length === 0 && orgIdsForDomains.length > 0) {
       const seen = new Set<number>()
-      for (const orgId of selectedOrgIds) {
+      for (const orgId of orgIdsForDomains) {
         for (const d of getDomainsForOrganization(subscriptionDomains, orgId)) {
           const id = resolveDomainNumericId(d as Record<string, unknown>)
           if (id != null && !seen.has(id)) {
@@ -1643,17 +1685,18 @@ export default function GlobalUsersPage() {
         }
       }
     }
-    if (domainIdsForBindings.length === 0) {
-      domainIdsForBindings = subscriptionDomains
-        .map((d: Record<string, unknown>) => resolveDomainNumericId(d))
-        .filter((n): n is number => n != null)
-    }
     domainIdsForBindings.forEach((domainId) => {
       const n = Number(domainId)
       if (Number.isFinite(n) && n > 0) scopeBindings.push({ scopeType: "domain", scopeId: n })
     })
     return scopeBindings
-  }, [clientSubscriptionId, selectedOrgIds, selectedDomainIds, subscriptionOrgs, subscriptionDomains])
+  }, [
+    clientSubscriptionId,
+    selectedVisibleOrgIds,
+    selectedDomainIds,
+    subscriptionOrgNumericIds,
+    subscriptionDomains,
+  ])
 
   const handleOrganizationScopeToggle = useCallback(
     (orgId: number, checked: boolean) => {
@@ -1689,6 +1732,24 @@ export default function GlobalUsersPage() {
       .filter((m): m is { product: string; subModule: string } => m != null)
   }, [moduleBindings, subscriptionModuleOptions])
 
+  const buildAssignedModuleAccessPayload = useCallback((): Array<{ product: string; subModules: string[] }> | null => {
+    if (clientRole === "Admin") return null
+    const role = CLIENT_ROLE_MAP[clientRole] || "client_view_only"
+    const overrides = sanitizeClientPermissionOverrides(clientRole, clientPermissionOverrides)
+    if (isClientPermissionGranted(role, "access_all_products_subscription", overrides)) {
+      return null
+    }
+    const perProduct = new Map<string, Set<string>>()
+    for (const module of buildRequestedModules()) {
+      if (!perProduct.has(module.product)) perProduct.set(module.product, new Set())
+      perProduct.get(module.product)!.add(module.subModule)
+    }
+    return Array.from(perProduct.entries()).map(([product, subModules]) => ({
+      product,
+      subModules: [...subModules],
+    }))
+  }, [buildRequestedModules, clientPermissionOverrides, clientRole])
+
   const validateDraftRows = useCallback((rows: WizardUserDraft[]) => {
     for (const row of rows) {
       if (!row.fullName.trim() || !row.email.trim()) {
@@ -1704,11 +1765,21 @@ export default function GlobalUsersPage() {
     return true
   }, [])
 
+  const validateClientOrganizationScope = useCallback((): boolean => {
+    if (subscriptionOrgNumericIds.length === 0) return true
+    if (selectedVisibleOrgIds.length === 0) {
+      toast.error("Select at least one organization for this user")
+      return false
+    }
+    return true
+  }, [selectedVisibleOrgIds.length, subscriptionOrgNumericIds.length])
+
   const saveClientUserEdit = useCallback(async () => {
     if (!editingUser?.id || !clientSubscriptionId) {
       toast.error("Subscription is required")
       return
     }
+    if (!validateClientOrganizationScope()) return
     if (clientRequiresNewSeat && !seatAvailable) {
       toast.error("No available seats in this subscription")
       return
@@ -1767,9 +1838,11 @@ export default function GlobalUsersPage() {
       }
       if (canAssignRoles) {
         const permissionOverrides = sanitizeClientPermissionOverrides(clientRole, clientPermissionOverrides)
+        const assignedModuleAccess = buildAssignedModuleAccessPayload()
         const roleRes = await apiClient.put(`/subscriptions/${clientSubscriptionId}/users/${editUserId}/role`, {
           role,
           ...(role !== "client_admin" ? { permissionOverrides } : {}),
+          assignedModuleAccess,
         })
         if (roleRes.error) {
           toast.error(roleRes.error)
@@ -1818,8 +1891,10 @@ export default function GlobalUsersPage() {
     clientDesignation,
     buildClientSocialProfilesPayload,
     buildClientScopeBindings,
+    buildAssignedModuleAccessPayload,
     canAssignRoles,
     isClientByRole,
+    validateClientOrganizationScope,
     invalidateUsersCache,
     fetchUsers,
     fetchSubscriptions,
@@ -1914,8 +1989,17 @@ export default function GlobalUsersPage() {
       toast.error("Please select a subscription")
       return
     }
+    if (!validateClientOrganizationScope()) return
     if (!seatAvailable) {
       toast.error("No available seats in this subscription")
+      return
+    }
+    if (userSeatsBalance !== null && clientDrafts.length > userSeatsBalance) {
+      toast.error(
+        userSeatsBalance === 1
+          ? "Only 1 seat is available. Remove extra users before inviting."
+          : `Only ${userSeatsBalance} seats are available. Remove ${clientDrafts.length - userSeatsBalance} user(s) before inviting.`,
+      )
       return
     }
     const scopeBindings = buildClientScopeBindings()
@@ -1952,9 +2036,10 @@ export default function GlobalUsersPage() {
         })
         if (response.error) {
           toast.error(`${row.email}: ${response.error}`)
-        } else {
-          successCount += 1
+          break
         }
+        successCount += 1
+        await fetchUserSeatsBalance(clientSubscriptionId)
       }
       if (successCount > 0) {
         toast.success(
@@ -1978,9 +2063,12 @@ export default function GlobalUsersPage() {
     clientDrafts,
     clientSubscriptionId,
     seatAvailable,
+    userSeatsBalance,
+    fetchUserSeatsBalance,
     buildClientScopeBindings,
     buildRequestedModules,
     validateDraftRows,
+    validateClientOrganizationScope,
     canAssignRoles,
     invalidateUsersCache,
     fetchUsers,
@@ -2647,6 +2735,7 @@ export default function GlobalUsersPage() {
                       phoneCountryOptions={phoneCountryOptions}
                       phoneOptional
                       audience="client"
+                      maxRows={maxClientDraftRows}
                     />
                   )}
                   {isEditMode ? (
@@ -2913,8 +3002,14 @@ export default function GlobalUsersPage() {
                             : `${selectedVisibleOrgIds.length} of ${subscriptionOrgs.length}`}
                       </p>
                     </div>
-                    {clientSeatAssignmentBlocked ? (
-                      <p className="text-xs text-amber-200">No available seats in this subscription.</p>
+                    {!seatAvailable && clientSubscriptionId ? (
+                      <p className="text-xs text-amber-200">No available seats for this subscription.</p>
+                    ) : seatAvailable && userSeatsBalance !== null ? (
+                      <p className="text-xs text-muted-foreground">
+                        {seatsRemaining === 1
+                          ? "1 seat remaining — you can invite 1 user."
+                          : `${seatsRemaining} seats remaining — you can invite up to ${seatsRemaining} users.`}
+                      </p>
                     ) : null}
                   </CardContent>
                 </Card>
@@ -3106,8 +3201,14 @@ export default function GlobalUsersPage() {
                       </Table>
                     </div>
                   )}
-                  {clientSeatAssignmentBlocked ? (
-                    <p className="text-xs text-amber-200">No available seats in this subscription.</p>
+                  {!isEditMode && clientInviteExceedsSeats ? (
+                    <p className="text-xs text-amber-200">
+                      You are inviting {clientDrafts.length} users but only {seatsRemaining} seat
+                      {seatsRemaining === 1 ? "" : "s"} remain.
+                    </p>
+                  ) : null}
+                  {!isEditMode && !seatAvailable && clientSubscriptionId ? (
+                    <p className="text-xs text-amber-200">No available seats for this subscription.</p>
                   ) : null}
                 </CardContent>
               </Card>
@@ -3202,7 +3303,9 @@ export default function GlobalUsersPage() {
                   isBulkCreating ||
                   (isLastWizardStep &&
                     userType === "client" &&
-                    (!clientSubscriptionId || clientSeatAssignmentBlocked))
+                    (isEditMode
+                      ? !clientSubscriptionId || clientSeatAssignmentBlocked
+                      : !seatAvailable || !clientSubscriptionId || clientInviteExceedsSeats))
                 }
               >
                 {primaryWizardLabel}

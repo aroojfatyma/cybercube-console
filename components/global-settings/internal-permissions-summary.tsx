@@ -25,9 +25,11 @@ export function InternalPermissionsSummary({
   const label =
     roleKey === "super_admin"
       ? "Full access"
-      : stats.optionalGranted > 0
-        ? `${stats.optionalGranted} extra ${stats.optionalGranted === 1 ? "capability" : "capabilities"}`
-        : "Role defaults only"
+      : stats.customizedCount > 0
+        ? `${stats.grantedCount} of ${stats.configurableTotal} capabilities (${stats.customizedCount} customized)`
+        : stats.grantedCount === stats.configurableTotal
+          ? "Role defaults"
+          : `${stats.grantedCount} of ${stats.configurableTotal} capabilities`
 
   if (variant === "card") {
     return (

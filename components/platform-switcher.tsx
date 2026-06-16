@@ -75,14 +75,14 @@ export const PlatformSwitcher = memo(function PlatformSwitcher() {
               <TooltipTrigger asChild>
                 <span
                   className="flex min-w-[96px] cursor-default items-center justify-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground opacity-60 pointer-events-auto"
-                  aria-label={`${platform.label} (not in subscription)`}
+                  aria-label={`${platform.label} (not in assigned access)`}
                 >
                   <Lock className="h-3.5 w-3.5 shrink-0" />
                   {platform.label}
                 </span>
               </TooltipTrigger>
               <TooltipContent>
-                <p>Not part of your subscription</p>
+                <p>Not included in your assigned access</p>
               </TooltipContent>
             </Tooltip>
           )
