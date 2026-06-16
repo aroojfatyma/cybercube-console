@@ -866,7 +866,6 @@ export default function ThreatsHubPage() {
     canChangeIncidentStatus,
     canChangeIncidentSeverity,
     canDeleteIncident,
-    canShowIncidentActionButton,
     canBulkSearchIncidents,
     canCommentOnIncidents,
     canRequestTakedown,
@@ -877,8 +876,6 @@ export default function ThreatsHubPage() {
   const canEditPreAuthRules =
     (isInternalUser && hasInternalPermission("modify_pre_auth")) ||
     (isClientUser && hasClientPermission("adjust_pre_auth_rules"))
-  const canChangeStatusOrSeverity = canChangeIncidentStatus || canChangeIncidentSeverity
-  const canShowActionButton = canShowIncidentActionButton
   const preAuthRules = useMemo(
     () => buildPreAuthorizationRulesMap(preAuthRuleItems),
     [preAuthRuleItems],
@@ -2648,6 +2645,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeStatus = async (incidentIds: string[], status: string) => {
+    if (!canChangeIncidentStatus) return
     const apiStatusRaw = threatStatusToApiFormat(status)
     const apiStatusNorm = apiStatusRaw.trim().toLowerCase()
 
@@ -2732,6 +2730,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeSeverity = async (incidentIds: string[], severity: string) => {
+    if (!canChangeIncidentSeverity) return
     const apiSeverity = severityToApiFormat(severity)
     const response = await apiClient.post(
       "/organizations/threat/bulk-update",
@@ -3422,7 +3421,7 @@ export default function ThreatsHubPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {canEditIncident && (
+                {canChangeIncidentStatus ? (
                   <>
                     <DropdownMenuItem
                       onSelect={() => handleBulkAction("reopen")}
@@ -3431,6 +3430,23 @@ export default function ThreatsHubPage() {
                       <RefreshCw className="mr-2 h-4 w-4" />
                       Reopen Incidents
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Status
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {canChangeIncidentSeverity ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Severity
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentStatus || canChangeIncidentSeverity ? (
+                  canEditIncident ? <DropdownMenuSeparator /> : null
+                ) : null}
+                {canEditIncident && (
+                  <>
                     <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
                       <Tag className="mr-2 h-4 w-4" />
                       Bulk Tag
@@ -3469,14 +3485,6 @@ export default function ThreatsHubPage() {
                     <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
                       <ShieldAlert className="mr-2 h-4 w-4" />
                       Change Detection Source
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Status
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Severity
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                   </>
