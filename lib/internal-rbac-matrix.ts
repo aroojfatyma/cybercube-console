@@ -242,7 +242,7 @@ export const INTERNAL_RBAC_PERMISSIONS: InternalPermissionDefinition[] = [
   },
   {
     key: 'disable_deactivate_users',
-    label: 'Disable / deactivate users',
+    label: 'Disable, deactivate, and re-enable users',
     category: 'Internal User Management',
     superAdmin: 'yes',
     adminAnalyst: 'optional',

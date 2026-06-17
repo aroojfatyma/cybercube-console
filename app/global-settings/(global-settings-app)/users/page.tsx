@@ -1286,7 +1286,7 @@ export default function GlobalUsersPage() {
   const confirmDisableUser = async () => {
     const rawId = userToDisable?.id
     if (!userToDisable || rawId == null) return
-    if (!canDisableUserRow(userToDisable)) {
+    if (!canManageUserActivationRow(userToDisable)) {
       toast.error("You do not have permission to disable or enable users")
       return
     }
@@ -1367,7 +1367,14 @@ export default function GlobalUsersPage() {
     ],
   )
 
-  const canDisableUserRow = useCallback(
+  const isInvitedUser = (user?: User | null) => {
+    const display =
+      user?.status?.trim() ||
+      formatUserStatusDisplay(user?.status, user?.inviteAccepted)
+    return isUserStatusInvited(display)
+  }
+
+  const canManageUserActivationRow = useCallback(
     (user: User) => {
       if (!isValidUserRow(user) || !passesUserRowSuperAdminGuard(user)) return false
       if (isInternalActor) {
@@ -1382,6 +1389,17 @@ export default function GlobalUsersPage() {
       isValidUserRow,
       passesUserRowSuperAdminGuard,
     ],
+  )
+
+  const canDisableUserRow = useCallback(
+    (user: User) =>
+      canManageUserActivationRow(user) && !isDeactivatedUser(user) && !isInvitedUser(user),
+    [canManageUserActivationRow, isDeactivatedUser],
+  )
+
+  const canEnableUserRow = useCallback(
+    (user: User) => canManageUserActivationRow(user) && isDeactivatedUser(user),
+    [canManageUserActivationRow, isDeactivatedUser],
   )
 
   const canResendInviteUserRow = useCallback(
@@ -1563,8 +1581,8 @@ export default function GlobalUsersPage() {
         <UserTableActions
           user={user}
           canEditUser={canEditUserRow(user)}
-          canDisableUser={canDisableUserRow(user) && menu.showDisable}
-          isDeactivated={isDeactivatedUser(user)}
+          canDisableUser={canDisableUserRow(user)}
+          canEnableUser={canEnableUserRow(user)}
           onView={() => openViewUserModal(user)}
           onEdit={() => openEditUser(user)}
           onToggleDisable={() => openDisableUserModal(user)}
@@ -1576,9 +1594,9 @@ export default function GlobalUsersPage() {
     },
     [
       canDisableUserRow,
+      canEnableUserRow,
       canEditUserRow,
       canResendInviteUserRow,
-      isDeactivatedUser,
       openDisableUserModal,
       openEditUser,
       openResendInviteModal,
