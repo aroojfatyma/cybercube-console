@@ -862,10 +862,15 @@ export default function ThreatsHubPage() {
   }, [])
   const isInternalUser = isInternalStaffUserType(profileUserType)
   const {
-    canEditIncident,
     canChangeIncidentStatus,
     canChangeIncidentSeverity,
     canDeleteIncident,
+    canManageIncidentTags,
+    canChangeDetectionSource,
+    canUploadIncidentAttachment,
+    canUploadIncidentScreenshot,
+    canCaptureIncidentScreenshot,
+    canRunTakedownMonitor,
     canBulkSearchIncidents,
     canCommentOnIncidents,
     canRequestTakedown,
@@ -1914,7 +1919,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleRemoveScreenshot = async (incidentId: string) => {
-    if (removingScreenshot) return
+    if (!canUploadIncidentScreenshot || removingScreenshot) return
     setRemovingScreenshot(true)
     try {
       const response = await apiClient.patch(
@@ -1938,7 +1943,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleRemoveAttachment = async (incidentId: string) => {
-    if (removingAttachment) return
+    if (!canUploadIncidentAttachment || removingAttachment) return
     setRemovingAttachment(true)
     try {
       const response = await apiClient.patch(
@@ -2497,6 +2502,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkApplyTags = async (incidentIds: string[], tagsToAdd: string[], tagsToRemove: string[]) => {
+    if (!canManageIncidentTags) return { ok: false as const, error: "Forbidden." }
     const normalizedIds = Array.from(
       new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
     )
@@ -2630,6 +2636,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeDetectionSource = async (incidentIds: string[], reportedBy: string) => {
+    if (!canChangeDetectionSource) return
     const response = await apiClient.post(
       "/organizations/threat/bulk-update",
       { incidentIds, reportedBy: detectionSourceToApiReportedBy(reportedBy) },
@@ -2840,7 +2847,7 @@ export default function ThreatsHubPage() {
   const runTakedownMonitorForIncidents = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; completedCount: number; errorMessage?: string }> => {
-    if (isRunningTakedownMonitor) return { success: false, completedCount: 0 }
+    if (!canRunTakedownMonitor || isRunningTakedownMonitor) return { success: false, completedCount: 0 }
     setIsRunningTakedownMonitor(true)
     setTakedownMonitorError(null)
 
@@ -2886,6 +2893,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkDeleteThreats = async (incidentIds: string[]) => {
+    if (!canDeleteIncident) return
     const results = await Promise.allSettled(
       incidentIds.map((incidentId) =>
         apiClient.delete(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
@@ -2939,6 +2947,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleCaptureScreenshotAction = async () => {
+    if (!canCaptureIncidentScreenshot) return
     if (selectedIncidentIds.length === 0) {
       toast({
         title: "Select incidents",
@@ -3443,37 +3452,55 @@ export default function ThreatsHubPage() {
                   </DropdownMenuItem>
                 ) : null}
                 {canChangeIncidentStatus || canChangeIncidentSeverity ? (
-                  canEditIncident ? <DropdownMenuSeparator /> : null
-                ) : null}
-                {canEditIncident && (
-                  <>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
-                      <Tag className="mr-2 h-4 w-4" />
-                      Bulk Tag
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
-                      <Upload className="mr-2 h-4 w-4" />
-                      Upload Attachment
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
-                      <Upload className="mr-2 h-4 w-4" />
-                      Upload Screenshot
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        void handleCaptureScreenshotAction()
-                      }}
-                      disabled={captureScreenshotDisabledReason !== null}
-                      title={captureScreenshotDisabledReason ?? undefined}
-                    >
-                      {isCapturingScreenshot ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Camera className="mr-2 h-4 w-4" />
-                      )}
-                      Capture Screenshot
-                    </DropdownMenuItem>
+                  canManageIncidentTags ||
+                  canUploadIncidentAttachment ||
+                  canUploadIncidentScreenshot ||
+                  canCaptureIncidentScreenshot ||
+                  canRunTakedownMonitor ||
+                  canChangeDetectionSource ? (
                     <DropdownMenuSeparator />
+                  ) : null
+                ) : null}
+                {canManageIncidentTags ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Bulk Tag
+                  </DropdownMenuItem>
+                ) : null}
+                {canUploadIncidentAttachment ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Attachment
+                  </DropdownMenuItem>
+                ) : null}
+                {canUploadIncidentScreenshot ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Screenshot
+                  </DropdownMenuItem>
+                ) : null}
+                {canCaptureIncidentScreenshot ? (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleCaptureScreenshotAction()
+                    }}
+                    disabled={captureScreenshotDisabledReason !== null}
+                    title={captureScreenshotDisabledReason ?? undefined}
+                  >
+                    {isCapturingScreenshot ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Camera className="mr-2 h-4 w-4" />
+                    )}
+                    Capture Screenshot
+                  </DropdownMenuItem>
+                ) : null}
+                {canRunTakedownMonitor ? (
+                  <>
+                    {(canManageIncidentTags ||
+                      canUploadIncidentAttachment ||
+                      canUploadIncidentScreenshot ||
+                      canCaptureIncidentScreenshot) && <DropdownMenuSeparator />}
                     <DropdownMenuItem
                       onSelect={() => handleBulkAction("takedownMonitor")}
                       disabled={takedownMonitorDisabledReason !== null}
@@ -3482,13 +3509,23 @@ export default function ThreatsHubPage() {
                       <ShieldCheck className="mr-2 h-4 w-4" />
                       Takedown Monitor
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Detection Source
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
                   </>
-                )}
+                ) : null}
+                {canChangeDetectionSource ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Detection Source
+                  </DropdownMenuItem>
+                ) : null}
+                {(canManageIncidentTags ||
+                  canUploadIncidentAttachment ||
+                  canUploadIncidentScreenshot ||
+                  canCaptureIncidentScreenshot ||
+                  canRunTakedownMonitor ||
+                  canChangeDetectionSource) &&
+                (canRequestTakedown || canChangeIncidentStatus || canDeleteIncident) ? (
+                  <DropdownMenuSeparator />
+                ) : null}
                 {canRequestTakedown || canChangeIncidentStatus ? (
                   <DropdownMenuItem
                     onSelect={() => handleBulkAction("requestTakedown")}
@@ -4332,7 +4369,8 @@ export default function ThreatsHubPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground">Evidence</p>
-                    {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") && canEditIncident && (
+                    {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") &&
+                      canUploadIncidentScreenshot && (
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -4400,7 +4438,7 @@ export default function ThreatsHubPage() {
                     </>
                   ) : (
                     <div className="flex h-52 w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
-                      {canEditIncident ? (
+                      {canUploadIncidentScreenshot ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -4477,7 +4515,7 @@ export default function ThreatsHubPage() {
                             >
                               Open
                             </Button>
-                            {canEditIncident && (
+                            {canUploadIncidentAttachment && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <Button
@@ -4503,7 +4541,7 @@ export default function ThreatsHubPage() {
                     </div>
                   ) : (
                     <div className="flex min-h-[120px] w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
-                      {canEditIncident ? (
+                      {canUploadIncidentScreenshot ? (
                         <Button
                           type="button"
                           variant="outline"

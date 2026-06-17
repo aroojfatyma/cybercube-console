@@ -54,6 +54,13 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   { platform: "CubeX", module: "Threats Hub", action: "Edit incident details", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Action button", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
   { platform: "CubeX", module: "Threats Hub", action: "Delete incident", clientAccess: "denied", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Bulk tag", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Change detection source", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Upload attachment", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Upload screenshot", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Capture screenshot", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Takedown monitor", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Bulk search", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   // CubeX - Workspace
   { platform: "CubeX", module: "Workspace", action: "View findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false, notes: "Read-only for client" },
   { platform: "CubeX", module: "Workspace", action: "Filter/search findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
