@@ -30,7 +30,7 @@ const INTERNAL_ACTION_KEYS: Record<string, string[]> = {
   "Vendor Risk.Vendor Risk.Add company / vendor": ["approve_tprm_vendor_requests"],
   "Vendor Risk.Vendor Risk.Rescan vendor": ["approve_tprm_vendor_requests"],
   "CubeX.Threats Hub.View incidents": ["view_incidents_findings"],
-  "CubeX.Threats Hub.Request takedown": ["process_takedown_requests", "change_incident_status"],
+  "CubeX.Threats Hub.Request takedown": ["change_incident_status"],
   "CubeX.Threats Hub.Mark incident as closed": ["change_incident_status"],
   "CubeX.Threats Hub.Change incident status": ["change_incident_status"],
   "CubeX.Threats Hub.Change severity": ["change_incident_severity", "change_incident_status"],

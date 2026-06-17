@@ -1768,7 +1768,7 @@ export default function ThreatsHubPage() {
   }
 
   const requestTakedown = async (incidentId: string) => {
-    if (!(canRequestTakedown || canChangeIncidentStatus) || isRequestingTakedown) return
+    if (!canRequestTakedown || isRequestingTakedown) return
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
@@ -2753,7 +2753,7 @@ export default function ThreatsHubPage() {
   const bulkRequestTakedown = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; errorMessage?: string }> => {
-    if (!(canRequestTakedown || canChangeIncidentStatus) || isBulkRequestingTakedown) {
+    if (!canRequestTakedown || isBulkRequestingTakedown) {
       return { success: false }
     }
     setIsBulkRequestingTakedown(true)
@@ -3523,10 +3523,10 @@ export default function ThreatsHubPage() {
                   canCaptureIncidentScreenshot ||
                   canRunTakedownMonitor ||
                   canChangeDetectionSource) &&
-                (canRequestTakedown || canChangeIncidentStatus || canDeleteIncident) ? (
+                (canRequestTakedown || canDeleteIncident) ? (
                   <DropdownMenuSeparator />
                 ) : null}
-                {canRequestTakedown || canChangeIncidentStatus ? (
+                {canRequestTakedown ? (
                   <DropdownMenuItem
                     onSelect={() => handleBulkAction("requestTakedown")}
                     disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
@@ -3855,7 +3855,7 @@ export default function ThreatsHubPage() {
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                              {canRequestTakedown || canChangeIncidentStatus ? (
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4093,7 +4093,7 @@ export default function ThreatsHubPage() {
                           )}
                           <TableCell className="text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                              {canRequestTakedown || canChangeIncidentStatus ? (
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4559,7 +4559,7 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {canRequestTakedown || canChangeIncidentStatus ? (
+                  {canRequestTakedown ? (
                   <Button
                     disabled={
                       selectedIncident.status?.toLowerCase() === "work in progress" ||

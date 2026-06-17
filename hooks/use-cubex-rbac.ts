@@ -20,7 +20,10 @@ export function useCubeXRbac() {
       isClientActor: isClientUser,
       canViewCubeX,
       canViewIncidents: can("CubeX", "Threats Hub", "View incidents"),
-      canRequestTakedown: can("CubeX", "Threats Hub", "Request takedown"),
+      // Requesting takedown is a status change (→ WIP) for internal users.
+      canRequestTakedown: isInternalUser
+        ? can("CubeX", "Threats Hub", "Change incident status")
+        : can("CubeX", "Threats Hub", "Request takedown"),
       canSubmitThreatManually: can("CubeX", "Threats Hub", "Submit threat manually"),
       canMarkIncidentClosed: can("CubeX", "Threats Hub", "Mark incident as closed"),
       canCommentOnIncidents: can("CubeX", "Threats Hub", "Comment on incidents"),
