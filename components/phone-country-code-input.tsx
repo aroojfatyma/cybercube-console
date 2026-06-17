@@ -43,6 +43,7 @@ export function PhoneNumberField({
 }: PhoneNumberFieldProps) {
   const [open, setOpen] = useState(false)
   const openRef = useRef(false)
+  const closingFromSelectionRef = useRef(false)
   const phoneInputRef = useRef<HTMLInputElement>(null)
   const countryOptions = useMemo(() => options ?? getPhoneCountryOptions(), [options])
 
@@ -57,10 +58,35 @@ export function PhoneNumberField({
     onCountryCodeChange(match?.value ?? normalized)
   }
 
+  const closePopover = () => {
+    openRef.current = false
+    setOpen(false)
+  }
+
+  const closePopoverWithNormalize = () => {
+    normalizeCountryCode()
+    closePopover()
+  }
+
   const handleOpenChange = (nextOpen: boolean) => {
-    openRef.current = nextOpen
-    setOpen(nextOpen)
-    if (!nextOpen) normalizeCountryCode()
+    if (nextOpen) {
+      openRef.current = true
+      setOpen(true)
+      return
+    }
+    if (closingFromSelectionRef.current) {
+      closingFromSelectionRef.current = false
+      closePopover()
+      return
+    }
+    closePopoverWithNormalize()
+  }
+
+  const selectCountry = (value: string) => {
+    closingFromSelectionRef.current = true
+    onCountryCodeChange(value)
+    setOpen(false)
+    openRef.current = false
   }
 
   const isInPopover = (target: EventTarget | null) =>
@@ -96,13 +122,12 @@ export function PhoneNumberField({
                 const related = event.relatedTarget
                 if (isInPopover(related)) return
                 if (related === phoneInputRef.current) {
-                  normalizeCountryCode()
-                  handleOpenChange(false)
+                  closePopoverWithNormalize()
                   return
                 }
                 // relatedTarget is often null when focus moves into the portaled popover
                 if (!related && openRef.current) return
-                if (related) handleOpenChange(false)
+                if (related) closePopoverWithNormalize()
               }}
               placeholder="+966"
               inputMode="tel"
@@ -114,7 +139,13 @@ export function PhoneNumberField({
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
               aria-label="Browse country codes"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => handleOpenChange(!openRef.current)}
+              onClick={() => {
+                if (openRef.current) closePopover()
+                else {
+                  openRef.current = true
+                  setOpen(true)
+                }
+              }}
             >
               <ChevronsUpDown className="h-3.5 w-3.5" />
             </button>
@@ -143,7 +174,7 @@ export function PhoneNumberField({
           handleOpenChange(false)
         }}
       >
-        <Command filter={phoneCountryCommandFilter}>
+        <Command key={open ? "open" : "closed"} filter={phoneCountryCommandFilter}>
           <CommandInput placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..." />
           <CommandList className="max-h-[280px]">
             <CommandEmpty>No country found.</CommandEmpty>
@@ -154,10 +185,7 @@ export function PhoneNumberField({
                   value={buildPhoneCountryCommandValue(opt)}
                   keywords={opt.searchKeywords}
                   onMouseDown={(event) => event.preventDefault()}
-                  onSelect={() => {
-                    onCountryCodeChange(opt.value)
-                    handleOpenChange(false)
-                  }}
+                  onSelect={() => selectCountry(opt.value)}
                 >
                   <Check
                     className={cn(
