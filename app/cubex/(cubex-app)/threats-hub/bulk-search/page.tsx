@@ -693,7 +693,7 @@ export default function ThreatHubBulkSearchPage() {
                     Change Severity
                   </DropdownMenuItem>
                 ) : null}
-                {canRequestTakedown || canChangeIncidentStatus ? (
+                {canChangeIncidentStatus ? (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => openAction("requestTakedown")}>
