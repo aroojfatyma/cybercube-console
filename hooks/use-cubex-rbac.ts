@@ -60,6 +60,9 @@ export function useCubeXRbac() {
         isInternalUser && can("CubeX", "Sentiment Analysis", "Manage sentiment"),
       canBulkSearchIncidents:
         isInternalUser && can("CubeX", "Threats Hub", "Bulk search"),
+      canViewSubmittedThreats: can("CubeX", "Threats Hub", "View submitted threats"),
+      canApproveRejectSubmittedThreats:
+        can("CubeX", "Threats Hub", "Approve or reject submitted threats"),
     }
   }, [can, canAccessPlatform, isClientUser, isInternalTrainee, isInternalUser, isLoading])
 }

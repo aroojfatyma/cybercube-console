@@ -61,6 +61,8 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   { platform: "CubeX", module: "Threats Hub", action: "Capture screenshot", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   { platform: "CubeX", module: "Threats Hub", action: "Takedown monitor", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   { platform: "CubeX", module: "Threats Hub", action: "Bulk search", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "View submitted threats", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Approve or reject submitted threats", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   // CubeX - Workspace
   { platform: "CubeX", module: "Workspace", action: "View findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false, notes: "Read-only for client" },
   { platform: "CubeX", module: "Workspace", action: "Filter/search findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false },

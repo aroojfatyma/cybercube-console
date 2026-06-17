@@ -44,7 +44,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
@@ -98,7 +98,7 @@ function resolveIndicatorHref(indicator: string): string | null {
 
 export default function SubmittedThreatsPage() {
   const { toast } = useToast()
-  const { isInternal } = usePermissions()
+  const { canApproveRejectSubmittedThreats } = useCubeXRbac()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
 
@@ -354,14 +354,14 @@ export default function SubmittedThreatsPage() {
   )
 
   const openApprove = (row: SubmittedThreatRow) => {
-    if (!isInternal) return
+    if (!canApproveRejectSubmittedThreats) return
     setApproveTarget(row)
     setApproveIncidentId("")
     setApproveOpen(true)
   }
 
   const handleApprove = async () => {
-    if (!isInternal || !approveTarget) return
+    if (!canApproveRejectSubmittedThreats || !approveTarget) return
     if (!approveIncidentId.trim()) {
       toast({ title: "Error", description: "Please enter an Incident ID", variant: "destructive" })
       return
@@ -419,13 +419,13 @@ export default function SubmittedThreatsPage() {
   }
 
   const openReject = (row: SubmittedThreatRow) => {
-    if (!isInternal) return
+    if (!canApproveRejectSubmittedThreats) return
     setRejectTarget(row)
     setRejectOpen(true)
   }
 
   const handleReject = async () => {
-    if (!isInternal || !rejectTarget) return
+    if (!canApproveRejectSubmittedThreats || !rejectTarget) return
 
     setIsRejecting(true)
     try {
@@ -552,7 +552,9 @@ export default function SubmittedThreatsPage() {
                     <TableHead>URL</TableHead>
                     <TableHead>Submitted</TableHead>
                     <TableHead>Status</TableHead>
-                    {isInternal ? <TableHead className="text-right">Actions</TableHead> : null}
+                    {canApproveRejectSubmittedThreats ? (
+                      <TableHead className="text-right">Actions</TableHead>
+                    ) : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -601,7 +603,7 @@ export default function SubmittedThreatsPage() {
                           {row.status}
                         </span>
                       </TableCell>
-                      {isInternal ? (
+                      {canApproveRejectSubmittedThreats ? (
                         <TableCell className="text-right">
                           <div className="flex flex-wrap items-center justify-end gap-2">
                             <Button
