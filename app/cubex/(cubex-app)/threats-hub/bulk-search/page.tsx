@@ -185,7 +185,17 @@ export default function ThreatHubBulkSearchPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const { canBulkSearchIncidents, isLoading: rbacLoading } = useCubeXRbac()
+  const {
+    canBulkSearchIncidents,
+    canChangeIncidentStatus,
+    canChangeIncidentSeverity,
+    canManageIncidentTags,
+    canChangeDetectionSource,
+    canRunTakedownMonitor,
+    canRequestTakedown,
+    canDeleteIncident,
+    isLoading: rbacLoading,
+  } = useCubeXRbac()
 
   const [scopeOrgId, setScopeOrgId] = useState(ALL_ORGANIZATIONS_VALUE)
   const [inputValue, setInputValue] = useState("")
@@ -647,39 +657,57 @@ export default function ThreatHubBulkSearchPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => openAction("reopen")}>
-                  <CheckCircle2 className="mr-2 h-4 w-4" />
-                  Reopen Incident
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("bulkTag")}>
-                  <Tag className="mr-2 h-4 w-4" />
-                  Bulk Tag
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("takedownMonitor")}>
-                  <ShieldCheck className="mr-2 h-4 w-4" />
-                  Takedown Monitor
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeSource")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Detection Source
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeStatus")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Status
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeSeverity")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Severity
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openAction("requestTakedown")}>
-                  <ShieldCheck className="mr-2 h-4 w-4" />
-                  Request Takedown
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("delete")} className="text-destructive focus:text-destructive">
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete Threat
-                </DropdownMenuItem>
+                {canChangeIncidentStatus ? (
+                  <DropdownMenuItem onSelect={() => openAction("reopen")}>
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                    Reopen Incident
+                  </DropdownMenuItem>
+                ) : null}
+                {canManageIncidentTags ? (
+                  <DropdownMenuItem onSelect={() => openAction("bulkTag")}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Bulk Tag
+                  </DropdownMenuItem>
+                ) : null}
+                {canRunTakedownMonitor ? (
+                  <DropdownMenuItem onSelect={() => openAction("takedownMonitor")}>
+                    <ShieldCheck className="mr-2 h-4 w-4" />
+                    Takedown Monitor
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeDetectionSource ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeSource")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Detection Source
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentStatus ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeStatus")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Status
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentSeverity ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeSeverity")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Severity
+                  </DropdownMenuItem>
+                ) : null}
+                {canRequestTakedown || canChangeIncidentStatus ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => openAction("requestTakedown")}>
+                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      Request Takedown
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {canDeleteIncident ? (
+                  <DropdownMenuItem onSelect={() => openAction("delete")} className="text-destructive focus:text-destructive">
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Delete Threat
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
