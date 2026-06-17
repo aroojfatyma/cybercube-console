@@ -127,8 +127,7 @@ function DocumentationCodeSnippet({ value }: { value: string }) {
 function GoogleSecOpsSoarDocumentation() {
   const headersExample = `Content-Type: application/json
 Accept: application/json
-Authorization: Bearer <YOUR_TOKEN>
-X-Custom-Source: <SOURCE>`
+X-Custom-Source: cubex`
 
   const validationExample = `WEBHOOK_TEST
 GOOGLE_SECOPS_SOAR_V1`
@@ -196,8 +195,8 @@ GOOGLE_SECOPS_SOAR_V1`
               </Badge>
             </div>
             <p className="text-sm text-muted-foreground">
-              If the Google endpoint requires a token or custom header, add it during setup. CyberCube Console sends
-              JSON requests and applies configured bearer tokens or custom headers during delivery.
+              CyberCube Console preloads the recommended Google SecOps source header and keeps authentication optional.
+              If the endpoint also requires a token, choose Bearer token or Custom header during setup.
             </p>
             <DocumentationCodeSnippet value={headersExample} />
           </div>

@@ -546,6 +546,9 @@ export default function GlobalUsersPage() {
   const pendingAssignedModuleAccessRef = useRef<Array<{ product: string; subModules: string[] }> | null>(null)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
+  const [editOriginalClientSubscriptionId, setEditOriginalClientSubscriptionId] = useState<
+    string | number | ""
+  >("")
   const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
 
   // Module options for the selected subscription only (from subscription's enabled modules)
@@ -620,6 +623,15 @@ export default function GlobalUsersPage() {
     if (isEditMode || userType !== "client" || userSeatsBalance === null) return undefined
     return Math.max(1, seatsRemaining)
   }, [isEditMode, userType, userSeatsBalance, seatsRemaining])
+  const clientRequiresNewSeat = useMemo(() => {
+    if (!isEditMode || !clientSubscriptionId) return false
+    if (editOriginalClientSubscriptionId === "") return true
+    return String(editOriginalClientSubscriptionId) !== String(clientSubscriptionId)
+  }, [isEditMode, clientSubscriptionId, editOriginalClientSubscriptionId])
+  const clientSeatAssignmentBlocked =
+    !seatAvailable &&
+    Boolean(clientSubscriptionId) &&
+    (!isEditMode || clientRequiresNewSeat)
 
   /** Resolve subscription name for the user list (API returns scopeId; we map to subscription name from subscriptions list). */
   const getSubscriptionDisplayName = useCallback((u: User): string => {
@@ -729,6 +741,7 @@ export default function GlobalUsersPage() {
     setInternalPosition("")
     setInternalRole("Security Analyst")
     setInternalPermissionOverrides(createDefaultPermissionOverrides("Security Analyst"))
+    setEditOriginalClientSubscriptionId("")
     setIsBulkCreating(false)
   }
 
@@ -1110,6 +1123,7 @@ export default function GlobalUsersPage() {
             const subId = subBinding.scopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
             preserveScopeSelectionOnNextFetchRef.current = true
+            setEditOriginalClientSubscriptionId(subId)
             setClientSubscriptionId(subId)
             setClientSubscription(sub?.name ?? '')
             setSelectedOrgIds(
@@ -1117,6 +1131,7 @@ export default function GlobalUsersPage() {
             )
             setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
           } else {
+            setEditOriginalClientSubscriptionId('')
             setClientSubscriptionId('')
             setClientSubscription('')
             setSelectedOrgIds([])
@@ -1764,6 +1779,10 @@ export default function GlobalUsersPage() {
       toast.error("Subscription is required")
       return
     }
+    if (clientRequiresNewSeat && !seatAvailable) {
+      toast.error("No available seats in this subscription")
+      return
+    }
     if (!validateClientOrganizationScope()) return
     if (!clientFullName.trim()) {
       toast.error("Full name is required")
@@ -1861,6 +1880,8 @@ export default function GlobalUsersPage() {
   }, [
     editingUser,
     clientSubscriptionId,
+    clientRequiresNewSeat,
+    seatAvailable,
     clientRole,
     clientPermissionOverrides,
     clientFullName,
@@ -1970,7 +1991,7 @@ export default function GlobalUsersPage() {
     }
     if (!validateClientOrganizationScope()) return
     if (!seatAvailable) {
-      toast.error("No available seats for this subscription")
+      toast.error("No available seats in this subscription")
       return
     }
     if (userSeatsBalance !== null && clientDrafts.length > userSeatsBalance) {
@@ -2981,8 +3002,8 @@ export default function GlobalUsersPage() {
                             : `${selectedVisibleOrgIds.length} of ${subscriptionOrgs.length}`}
                       </p>
                     </div>
-                    {!seatAvailable && clientSubscriptionId ? (
-                      <p className="text-xs text-amber-200">No available seats for this subscription.</p>
+                    {clientSeatAssignmentBlocked ? (
+                      <p className="text-xs text-amber-200">No available seats in this subscription.</p>
                     ) : seatAvailable && userSeatsBalance !== null ? (
                       <p className="text-xs text-muted-foreground">
                         {seatsRemaining === 1
@@ -3186,8 +3207,8 @@ export default function GlobalUsersPage() {
                       {seatsRemaining === 1 ? "" : "s"} remain.
                     </p>
                   ) : null}
-                  {!isEditMode && !seatAvailable && clientSubscriptionId ? (
-                    <p className="text-xs text-amber-200">No available seats for this subscription.</p>
+                  {clientSeatAssignmentBlocked ? (
+                    <p className="text-xs text-amber-200">No available seats in this subscription.</p>
                   ) : null}
                 </CardContent>
               </Card>
@@ -3253,9 +3274,15 @@ export default function GlobalUsersPage() {
                       return
                     }
                   }
-                  if (userType === "client" && stepIndex === 1 && !clientSubscriptionId) {
-                    toast.error("Please select a subscription")
-                    return
+                  if (userType === "client" && stepIndex === 1) {
+                    if (!clientSubscriptionId) {
+                      toast.error("Please select a subscription")
+                      return
+                    }
+                    if (clientSeatAssignmentBlocked) {
+                      toast.error("No available seats in this subscription")
+                      return
+                    }
                   }
                   if (userType === "internal" && stepIndex === 0) {
                     if (isEditMode) {
@@ -3275,9 +3302,10 @@ export default function GlobalUsersPage() {
                   isSavingEdit ||
                   isBulkCreating ||
                   (isLastWizardStep &&
-                    !isEditMode &&
                     userType === "client" &&
-                    (!seatAvailable || !clientSubscriptionId || clientInviteExceedsSeats))
+                    (isEditMode
+                      ? !clientSubscriptionId || clientSeatAssignmentBlocked
+                      : !seatAvailable || !clientSubscriptionId || clientInviteExceedsSeats))
                 }
               >
                 {primaryWizardLabel}
