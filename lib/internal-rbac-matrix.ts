@@ -143,6 +143,14 @@ export const INTERNAL_RBAC_PERMISSIONS: InternalPermissionDefinition[] = [
     analyst: 'no',
   },
   {
+    key: 'approve_reject_submitted_threats',
+    label: 'Approve or reject submitted threats',
+    category: 'Incident & Threat Management',
+    superAdmin: 'yes',
+    adminAnalyst: 'yes',
+    analyst: 'optional',
+  },
+  {
     key: 'comment_on_incidents',
     label: 'Comment on incidents and post updates',
     category: 'Incident & Threat Management',

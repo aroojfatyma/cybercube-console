@@ -875,6 +875,7 @@ export default function ThreatsHubPage() {
     canCommentOnIncidents,
     canRequestTakedown,
     canSubmitThreatManually,
+    canViewSubmittedThreats,
   } = useCubeXRbac()
   const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
   const canEditPreAuthRules =
@@ -3261,6 +3262,7 @@ export default function ThreatsHubPage() {
               {canSubmitThreatManually ? (
                 <SubmitThreatDialog organizationOptions={organizationOptions} />
               ) : null}
+              {canViewSubmittedThreats ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -3274,6 +3276,7 @@ export default function ThreatsHubPage() {
                 </TooltipTrigger>
                 <TooltipContent side="bottom">View submitted threats</TooltipContent>
               </Tooltip>
+              ) : null}
             </div>
           </div>
         </div>
