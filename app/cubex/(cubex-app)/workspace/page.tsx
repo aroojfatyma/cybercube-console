@@ -185,8 +185,7 @@ function WorkspacePageContent() {
     return () => { cancelled = true }
   }, [])
   const isClientUser = profileUserType != null && String(profileUserType).toLowerCase() === "client"
-  const { canEditFinding, canAddFinding } = useCubeXRbac()
-  const canEditFindings = canEditFinding || canAddFinding
+  const { canEditFinding, canAddFinding, canApproveRejectWorkspaceFindings } = useCubeXRbac()
   const isAllOrganizationsMode = selectedOrganizations.length === 0
 
   const currentSection = useMemo(
@@ -2050,7 +2049,7 @@ function WorkspacePageContent() {
                     setCustomDateRange({ from: "", to: "" })
                     setSearchQuery("")
                   }}
-              onAddFinding={canEditFindings ? () => {
+              onAddFinding={canAddFinding ? () => {
                     const subsection = currentSection.subsections.length === 0 ? "" : resolvedActiveSubsection
                     openManualCreate(currentSection.label, subsection)
                   } : undefined}
@@ -2091,7 +2090,8 @@ function WorkspacePageContent() {
                     setSortColumn(column)
                     setSortDirection(direction)
                   }}
-                  canEdit={canEditFindings}
+                  canEdit={canEditFinding}
+                  canApproveReject={canApproveRejectWorkspaceFindings}
                   paginationMode={isAllOrganizationsMode ? "server" : "client"}
                   currentPage={serverCurrentPage}
                   itemsPerPage={serverItemsPerPage}

@@ -68,7 +68,7 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   { platform: "CubeX", module: "Workspace", action: "Filter/search findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Workspace", action: "Add finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Workspace", action: "Edit finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
-  { platform: "CubeX", module: "Workspace", action: "Change status/severity", clientAccess: "denied", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Workspace", action: "Approve or reject workspace findings", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Status dropdown, escalate, bulk status" },
   { platform: "CubeX", module: "Workspace", action: "Delete finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   // CubeX - Leaks
   { platform: "CubeX", module: "Leaks", action: "View leaks", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
