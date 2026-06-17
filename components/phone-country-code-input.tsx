@@ -42,7 +42,8 @@ export function PhoneNumberField({
   phonePlaceholder = "555 012 1000",
 }: PhoneNumberFieldProps) {
   const [open, setOpen] = useState(false)
-  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const openRef = useRef(false)
+  const phoneInputRef = useRef<HTMLInputElement>(null)
   const countryOptions = useMemo(() => options ?? getPhoneCountryOptions(), [options])
 
   const selectedCountry = useMemo(
@@ -50,17 +51,23 @@ export function PhoneNumberField({
     [countryCode, countryOptions],
   )
 
-  const scheduleClose = () => {
-    if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
-    closeTimerRef.current = setTimeout(() => setOpen(false), 180)
+  const normalizeCountryCode = () => {
+    const normalized = normalizePhoneCountryCode(countryCode)
+    const match = resolvePhoneCountryOption(normalized, countryOptions)
+    onCountryCodeChange(match?.value ?? normalized)
   }
 
-  const cancelClose = () => {
-    if (closeTimerRef.current) clearTimeout(closeTimerRef.current)
+  const handleOpenChange = (nextOpen: boolean) => {
+    openRef.current = nextOpen
+    setOpen(nextOpen)
+    if (!nextOpen) normalizeCountryCode()
   }
+
+  const isInPopover = (target: EventTarget | null) =>
+    target instanceof Element && Boolean(target.closest('[data-slot="popover-content"]'))
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <div
         className={cn(
           "flex h-9 w-full max-w-md overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow]",
@@ -82,22 +89,20 @@ export function PhoneNumberField({
               value={countryCode}
               onChange={(event) => onCountryCodeChange(normalizePhoneCountryCode(event.target.value, true))}
               onFocus={() => {
-                cancelClose()
+                openRef.current = true
                 setOpen(true)
               }}
               onBlur={(event) => {
                 const related = event.relatedTarget
-                if (
-                  related instanceof Element &&
-                  related.closest('[data-slot="popover-content"]')
-                ) {
-                  cancelClose()
+                if (isInPopover(related)) return
+                if (related === phoneInputRef.current) {
+                  normalizeCountryCode()
+                  handleOpenChange(false)
                   return
                 }
-                scheduleClose()
-                const normalized = normalizePhoneCountryCode(countryCode)
-                const match = resolvePhoneCountryOption(normalized, countryOptions)
-                onCountryCodeChange(match?.value ?? normalized)
+                // relatedTarget is often null when focus moves into the portaled popover
+                if (!related && openRef.current) return
+                if (related) handleOpenChange(false)
               }}
               placeholder="+966"
               inputMode="tel"
@@ -109,13 +114,14 @@ export function PhoneNumberField({
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
               aria-label="Browse country codes"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setOpen((prev) => !prev)}
+              onClick={() => handleOpenChange(!openRef.current)}
             >
               <ChevronsUpDown className="h-3.5 w-3.5" />
             </button>
           </div>
         </PopoverAnchor>
         <input
+          ref={phoneInputRef}
           value={phoneNumber}
           onChange={(event) => onPhoneNumberChange(event.target.value)}
           placeholder={phonePlaceholder}
@@ -128,13 +134,17 @@ export function PhoneNumberField({
         className="w-[min(100vw-2rem,340px)] p-0"
         align="start"
         onOpenAutoFocus={(event) => event.preventDefault()}
-        onInteractOutside={() => setOpen(false)}
+        onInteractOutside={(event) => {
+          const target = event.target
+          if (target instanceof Element && target.closest('[data-slot="popover-anchor"]')) {
+            event.preventDefault()
+            return
+          }
+          handleOpenChange(false)
+        }}
       >
         <Command filter={phoneCountryCommandFilter}>
-          <CommandInput
-            placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..."
-            onMouseDown={(event) => event.preventDefault()}
-          />
+          <CommandInput placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..." />
           <CommandList className="max-h-[280px]">
             <CommandEmpty>No country found.</CommandEmpty>
             <CommandGroup>
@@ -146,7 +156,7 @@ export function PhoneNumberField({
                   onMouseDown={(event) => event.preventDefault()}
                   onSelect={() => {
                     onCountryCodeChange(opt.value)
-                    setOpen(false)
+                    handleOpenChange(false)
                   }}
                 >
                   <Check
