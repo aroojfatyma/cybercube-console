@@ -41,7 +41,11 @@ export function useCubeXRbac() {
       canViewFindings: can("CubeX", "Workspace", "View findings"),
       canAddFinding: can("CubeX", "Workspace", "Add finding"),
       canEditFinding: can("CubeX", "Workspace", "Edit finding"),
-      canChangeFindingStatus: can("CubeX", "Workspace", "Change status/severity"),
+      canApproveRejectWorkspaceFindings: can(
+        "CubeX",
+        "Workspace",
+        "Approve or reject workspace findings",
+      ),
       canDeleteFinding: can("CubeX", "Workspace", "Delete finding"),
       canViewLeaks: can("CubeX", "Leaks", "View leaks"),
       canChangeLeakStatus:

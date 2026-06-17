@@ -44,8 +44,10 @@ type FindingTableProps = {
   sortColumn: "Finding" | "Severity" | "Status" | "Created" | "Last Modified"
   sortDirection: "asc" | "desc"
   onSortChange: (column: "Finding" | "Severity" | "Status" | "Created" | "Last Modified", direction: "asc" | "desc") => void
-  /** When false (e.g. client read-only), hide Add/Edit/Delete/status change and bulk actions */
+  /** When false, hide edit/delete and bulk edit actions (severity, tags, delete) */
   canEdit?: boolean
+  /** When false, hide status dropdown, escalate, and bulk status change */
+  canApproveReject?: boolean
   paginationMode?: "client" | "server"
   currentPage?: number
   itemsPerPage?: number
@@ -83,6 +85,7 @@ export function FindingTable({
   sortDirection,
   onSortChange,
   canEdit = true,
+  canApproveReject = true,
   paginationMode = "client",
   currentPage: controlledCurrentPage,
   itemsPerPage: controlledItemsPerPage,
@@ -90,6 +93,7 @@ export function FindingTable({
   onPageChange,
   onItemsPerPageChange,
 }: FindingTableProps) {
+  const canManageFindings = canEdit || canApproveReject
   const [selectedFindingIds, setSelectedFindingIds] = useState<Set<string>>(new Set())
   const [bulkSeverity, setBulkSeverity] = useState<string>("")
   const [bulkStatus, setBulkStatus] = useState<string>("")
@@ -287,52 +291,58 @@ export function FindingTable({
   return (
     <div className="space-y-4">
 
-      {canEdit && selectedFindingIds.size > 0 && (
+      {canManageFindings && selectedFindingIds.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card/60 p-3">
           <Badge variant="secondary" className="h-8 rounded-full px-3 text-sm font-medium">
             {selectedFindingIds.size} selected
           </Badge>
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={handleBulkDelete}
-            disabled={isBulkDeleting || isBulkUpdating}
-          >
-            {isBulkDeleting ? "Deleting..." : "Delete Selected"}
-          </Button>
-          <Select
-            value={bulkSeverity}
-            onValueChange={handleBulkSeverityChange}
-            disabled={isBulkDeleting || isBulkUpdating}
-          >
-            <SelectTrigger className="h-8 w-[160px] text-xs">
-              <SelectValue placeholder="Change Severity" />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.keys(severityToApiMap).map((severity) => (
-                <SelectItem key={severity} value={severity}>
-                  {severity}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={bulkStatus}
-            onValueChange={handleBulkStatusChange}
-            disabled={isBulkDeleting || isBulkUpdating || canChangeStatus.length === 0}
-          >
-            <SelectTrigger className="h-8 w-[160px] text-xs">
-              <SelectValue placeholder={canChangeStatus.length === 0 ? "All Approved" : "Change Status"} />
-            </SelectTrigger>
-            <SelectContent>
-              {statusOptions.map((status) => (
-                <SelectItem key={status} value={status}>
-                  {status}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {selectedAssignedTags.length > 0 && (
+          {canEdit && (
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={handleBulkDelete}
+              disabled={isBulkDeleting || isBulkUpdating}
+            >
+              {isBulkDeleting ? "Deleting..." : "Delete Selected"}
+            </Button>
+          )}
+          {canEdit && (
+            <Select
+              value={bulkSeverity}
+              onValueChange={handleBulkSeverityChange}
+              disabled={isBulkDeleting || isBulkUpdating}
+            >
+              <SelectTrigger className="h-8 w-[160px] text-xs">
+                <SelectValue placeholder="Change Severity" />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.keys(severityToApiMap).map((severity) => (
+                  <SelectItem key={severity} value={severity}>
+                    {severity}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {canApproveReject && (
+            <Select
+              value={bulkStatus}
+              onValueChange={handleBulkStatusChange}
+              disabled={isBulkDeleting || isBulkUpdating || canChangeStatus.length === 0}
+            >
+              <SelectTrigger className="h-8 w-[160px] text-xs">
+                <SelectValue placeholder={canChangeStatus.length === 0 ? "All Approved" : "Change Status"} />
+              </SelectTrigger>
+              <SelectContent>
+                {statusOptions.map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {canEdit && selectedAssignedTags.length > 0 && (
             <div className="flex max-w-[420px] flex-wrap items-center gap-1.5">
               {selectedAssignedTags.map((tag) => {
                 const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
@@ -365,6 +375,7 @@ export function FindingTable({
               })}
             </div>
           )}
+          {canEdit && (
           <div className="flex items-center gap-2">
             <div className="w-[220px]">
               <StringMultiSelect
@@ -395,7 +406,8 @@ export function FindingTable({
               Assign Tag
             </Button>
           </div>
-          {canChangeStatus.length > 0 && canChangeStatus.length < selectedFindingIds.size && (
+          )}
+          {canApproveReject && canChangeStatus.length > 0 && canChangeStatus.length < selectedFindingIds.size && (
             <span className="text-xs text-muted-foreground">
               ({canChangeStatus.length} can change status)
             </span>
@@ -413,7 +425,7 @@ export function FindingTable({
             <Table>
               <TableHeader>
                 <TableRow>
-                  {canEdit && (
+                  {canManageFindings && (
                     <TableHead className="w-[5%] min-w-[50px] max-w-[80px]">
                       <Checkbox
                         checked={allSelected ? true : someSelected ? "indeterminate" : false}
@@ -512,7 +524,7 @@ export function FindingTable({
                       )}
                     </div>
                   </TableHead>
-                    {canEdit && <TableHead className="w-[13%] min-w-[120px] max-w-[180px] text-center">Actions</TableHead>}
+                    {canManageFindings && <TableHead className="w-[13%] min-w-[120px] max-w-[180px] text-center">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -542,7 +554,7 @@ export function FindingTable({
                       )}
                       onClick={() => onFindingSelect(finding.id)}
                     >
-                      {canEdit && (
+                      {canManageFindings && (
                         <TableCell className="w-[5%] min-w-[50px] max-w-[80px]" onClick={(e) => e.stopPropagation()}>
                           <Checkbox
                             checked={selectedFindingIds.has(finding.id)}
@@ -705,7 +717,7 @@ export function FindingTable({
                           >
                             Approved
                           </Badge>
-                        ) : canEdit ? (
+                        ) : canApproveReject ? (
                           <Select
                             value={currentStatus}
                             onValueChange={(value) => onStatusChange(finding.id, value)}
@@ -730,24 +742,26 @@ export function FindingTable({
                       </TableCell>
                       <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.created}</TableCell>
                       <TableCell className="w-[15%] min-w-[140px] max-w-[200px]">{finding.modified}</TableCell>
-                      {canEdit && (
+                      {canManageFindings && (
                         <TableCell className="w-[13%] min-w-[120px] max-w-[180px] text-center">
                           <div className="flex flex-wrap justify-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="default"
-                              className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
-                              disabled={
-                                isUpdatingStatus === finding.id || currentStatus === "Approved"
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                onStatusChange(finding.id, "Approved")
-                              }}
-                            >
-                              Escalate
-                            </Button>
-                            {isEditable && (
+                            {canApproveReject && (
+                              <Button
+                                size="sm"
+                                variant="default"
+                                className="shadow-md hover:shadow-lg hover:!bg-primary/80 transition-shadow"
+                                disabled={
+                                  isUpdatingStatus === finding.id || currentStatus === "Approved"
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onStatusChange(finding.id, "Approved")
+                                }}
+                              >
+                                Escalate
+                              </Button>
+                            )}
+                            {canEdit && isEditable && (
                               <div className="flex gap-2">
                                 <Button
                                   size="sm"
