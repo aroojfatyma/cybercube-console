@@ -26,10 +26,16 @@ export type UptimeMonitorStatus = "up" | "down" | "pending" | "paused" | "warnin
 export type UptimeAlertingRules = {
   down?: { threshold_duration_seconds?: number }
   latency_warning?: {
-    metric?: string
     threshold?: number
     threshold_duration_seconds?: number
   }
+  ssl_expiry_warning?: { threshold?: number }
+}
+
+export type UptimeWebsiteOption = {
+  id: string
+  label: string
+  url: string
 }
 
 export type UptimeMonitor = {
@@ -61,19 +67,20 @@ export type UptimeConfigSchemaDefaults = {
 export type UptimeMonitorFormInput = {
   name: string
   target: string
+  linkedWebsiteId: string
   interval: string
   notificationEmail: string
   timeout: string
   retries: string
   retryInterval: string
   maxRedirects: string
-  highLatencyThreshold: string
   checkCertExpiry: boolean
   ignoreTlsErrors: boolean
   acceptedStatusCodes: string[]
-  downThresholdDurationSeconds: string
+  downThresholdDurationMinutes: string
   latencyWarningThresholdMs: string
-  latencyWarningDurationSeconds: string
+  latencyWarningDurationMinutes: string
+  sslExpiryWarningDays: string
 }
 
 export const UPTIME_ACCEPTED_STATUS_CODE_OPTIONS = ["2XX", "3XX", "4XX", "5XX"] as const
@@ -93,7 +100,28 @@ export const UPTIME_ALERTING_DEFAULTS = {
   down_threshold_duration_seconds: 300,
   latency_warning_threshold_ms: 1200,
   latency_warning_duration_seconds: 600,
+  ssl_expiry_warning_days: 30,
 } as const
+
+export function secondsToAlertingMinutes(seconds: number): string {
+  const n = Number(seconds)
+  if (!Number.isFinite(n) || n <= 0) return "5"
+  const minutes = n / 60
+  if (minutes >= 1 && Number.isInteger(minutes)) return String(minutes)
+  if (minutes >= 1) return String(Math.round(minutes))
+  return "1"
+}
+
+export function alertingMinutesToSeconds(raw: string, fallbackSeconds: number): number {
+  const minutes = Number(raw)
+  if (!Number.isFinite(minutes) || minutes < 1) {
+    const fallback = Math.floor(Number(fallbackSeconds))
+    return Number.isFinite(fallback) && fallback >= 60
+      ? fallback
+      : UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds
+  }
+  return Math.round(minutes * 60)
+}
 
 export type UptimeAnalyticsSummary = {
   total_checks: number
@@ -299,9 +327,11 @@ function asStringArray(value: unknown, fallback: string[]): string[] {
 }
 
 function readAlertingRules(source: Record<string, unknown> | null | undefined): UptimeAlertingRules {
-  const rules = asRecord(source?.alerting_rules) ?? source
+  const nested = asRecord(source?.alerting_rules)
+  const rules = nested ?? source
   const down = asRecord(rules?.down)
   const latency = asRecord(rules?.latency_warning)
+  const ssl = asRecord(rules?.ssl_expiry_warning)
   return {
     down: down?.threshold_duration_seconds != null
       ? { threshold_duration_seconds: asPositiveInt(down.threshold_duration_seconds, UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds) }
@@ -309,7 +339,6 @@ function readAlertingRules(source: Record<string, unknown> | null | undefined): 
     latency_warning:
       latency?.threshold != null || latency?.threshold_duration_seconds != null
         ? {
-            metric: typeof latency.metric === "string" ? latency.metric : "response_time_ms",
             threshold: asPositiveInt(latency.threshold, UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms),
             threshold_duration_seconds: asPositiveInt(
               latency.threshold_duration_seconds,
@@ -317,6 +346,39 @@ function readAlertingRules(source: Record<string, unknown> | null | undefined): 
             ),
           }
         : undefined,
+    ssl_expiry_warning:
+      ssl?.threshold != null
+        ? { threshold: asPositiveInt(ssl.threshold, UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days) }
+        : undefined,
+  }
+}
+
+export function parseUptimeWebsiteOptions(payload: unknown): UptimeWebsiteOption[] {
+  if (!Array.isArray(payload)) return []
+  const options: UptimeWebsiteOption[] = []
+  for (const item of payload) {
+    const row = asRecord(item)
+    if (!row) continue
+    const id = String(row.id ?? "").trim()
+    const rawUrl = String(row.url ?? row.website_url ?? row.websiteUrl ?? "").trim()
+    if (!id || !rawUrl) continue
+    const url = normalizeUptimeTarget(rawUrl)
+    if (!isValidUptimeTarget(url)) continue
+    const label = String(row.name ?? row.domain_name ?? row.domain ?? url).trim() || url
+    options.push({ id, label, url })
+  }
+  return options
+}
+
+export function applyWebsiteSelection(
+  form: UptimeMonitorFormInput,
+  website: UptimeWebsiteOption,
+): UptimeMonitorFormInput {
+  return {
+    ...form,
+    linkedWebsiteId: website.id,
+    target: website.url,
+    name: form.name.trim() ? form.name : website.label,
   }
 }
 
@@ -324,16 +386,20 @@ export function parseUptimeConfigSchema(payload: unknown): UptimeConfigSchemaDef
   const root = asRecord(payload) ?? {}
   const defaults = asRecord(root.defaults) ?? root
   const configSource = asRecord(defaults.config) ?? asRecord(root.config) ?? {}
-  const alertingSource = readAlertingRules(defaults)
-  const rootAlerting = readAlertingRules(root)
+  const alertingSource = readAlertingRules(configSource)
+  const rootAlerting = readAlertingRules(defaults)
   const mergedAlerting: UptimeAlertingRules = {
     down: alertingSource.down ?? rootAlerting.down ?? { threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds },
     latency_warning:
       alertingSource.latency_warning ??
       rootAlerting.latency_warning ?? {
-        metric: "response_time_ms",
         threshold: UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
         threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+      },
+    ssl_expiry_warning:
+      alertingSource.ssl_expiry_warning ??
+      rootAlerting.ssl_expiry_warning ?? {
+        threshold: UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days,
       },
   }
 
@@ -369,34 +435,37 @@ export function createDefaultUptimeFormInput(schema?: UptimeConfigSchemaDefaults
   const alerting = schema?.alerting_rules ?? {
     down: { threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds },
     latency_warning: {
-      metric: "response_time_ms",
       threshold: UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
       threshold_duration_seconds: UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
     },
+    ssl_expiry_warning: { threshold: UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days },
   }
 
   return {
     name: "",
     target: "",
+    linkedWebsiteId: "",
     interval: String(UPTIME_INTERVAL_DEFAULT),
     notificationEmail: "",
     timeout: String(config.timeout ?? UPTIME_CONFIG_DEFAULTS.timeout),
     retries: String(config.retries ?? UPTIME_CONFIG_DEFAULTS.retries),
     retryInterval: String(config.retry_interval ?? UPTIME_CONFIG_DEFAULTS.retry_interval),
     maxRedirects: String(config.max_redirects ?? UPTIME_CONFIG_DEFAULTS.max_redirects),
-    highLatencyThreshold: String(config.high_latency_threshold ?? UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
     checkCertExpiry: Boolean(config.check_cert_expiry ?? UPTIME_CONFIG_DEFAULTS.check_cert_expiry),
     ignoreTlsErrors: Boolean(config.ignore_tls_errors ?? UPTIME_CONFIG_DEFAULTS.ignore_tls_errors),
     acceptedStatusCodes: asStringArray(config.accepted_status_codes, [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes]),
-    downThresholdDurationSeconds: String(
+    downThresholdDurationMinutes: secondsToAlertingMinutes(
       alerting.down?.threshold_duration_seconds ?? UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
     ),
     latencyWarningThresholdMs: String(
       alerting.latency_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
     ),
-    latencyWarningDurationSeconds: String(
+    latencyWarningDurationMinutes: secondsToAlertingMinutes(
       alerting.latency_warning?.threshold_duration_seconds ??
         UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+    ),
+    sslExpiryWarningDays: String(
+      alerting.ssl_expiry_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days,
     ),
   }
 }
@@ -408,61 +477,78 @@ export function uptimeMonitorToFormInput(monitor: UptimeMonitor): UptimeMonitorF
   return {
     name: monitor.name?.trim() ?? "",
     target: monitor.target ?? "",
+    linkedWebsiteId:
+      monitor.linkedAssetType === "website" && monitor.linkedAssetId ? String(monitor.linkedAssetId) : "",
     interval: String(monitor.interval || UPTIME_INTERVAL_DEFAULT),
     notificationEmail: formatNotificationEmailForDisplay(monitor.notificationEmail),
     timeout: String(config.timeout ?? UPTIME_CONFIG_DEFAULTS.timeout),
     retries: String(config.retries ?? UPTIME_CONFIG_DEFAULTS.retries),
     retryInterval: String(config.retry_interval ?? UPTIME_CONFIG_DEFAULTS.retry_interval),
     maxRedirects: String(config.max_redirects ?? UPTIME_CONFIG_DEFAULTS.max_redirects),
-    highLatencyThreshold: String(config.high_latency_threshold ?? UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
     checkCertExpiry: Boolean(config.check_cert_expiry ?? UPTIME_CONFIG_DEFAULTS.check_cert_expiry),
     ignoreTlsErrors: Boolean(config.ignore_tls_errors ?? UPTIME_CONFIG_DEFAULTS.ignore_tls_errors),
     acceptedStatusCodes: asStringArray(config.accepted_status_codes, [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes]),
-    downThresholdDurationSeconds: String(
+    downThresholdDurationMinutes: secondsToAlertingMinutes(
       alerting.down?.threshold_duration_seconds ?? UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
     ),
     latencyWarningThresholdMs: String(
-      alerting.latency_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+      alerting.latency_warning?.threshold ??
+        config.high_latency_threshold ??
+        UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
     ),
-    latencyWarningDurationSeconds: String(
+    latencyWarningDurationMinutes: secondsToAlertingMinutes(
       alerting.latency_warning?.threshold_duration_seconds ??
         UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+    ),
+    sslExpiryWarningDays: String(
+      alerting.ssl_expiry_warning?.threshold ?? UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days,
     ),
   }
 }
 
+export function buildUptimeAlertingRulesFromForm(input: UptimeMonitorFormInput): UptimeAlertingRules {
+  const latencyThreshold = asPositiveInt(
+    input.latencyWarningThresholdMs,
+    UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+  )
+  return {
+    down: {
+      threshold_duration_seconds: alertingMinutesToSeconds(
+        input.downThresholdDurationMinutes,
+        UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
+      ),
+    },
+    latency_warning: {
+      threshold: latencyThreshold,
+      threshold_duration_seconds: alertingMinutesToSeconds(
+        input.latencyWarningDurationMinutes,
+        UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
+      ),
+    },
+    ssl_expiry_warning: {
+      threshold: asPositiveInt(input.sslExpiryWarningDays, UPTIME_ALERTING_DEFAULTS.ssl_expiry_warning_days),
+    },
+  }
+}
+
 export function buildUptimeConfigFromForm(input: UptimeMonitorFormInput): Record<string, unknown> {
+  const latencyThreshold = asPositiveInt(
+    input.latencyWarningThresholdMs,
+    UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms,
+  )
   return {
     timeout: asPositiveInt(input.timeout, UPTIME_CONFIG_DEFAULTS.timeout),
     retries: asPositiveInt(input.retries, UPTIME_CONFIG_DEFAULTS.retries),
     retry_interval: asPositiveInt(input.retryInterval, UPTIME_CONFIG_DEFAULTS.retry_interval),
     max_redirects: asPositiveInt(input.maxRedirects, UPTIME_CONFIG_DEFAULTS.max_redirects),
-    high_latency_threshold: asPositiveInt(input.highLatencyThreshold, UPTIME_CONFIG_DEFAULTS.high_latency_threshold),
+    high_latency_threshold: latencyThreshold,
     check_cert_expiry: input.checkCertExpiry,
     ignore_tls_errors: input.ignoreTlsErrors,
     accepted_status_codes:
       input.acceptedStatusCodes.length > 0
         ? input.acceptedStatusCodes.map((code) => code.toUpperCase())
         : [...UPTIME_CONFIG_DEFAULTS.accepted_status_codes],
-  }
-}
-
-export function buildUptimeAlertingRulesFromForm(input: UptimeMonitorFormInput): UptimeAlertingRules {
-  return {
-    down: {
-      threshold_duration_seconds: asPositiveInt(
-        input.downThresholdDurationSeconds,
-        UPTIME_ALERTING_DEFAULTS.down_threshold_duration_seconds,
-      ),
-    },
-    latency_warning: {
-      metric: "response_time_ms",
-      threshold: asPositiveInt(input.latencyWarningThresholdMs, UPTIME_ALERTING_DEFAULTS.latency_warning_threshold_ms),
-      threshold_duration_seconds: asPositiveInt(
-        input.latencyWarningDurationSeconds,
-        UPTIME_ALERTING_DEFAULTS.latency_warning_duration_seconds,
-      ),
-    },
+    alerting_rules: buildUptimeAlertingRulesFromForm(input),
   }
 }
 
@@ -489,9 +575,8 @@ export function formatAlertingRulesSummary(
       `Warning when latency ≥ ${alerting.latency_warning.threshold} ms for ${formatDurationSecondsLabel(alerting.latency_warning.threshold_duration_seconds)}`,
     )
   }
-  const highLatency = asPositiveInt(config.high_latency_threshold, 0)
-  if (highLatency > 0) {
-    lines.push(`High latency threshold: ${highLatency} ms`)
+  if (alerting.ssl_expiry_warning?.threshold) {
+    lines.push(`SSL expiry warning when fewer than ${alerting.ssl_expiry_warning.threshold} days remain`)
   }
 
   return lines
@@ -678,13 +763,21 @@ export function normalizeUptimeTarget(value: string): string {
   return `https://${trimmed}`
 }
 
-export function validateUptimeMonitorForm(input: UptimeMonitorFormInput): string | null {
+export function validateUptimeMonitorForm(
+  input: UptimeMonitorFormInput,
+  options?: { isCreate?: boolean },
+): string | null {
+  const isCreate = options?.isCreate ?? false
   const name = input.name.trim()
   if (!name) return "Monitor name is required"
   if (name.length > 255) return "Monitor name must be 255 characters or fewer"
 
+  if (isCreate) {
+    if (!input.linkedWebsiteId.trim()) return "Select a website from your organization assets"
+  }
+
   const target = input.target.trim()
-  if (!target) return "Target URL is required"
+  if (!target) return isCreate ? "Select a website to monitor" : "Target URL is required"
   if (!isValidUptimeTarget(normalizeUptimeTarget(target))) {
     return "Enter a valid URL (e.g. https://example.com)"
   }
@@ -708,10 +801,10 @@ export function validateUptimeMonitorForm(input: UptimeMonitorFormInput): string
     ["Retries", input.retries, 0],
     ["Retry interval", input.retryInterval, 1],
     ["Max redirects", input.maxRedirects, 0],
-    ["High latency threshold", input.highLatencyThreshold, 1],
-    ["Down alert duration", input.downThresholdDurationSeconds, 1],
+    ["Down alert (minutes)", input.downThresholdDurationMinutes, 1],
     ["Warning latency threshold", input.latencyWarningThresholdMs, 1],
-    ["Warning duration", input.latencyWarningDurationSeconds, 1],
+    ["Warning duration (minutes)", input.latencyWarningDurationMinutes, 1],
+    ["SSL expiry warning (days)", input.sslExpiryWarningDays, 1],
   ]
   for (const [label, raw, min] of numericFields) {
     const value = Number(raw)
@@ -734,23 +827,38 @@ export function buildUptimeCreatePayload(input: {
   name: string
   interval: number
   config: Record<string, unknown>
-  alerting_rules: UptimeAlertingRules
   notificationEmail: string | null
+  linkedAssetType?: string
+  linkedAssetId?: string
 } {
   const interval = Math.max(
     UPTIME_INTERVAL_MIN,
     Math.min(UPTIME_INTERVAL_MAX, Number(input.form.interval) || UPTIME_INTERVAL_DEFAULT),
   )
-  return {
+  const payload: {
+    organizationId: number
+    type: UptimeMonitorType
+    target: string
+    name: string
+    interval: number
+    config: Record<string, unknown>
+    notificationEmail: string | null
+    linkedAssetType?: string
+    linkedAssetId?: string
+  } = {
     organizationId: input.organizationId,
     type: input.type ?? "http",
     target: normalizeUptimeTarget(input.form.target),
     name: input.form.name.trim(),
     interval,
     config: buildUptimeConfigFromForm(input.form),
-    alerting_rules: buildUptimeAlertingRulesFromForm(input.form),
     notificationEmail: normalizeNotificationEmailForApi(input.form.notificationEmail),
   }
+  if (input.form.linkedWebsiteId.trim()) {
+    payload.linkedAssetType = "website"
+    payload.linkedAssetId = input.form.linkedWebsiteId.trim()
+  }
+  return payload
 }
 
 export function buildUptimeUpdatePayload(form: UptimeMonitorFormInput): {
@@ -758,7 +866,6 @@ export function buildUptimeUpdatePayload(form: UptimeMonitorFormInput): {
   target: string
   interval: number
   config: Record<string, unknown>
-  alerting_rules: UptimeAlertingRules
   notificationEmail: string | null
 } {
   return {
@@ -769,7 +876,6 @@ export function buildUptimeUpdatePayload(form: UptimeMonitorFormInput): {
       Math.min(UPTIME_INTERVAL_MAX, Number(form.interval) || UPTIME_INTERVAL_DEFAULT),
     ),
     config: buildUptimeConfigFromForm(form),
-    alerting_rules: buildUptimeAlertingRulesFromForm(form),
     notificationEmail: normalizeNotificationEmailForApi(form.notificationEmail),
   }
 }

@@ -7,12 +7,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
+  applyWebsiteSelection,
   UPTIME_ACCEPTED_STATUS_CODE_OPTIONS,
   UPTIME_INTERVAL_DEFAULT,
   UPTIME_INTERVAL_MAX,
   UPTIME_INTERVAL_MIN,
   type UptimeMonitorFormInput,
+  type UptimeWebsiteOption,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
 import { AlertTriangle, ChevronDown, Loader2 } from "lucide-react"
@@ -33,6 +36,8 @@ type UptimeMonitorFormDialogProps = {
   formError?: { title: string; description: string } | null
   creditsLoading?: boolean
   creditsRemaining?: number | null
+  websites?: UptimeWebsiteOption[]
+  websitesLoading?: boolean
   onCancel: () => void
   onSubmit: () => void
 }
@@ -60,6 +65,8 @@ export function UptimeMonitorFormDialog({
   formError = null,
   creditsLoading = false,
   creditsRemaining = null,
+  websites = [],
+  websitesLoading = false,
   onCancel,
   onSubmit,
 }: UptimeMonitorFormDialogProps) {
@@ -137,15 +144,46 @@ export function UptimeMonitorFormDialog({
             />
           </Field>
 
-          <Field label="Target URL" hint="Must be a valid HTTP or HTTPS URL.">
-            <Input
-              placeholder="https://example.com"
-              value={form.target}
-              onChange={(e) => patchForm({ target: e.target.value })}
-              disabled={!canManage || isSaving}
-              className="font-mono text-sm"
-            />
-          </Field>
+          {isCreate ? (
+            <Field label="Website" hint="Select a website from your organization assets.">
+              {websitesLoading ? (
+                <p className={cn("flex items-center gap-2", uptimeType.meta)}>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading websites…
+                </p>
+              ) : (
+                <Select
+                  value={form.linkedWebsiteId || undefined}
+                  onValueChange={(websiteId) => {
+                    const website = websites.find((item) => item.id === websiteId)
+                    if (!website) return
+                    onFormChange((prev) => applyWebsiteSelection(prev, website))
+                  }}
+                  disabled={!canManage || isSaving || websites.length === 0}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder={websites.length === 0 ? "No websites found" : "Select a website"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {websites.map((website) => (
+                      <SelectItem key={website.id} value={website.id}>
+                        <span className="block truncate">{website.label}</span>
+                        <span className="block truncate font-mono text-xs text-muted-foreground">{website.url}</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+          ) : (
+            <Field label="Target URL">
+              <Input value={form.target} disabled className="font-mono text-sm" />
+            </Field>
+          )}
+
+          {isCreate && form.target ? (
+            <p className={cn("font-mono text-sm", uptimeType.meta)}>{form.target}</p>
+          ) : null}
 
           <Field
             label="Check interval (seconds)"
@@ -181,34 +219,78 @@ export function UptimeMonitorFormDialog({
             <p className={cn("mt-1", uptimeType.meta)}>
               Notifications fire only after the condition persists for the configured duration.
             </p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field label="Down alert after (seconds)">
-                <Input
-                  type="number"
-                  min={1}
-                  value={form.downThresholdDurationSeconds}
-                  onChange={(e) => patchForm({ downThresholdDurationSeconds: e.target.value })}
-                  disabled={!canManage || isSaving}
-                />
-              </Field>
-              <Field label="Warning latency (ms)">
-                <Input
-                  type="number"
-                  min={1}
-                  value={form.latencyWarningThresholdMs}
-                  onChange={(e) => patchForm({ latencyWarningThresholdMs: e.target.value })}
-                  disabled={!canManage || isSaving}
-                />
-              </Field>
-              <Field label="Warning duration (seconds)" hint="How long high latency must persist.">
-                <Input
-                  type="number"
-                  min={1}
-                  value={form.latencyWarningDurationSeconds}
-                  onChange={(e) => patchForm({ latencyWarningDurationSeconds: e.target.value })}
-                  disabled={!canManage || isSaving}
-                />
-              </Field>
+
+            <div className="mt-4 space-y-3">
+              <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-3">
+                <p className={cn("text-sm font-medium text-foreground")}>Website downtime</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2">
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>Alert me when the website is down for</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={form.downThresholdDurationMinutes}
+                    onChange={(e) => patchForm({ downThresholdDurationMinutes: e.target.value })}
+                    disabled={!canManage || isSaving}
+                    className="h-9 w-24"
+                    aria-label="Down alert duration in minutes"
+                  />
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>minutes</span>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-3">
+                <p className={cn("text-sm font-medium text-foreground")}>High latency warning</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2">
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>Alert when response time exceeds</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={form.latencyWarningThresholdMs}
+                    onChange={(e) => patchForm({ latencyWarningThresholdMs: e.target.value })}
+                    disabled={!canManage || isSaving}
+                    className="h-9 w-28"
+                    aria-label="Warning latency threshold in milliseconds"
+                  />
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>ms for</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={form.latencyWarningDurationMinutes}
+                    onChange={(e) => patchForm({ latencyWarningDurationMinutes: e.target.value })}
+                    disabled={!canManage || isSaving}
+                    className="h-9 w-24"
+                    aria-label="Warning duration in minutes"
+                  />
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>minutes</span>
+                </div>
+              </div>
+              <div className="rounded-lg border border-border/60 bg-background/40 px-3 py-3">
+                <p className={cn("text-sm font-medium text-foreground")}>Certificate expiry</p>
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={form.checkCertExpiry}
+                    onCheckedChange={(checked) => patchForm({ checkCertExpiry: checked === true })}
+                    disabled={!canManage || isSaving}
+                  />
+                  Enable SSL certificate checks
+                </label>
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2">
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>Alert when certificate expires in less than</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={form.sslExpiryWarningDays}
+                    onChange={(e) => patchForm({ sslExpiryWarningDays: e.target.value })}
+                    disabled={!canManage || isSaving || !form.checkCertExpiry}
+                    className="h-9 w-24"
+                    aria-label="SSL expiry warning threshold in days"
+                  />
+                  <span className={cn("text-sm", uptimeType.bodyMuted)}>days</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -257,15 +339,6 @@ export function UptimeMonitorFormDialog({
                     disabled={!canManage || isSaving}
                   />
                 </Field>
-                <Field label="High latency threshold (ms)">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={form.highLatencyThreshold}
-                    onChange={(e) => patchForm({ highLatencyThreshold: e.target.value })}
-                    disabled={!canManage || isSaving}
-                  />
-                </Field>
               </div>
 
               <Field label="Accepted status codes">
@@ -286,14 +359,6 @@ export function UptimeMonitorFormDialog({
               <div className="space-y-3">
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox
-                    checked={form.checkCertExpiry}
-                    onCheckedChange={(checked) => patchForm({ checkCertExpiry: checked === true })}
-                    disabled={!canManage || isSaving}
-                  />
-                  Check TLS certificate expiry
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox
                     checked={form.ignoreTlsErrors}
                     onCheckedChange={(checked) => patchForm({ ignoreTlsErrors: checked === true })}
                     disabled={!canManage || isSaving}
@@ -305,11 +370,11 @@ export function UptimeMonitorFormDialog({
           </Collapsible>
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-0">
+        <DialogFooter className="gap-2 sm:justify-end">
           <Button variant="outline" onClick={onCancel} disabled={isSaving}>
             Cancel
           </Button>
-          <Button onClick={onSubmit} disabled={!canManage || isSaving || createBlocked || schemaLoading}>
+          <Button onClick={onSubmit} disabled={!canManage || isSaving || createBlocked || schemaLoading || (isCreate && websitesLoading)}>
             {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
             {isCreate ? "Create monitor" : "Save changes"}
           </Button>
