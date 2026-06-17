@@ -85,7 +85,15 @@ export function PhoneNumberField({
                 cancelClose()
                 setOpen(true)
               }}
-              onBlur={() => {
+              onBlur={(event) => {
+                const related = event.relatedTarget
+                if (
+                  related instanceof Element &&
+                  related.closest('[data-slot="popover-content"]')
+                ) {
+                  cancelClose()
+                  return
+                }
                 scheduleClose()
                 const normalized = normalizePhoneCountryCode(countryCode)
                 const match = resolvePhoneCountryOption(normalized, countryOptions)
@@ -123,7 +131,10 @@ export function PhoneNumberField({
         onInteractOutside={() => setOpen(false)}
       >
         <Command filter={phoneCountryCommandFilter}>
-          <CommandInput placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..." />
+          <CommandInput
+            placeholder="Search country, code, or alias (e.g. UAE, 966, KSA)..."
+            onMouseDown={(event) => event.preventDefault()}
+          />
           <CommandList className="max-h-[280px]">
             <CommandEmpty>No country found.</CommandEmpty>
             <CommandGroup>
