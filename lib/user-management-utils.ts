@@ -236,7 +236,7 @@ export function isUserStatusDeactivated(displayStatus: string): boolean {
 export function getUserRowMenuState(user: {
   status?: string
   inviteAccepted?: boolean
-}): { showResendInvite: boolean; showDisable: boolean } {
+}): { showResendInvite: boolean } {
   const display =
     user.status?.trim() ||
     formatUserStatusDisplay(undefined, user.inviteAccepted)
@@ -244,7 +244,5 @@ export function getUserRowMenuState(user: {
   const deactivated = isUserStatusDeactivated(display)
   return {
     showResendInvite: invited && !deactivated,
-    // Invited users get resend only; active/deactivated/suspended users get disable or enable.
-    showDisable: !invited,
   }
 }

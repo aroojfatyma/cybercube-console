@@ -150,7 +150,7 @@ export const CLIENT_RBAC_PERMISSIONS: ClientPermissionDefinition[] = [
   },
   {
     key: 'disable_deactivate_users',
-    label: 'Disable and deactivate existing users',
+    label: 'Disable, deactivate, and re-enable users',
     category: 'User Management',
     admin: 'yes',
     custom: 'no',

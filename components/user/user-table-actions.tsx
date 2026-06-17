@@ -14,7 +14,7 @@ type UserTableActionsProps = {
   user: UserDisplayFields & { id?: number | string; status?: string }
   canEditUser: boolean
   canDisableUser: boolean
-  isDeactivated: boolean
+  canEnableUser: boolean
   onView: () => void
   onEdit: () => void
   onToggleDisable: () => void
@@ -27,7 +27,7 @@ export function UserTableActions({
   user,
   canEditUser,
   canDisableUser,
-  isDeactivated,
+  canEnableUser,
   onView,
   onEdit,
   onToggleDisable,
@@ -36,7 +36,7 @@ export function UserTableActions({
   resendInviteLoading = false,
 }: UserTableActionsProps) {
   const userLabel = getUserDisplayName(user)
-  const hasMenuItems = canEditUser || canDisableUser || showResendInvite
+  const hasMenuItems = canEditUser || canDisableUser || canEnableUser || showResendInvite
 
   return (
     <div className="flex items-center justify-center gap-0.5">
@@ -82,12 +82,12 @@ export function UserTableActions({
                 )}
               </DropdownMenuItem>
             ) : null}
+            {canEnableUser ? (
+              <DropdownMenuItem onClick={onToggleDisable}>Enable</DropdownMenuItem>
+            ) : null}
             {canDisableUser ? (
-              <DropdownMenuItem
-                variant={isDeactivated ? "default" : "destructive"}
-                onClick={onToggleDisable}
-              >
-                {isDeactivated ? "Enable" : "Disable"}
+              <DropdownMenuItem variant="destructive" onClick={onToggleDisable}>
+                Disable
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
