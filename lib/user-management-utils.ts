@@ -229,7 +229,7 @@ export function getRoleDisplayLabel(role?: string | null): string {
 
 export function isUserStatusDeactivated(displayStatus: string): boolean {
   const d = displayStatus.toLowerCase()
-  return d === 'deactivated' || d === 'disabled' || d === 'inactive'
+  return d === 'deactivated' || d === 'disabled' || d === 'inactive' || d === 'suspended'
 }
 
 /** Row action visibility for the users table ⋮ menu. */
@@ -244,6 +244,7 @@ export function getUserRowMenuState(user: {
   const deactivated = isUserStatusDeactivated(display)
   return {
     showResendInvite: invited && !deactivated,
-    showDisable: !deactivated,
+    // Invited users get resend only; active/deactivated/suspended users get disable or enable.
+    showDisable: !invited,
   }
 }
