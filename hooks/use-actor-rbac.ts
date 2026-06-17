@@ -13,27 +13,19 @@ export function useActorRbac() {
 
   const internalPermissions = useMemo(() => {
     if (!isInternalUser || !profile) return new Set<string>()
-    const fromApi = Array.isArray(profile.internalPermissions) ? profile.internalPermissions : null
-    const keys =
-      fromApi && fromApi.length > 0
-        ? fromApi
-        : resolveInternalGrantedPermissionKeys(
-            profile.roleInternal ?? profile.role ?? null,
-            profile.internalPermissionOverrides,
-          )
+    const keys = resolveInternalGrantedPermissionKeys(
+      profile.roleInternal ?? profile.role ?? null,
+      profile.internalPermissionOverrides,
+    )
     return new Set(keys)
   }, [isInternalUser, profile])
 
   const clientPermissions = useMemo(() => {
     if (!isClientUser || !profile) return new Set<string>()
-    const fromApi = Array.isArray(profile.clientPermissions) ? profile.clientPermissions : null
-    const keys =
-      fromApi && fromApi.length > 0
-        ? fromApi
-        : resolveClientGrantedPermissionKeys(
-            profile.roleClient ?? profile.role ?? null,
-            profile.clientPermissionOverrides,
-          )
+    const keys = resolveClientGrantedPermissionKeys(
+      profile.roleClient ?? profile.role ?? null,
+      profile.clientPermissionOverrides,
+    )
     return new Set(keys)
   }, [isClientUser, profile])
 

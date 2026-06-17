@@ -869,7 +869,6 @@ export default function ThreatsHubPage() {
     canBulkSearchIncidents,
     canCommentOnIncidents,
     canRequestTakedown,
-    canMarkIncidentClosed,
     canSubmitThreatManually,
   } = useCubeXRbac()
   const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
@@ -1764,7 +1763,7 @@ export default function ThreatsHubPage() {
   }
 
   const requestTakedown = async (incidentId: string) => {
-    if (!canRequestTakedown || isRequestingTakedown) return
+    if (!(canRequestTakedown || canChangeIncidentStatus) || isRequestingTakedown) return
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
@@ -1865,7 +1864,7 @@ export default function ThreatsHubPage() {
   }
 
   const markAsClosed = async (incidentId: string) => {
-    if (!canMarkIncidentClosed || sidePanelStatusLoading) return
+    if (!canChangeIncidentStatus || sidePanelStatusLoading) return
     setSidePanelStatusLoading('close')
     try {
       const response = await apiClient.patch(
@@ -1890,7 +1889,7 @@ export default function ThreatsHubPage() {
   }
 
   const setToAwaitingFeedback = async (incidentId: string) => {
-    if (!canMarkIncidentClosed || sidePanelStatusLoading) return
+    if (!canChangeIncidentStatus || sidePanelStatusLoading) return
     setSidePanelStatusLoading('reopen')
     try {
       const response = await apiClient.patch(
@@ -2649,8 +2648,7 @@ export default function ThreatsHubPage() {
     const apiStatusRaw = threatStatusToApiFormat(status)
     const apiStatusNorm = apiStatusRaw.trim().toLowerCase()
 
-    if (apiStatusNorm === "work in progress" && !canRequestTakedown) return
-    if (apiStatusNorm === "closed" && !canMarkIncidentClosed) return
+    if (apiStatusNorm === "closed" && !canChangeIncidentStatus) return
 
     let takedownBalance: number | null = null
     let pendingTakedownConsumes = 0
@@ -2748,7 +2746,9 @@ export default function ThreatsHubPage() {
   const bulkRequestTakedown = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; errorMessage?: string }> => {
-    if (!canRequestTakedown || isBulkRequestingTakedown) return { success: false }
+    if (!(canRequestTakedown || canChangeIncidentStatus) || isBulkRequestingTakedown) {
+      return { success: false }
+    }
     setIsBulkRequestingTakedown(true)
     setBulkTakedownError(null)
     try {
@@ -3489,7 +3489,7 @@ export default function ThreatsHubPage() {
                     <DropdownMenuSeparator />
                   </>
                 )}
-                {canRequestTakedown ? (
+                {canRequestTakedown || canChangeIncidentStatus ? (
                   <DropdownMenuItem
                     onSelect={() => handleBulkAction("requestTakedown")}
                     disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
@@ -3818,7 +3818,7 @@ export default function ThreatsHubPage() {
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                              {canRequestTakedown ? (
+                              {canRequestTakedown || canChangeIncidentStatus ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4056,7 +4056,7 @@ export default function ThreatsHubPage() {
                           )}
                           <TableCell className="text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
-                              {canRequestTakedown ? (
+                              {canRequestTakedown || canChangeIncidentStatus ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4521,7 +4521,7 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {canRequestTakedown ? (
+                  {canRequestTakedown || canChangeIncidentStatus ? (
                   <Button
                     disabled={
                       selectedIncident.status?.toLowerCase() === "work in progress" ||
@@ -4540,7 +4540,7 @@ export default function ThreatsHubPage() {
                   </Button>
                   ) : null}
                   {selectedIncident.status?.toLowerCase() === "closed" ? (
-                    canMarkIncidentClosed && (
+                    canChangeIncidentStatus && (
                       <Button
                         variant="outline"
                         className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
@@ -4560,7 +4560,7 @@ export default function ThreatsHubPage() {
                         )}
                       </Button>
                     )
-                  ) : canMarkIncidentClosed ? (
+                  ) : canChangeIncidentStatus ? (
                     <Button
                       variant="outline"
                       className="border-red-500/60 bg-red-500/10 text-red-700 hover:bg-red-500/20 hover:text-red-800 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-200"
