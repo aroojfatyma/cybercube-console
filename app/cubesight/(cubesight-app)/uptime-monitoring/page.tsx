@@ -14,6 +14,7 @@ import { UptimeSelectMonitorEmpty } from "@/components/uptime-monitoring/uptime-
 import { UptimeTrackersSidebar } from "@/components/uptime-monitoring/uptime-trackers-sidebar"
 import { Card, CardContent } from "@/components/ui/card"
 import { apiClient } from "@/lib/api-client"
+import { applyUptimeStreamMessage } from "@/lib/uptime-monitor-stream"
 import { notifyCreditError } from "@/lib/credit-error-toast"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
@@ -36,6 +37,7 @@ import {
   normalizeUptimeTarget,
   parseUptimeConfigSchema,
   parseUptimeLogsResponse,
+  parseUptimeWebsiteOptions,
   resolveUptimeMonitorSocketId,
   resolveUptimeMonitorSocketOrgId,
   parseUptimeApiError,
@@ -51,6 +53,7 @@ import {
   type UptimeMonitorFormInput,
   type UptimeStatusFilter,
   type UptimeUserError,
+  type UptimeWebsiteOption,
 } from "@/lib/uptime-monitoring"
 import { cn } from "@/lib/utils"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -58,6 +61,7 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { useUptimeMonitorSocket } from "@/hooks/use-uptime-monitor-socket"
+import { useUptimeMonitorStream } from "@/hooks/use-uptime-monitor-stream"
 import { uptimeType } from "@/components/uptime-monitoring/uptime-typography"
 import type { UptimeMonitorUpdatedPayload } from "@/types/uptime-monitor-socket"
 import { AlertTriangle, ShieldAlert } from "lucide-react"
@@ -79,6 +83,8 @@ export default function UptimeMonitoringPage() {
   const [monitorForm, setMonitorForm] = useState<UptimeMonitorFormInput>(() => createDefaultUptimeFormInput())
   const [configSchema, setConfigSchema] = useState<UptimeConfigSchemaDefaults | null>(null)
   const [schemaLoading, setSchemaLoading] = useState(false)
+  const [websites, setWebsites] = useState<UptimeWebsiteOption[]>([])
+  const [websitesLoading, setWebsitesLoading] = useState(false)
   const [editingMonitorId, setEditingMonitorId] = useState<number | null>(null)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<UptimeStatusFilter>("all")
@@ -101,6 +107,8 @@ export default function UptimeMonitoringPage() {
   const [deepLinkHandled, setDeepLinkHandled] = useState(false)
   const [incidentCountMap, setIncidentCountMap] = useState<Record<number, number>>({})
   const pollInFlightRef = useRef(false)
+  const streamConnectedRef = useRef(false)
+  const streamRefreshTimerRef = useRef<number | null>(null)
   const selectedPollTimerRef = useRef<number | null>(null)
   const listPollTimerRef = useRef<number | null>(null)
 
@@ -282,6 +290,39 @@ export default function UptimeMonitoringPage() {
     [analyticsPeriod, fetchMonitorDetail, selectedMonitorId, selectedOrgNumericId],
   )
 
+  const handleStreamMessage = useCallback(
+    (message: { eventName: string; data: string }) => {
+      const monitorId = selectedMonitorId
+      if (!monitorId) return
+
+      const monitor = monitors.find((item) => item.id === monitorId) ?? null
+      const analytics = analyticsMap[monitorId] ?? null
+      const applied = applyUptimeStreamMessage({
+        monitor,
+        analytics,
+        eventName: message.eventName,
+        rawData: message.data,
+      })
+      if (!applied) return
+
+      if (applied.monitor) {
+        setMonitors((prev) => prev.map((item) => (item.id === monitorId ? applied.monitor! : item)))
+      }
+      if (applied.analytics) {
+        setAnalyticsMap((prev) => ({ ...prev, [monitorId]: applied.analytics! }))
+      }
+      if (applied.refreshDetail) {
+        if (streamRefreshTimerRef.current != null) {
+          window.clearTimeout(streamRefreshTimerRef.current)
+        }
+        streamRefreshTimerRef.current = window.setTimeout(() => {
+          void fetchMonitorDetail(monitorId, analyticsPeriod, true)
+        }, 1500)
+      }
+    },
+    [analyticsMap, analyticsPeriod, fetchMonitorDetail, monitors, selectedMonitorId],
+  )
+
   useUptimeMonitorSocket({
     enabled: hasSingleOrganizationSelection,
     organizationId: selectedOrgNumericId,
@@ -326,6 +367,7 @@ export default function UptimeMonitoringPage() {
 
     const everyMs = uptimeIntervalToMs(monitor.interval)
     selectedPollTimerRef.current = window.setInterval(() => {
+      if (streamConnectedRef.current) return
       if (pollInFlightRef.current) return
       pollInFlightRef.current = true
       void fetchMonitorDetail(selectedMonitorId, analyticsPeriod, true).finally(() => {
@@ -408,6 +450,19 @@ export default function UptimeMonitoringPage() {
     return filtered.find((item) => item.id === selectedMonitorId) ?? monitors.find((m) => m.id === selectedMonitorId) ?? null
   }, [filtered, monitors, selectedMonitorId])
 
+  useUptimeMonitorStream({
+    monitorId: selectedMonitorId,
+    enabled:
+      hasSingleOrganizationSelection &&
+      selectedMonitorId != null &&
+      selectedMonitor != null &&
+      !selectedMonitor.isPaused,
+    onMessage: handleStreamMessage,
+    onConnectedChange: (connected) => {
+      streamConnectedRef.current = connected
+    },
+  })
+
   const handleSelectMonitor = useCallback((id: number) => {
     setSelectedMonitorId((prev) => (prev === id ? null : id))
   }, [])
@@ -483,6 +538,20 @@ export default function UptimeMonitoringPage() {
     return fallback
   }, [])
 
+  const loadWebsites = useCallback(async (orgId: number) => {
+    setWebsitesLoading(true)
+    try {
+      const res = await apiClient.getWebsites(String(orgId))
+      if (!res.error && res.data) {
+        setWebsites(parseUptimeWebsiteOptions(res.data))
+      } else {
+        setWebsites([])
+      }
+    } finally {
+      setWebsitesLoading(false)
+    }
+  }, [])
+
   const onCreateOrUpdate = async () => {
     if (!canManageUptimeMonitors) return
     if (!hasSingleOrganizationSelection || !selectedOrgNumericId) {
@@ -509,7 +578,7 @@ export default function UptimeMonitoringPage() {
         return
       }
     }
-    const validationMessage = validateUptimeMonitorForm(monitorForm)
+    const validationMessage = validateUptimeMonitorForm(monitorForm, { isCreate: !editingMonitorId })
     if (validationMessage) {
       setFormError({
         kind: "validation",
@@ -691,8 +760,13 @@ export default function UptimeMonitoringPage() {
   const onCancelCreate = () => {
     setEditingMonitorId(null)
     setMonitorForm(createDefaultUptimeFormInput(configSchema))
+    setWebsites([])
     setFormError(null)
     setIsMonitorDialogOpen(false)
+    if (streamRefreshTimerRef.current != null) {
+      window.clearTimeout(streamRefreshTimerRef.current)
+      streamRefreshTimerRef.current = null
+    }
   }
 
   const onOpenCreateMonitorDialog = async () => {
@@ -716,6 +790,9 @@ export default function UptimeMonitoringPage() {
     setIsMonitorDialogOpen(true)
     const schema = await loadConfigSchema()
     setMonitorForm(createDefaultUptimeFormInput(schema))
+    if (selectedOrgNumericId) {
+      void loadWebsites(selectedOrgNumericId)
+    }
   }
 
   return (
@@ -863,6 +940,8 @@ export default function UptimeMonitoringPage() {
                   ? uptimeMonitorSlotsRemaining
                   : null
               }
+              websites={websites}
+              websitesLoading={websitesLoading}
               organizationLabel={organizationLabel}
               form={monitorForm}
               onFormChange={setMonitorForm}
