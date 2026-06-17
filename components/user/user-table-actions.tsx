@@ -83,7 +83,10 @@ export function UserTableActions({
               </DropdownMenuItem>
             ) : null}
             {canDisableUser ? (
-              <DropdownMenuItem variant="destructive" onClick={onToggleDisable}>
+              <DropdownMenuItem
+                variant={isDeactivated ? "default" : "destructive"}
+                onClick={onToggleDisable}
+              >
                 {isDeactivated ? "Enable" : "Disable"}
               </DropdownMenuItem>
             ) : null}

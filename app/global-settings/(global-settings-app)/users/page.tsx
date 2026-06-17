@@ -54,6 +54,7 @@ import {
   formatUserStatusDisplay,
   getUserRowMenuState,
   isUserStatusActive,
+  isUserStatusDeactivated,
   isUserStatusInvited,
   matchesStatusFilter,
   buildPhoneUpdateFields,
@@ -1301,8 +1302,7 @@ export default function GlobalUsersPage() {
     setIsDisablingUser(true)
     setDisableUserError(null)
     try {
-      const statusLower = (userToDisable.status || "").toLowerCase()
-      const isReEnableAction = ["deactivated", "disabled", "inactive"].includes(statusLower)
+      const isReEnableAction = isDeactivatedUser(userToDisable)
       const actionPath = isReEnableAction ? "enable" : "disable"
       const response = await apiClient.post(`/users/${userId}/${actionPath}`, undefined, undefined, true)
       if (response.error) {
@@ -1327,7 +1327,8 @@ export default function GlobalUsersPage() {
   }
 
   const getUserStatusLower = (user?: User | null) => (user?.status || "").toLowerCase()
-  const isDeactivatedUser = (user?: User | null) => ["deactivated", "disabled", "inactive"].includes(getUserStatusLower(user))
+  const isDeactivatedUser = (user?: User | null) =>
+    isUserStatusDeactivated(getUserStatusLower(user) || formatUserStatusDisplay(user?.status, user?.inviteAccepted))
 
   const passesUserRowSuperAdminGuard = useCallback(
     (user: User) =>
