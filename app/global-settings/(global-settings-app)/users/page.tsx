@@ -742,8 +742,8 @@ export default function GlobalUsersPage() {
     setInternalPosition("")
     setInternalRole("Security Analyst")
     setInternalPermissionOverrides(createDefaultPermissionOverrides("Security Analyst"))
-    setEditOriginalClientSubscriptionId("")
     setIsBulkCreating(false)
+    setEditOriginalClientSubscriptionId("")
   }
 
   const handleInternalRoleChange = useCallback((role: string) => {
@@ -1798,11 +1798,11 @@ export default function GlobalUsersPage() {
       toast.error("Subscription is required")
       return
     }
+    if (!validateClientOrganizationScope()) return
     if (clientRequiresNewSeat && !seatAvailable) {
       toast.error("No available seats in this subscription")
       return
     }
-    if (!validateClientOrganizationScope()) return
     if (!clientFullName.trim()) {
       toast.error("Full name is required")
       return
@@ -3021,8 +3021,8 @@ export default function GlobalUsersPage() {
                             : `${selectedVisibleOrgIds.length} of ${subscriptionOrgs.length}`}
                       </p>
                     </div>
-                    {clientSeatAssignmentBlocked ? (
-                      <p className="text-xs text-amber-200">No available seats in this subscription.</p>
+                    {!seatAvailable && clientSubscriptionId ? (
+                      <p className="text-xs text-amber-200">No available seats for this subscription.</p>
                     ) : seatAvailable && userSeatsBalance !== null ? (
                       <p className="text-xs text-muted-foreground">
                         {seatsRemaining === 1
@@ -3226,8 +3226,8 @@ export default function GlobalUsersPage() {
                       {seatsRemaining === 1 ? "" : "s"} remain.
                     </p>
                   ) : null}
-                  {clientSeatAssignmentBlocked ? (
-                    <p className="text-xs text-amber-200">No available seats in this subscription.</p>
+                  {!isEditMode && !seatAvailable && clientSubscriptionId ? (
+                    <p className="text-xs text-amber-200">No available seats for this subscription.</p>
                   ) : null}
                 </CardContent>
               </Card>
