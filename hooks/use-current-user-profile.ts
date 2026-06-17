@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { apiClient } from '@/lib/api-client'
-import { useAppSelector } from '@/store/hooks'
+import { useAuth } from '@/contexts/auth-context'
 
 export interface CurrentUserProfile {
   id: number
@@ -37,12 +37,12 @@ export interface CurrentUserProfile {
  * Use for global settings scoping: client users see only their subscription's orgs/users/subscriptions.
  */
 export function useCurrentUserProfile() {
-  const token = useAppSelector((state) => state.auth.token)
+  const { isAuthenticated } = useAuth()
   const [profile, setProfile] = useState<CurrentUserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const fetchProfile = useCallback(async () => {
-    if (!token) {
+    if (!isAuthenticated) {
       setProfile(null)
       setIsLoading(false)
       return
@@ -67,7 +67,7 @@ export function useCurrentUserProfile() {
     } finally {
       setIsLoading(false)
     }
-  }, [token])
+  }, [isAuthenticated])
 
   useEffect(() => {
     void fetchProfile()

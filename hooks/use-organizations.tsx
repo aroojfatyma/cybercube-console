@@ -194,8 +194,8 @@ function useProvideOrganizations(): OrganizationsContextValue {
 
   // Fetch organizations from API when not in mock mode
   useEffect(() => {
-    // Don't fetch if we're on the login page
-    if (pathname?.startsWith('/login')) {
+    // Don't fetch organizations during invite onboarding (short-lived invite tokens).
+    if (pathname?.startsWith('/login') || pathname?.startsWith('/complete-invite')) {
       return
     }
 
