@@ -122,7 +122,6 @@ export function InternalPermissionsEditor({
               </p>
               <div className="grid gap-2">
                 {configurable.map((perm) => {
-                  const roleDefaultGranted = getPermissionDefault(perm.key, roleKey) === "yes"
                   const granted = isPermissionGranted(perm.key, displayRole, overrides)
                   return (
                     <label
@@ -134,11 +133,6 @@ export function InternalPermissionsEditor({
                     >
                       <span className="min-w-0 flex-1 leading-snug text-foreground">
                         {perm.label}
-                        {roleDefaultGranted ? (
-                          <span className="mt-1 block text-xs text-muted-foreground">
-                            Included in role by default
-                          </span>
-                        ) : null}
                       </span>
                       <Switch
                         checked={granted}
