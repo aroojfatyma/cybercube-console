@@ -9,6 +9,7 @@ import { setAuth, clearAuth, setLoading as setAuthLoading } from '@/store/slices
 import { clearCache } from '@/store/slices/apiCacheSlice'
 import {
   SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
+  ACCOUNT_DISABLED_ACCESS_MESSAGE,
   buildLoginRedirectUrl,
 } from '@/lib/auth-access-messages'
 
@@ -32,7 +33,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
-const BLOCKED_USER_STATUSES = new Set(["disabled", "inactive", "suspended", "deactivated"])
+const BLOCKED_USER_STATUSES = new Set(["disabled", "suspended", "deactivated"])
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch()
@@ -119,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isDisabledUser = isBlockedUserStatus(normalizedUserStatus)
 
       if (isDisabledUser) {
-        toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
+        toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
         apiClient.removeAuthToken()
         dispatch(clearAuth())
         dispatch(setAuthLoading(false))
@@ -183,12 +184,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/complete-invite')) {
+      return
+    }
+
     if (!reduxIsAuthenticated || !reduxToken) return
 
     const localStatus = getNormalizedStatus(reduxUser as User | null)
     if (isBlockedUserStatus(localStatus)) {
-      toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
-      logout('subscriptionExpired')
+      toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
+      logout()
       return
     }
 
@@ -203,8 +208,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (cancelled || response.error || !response.data) return
       const remoteStatus = getNormalizedStatus(response.data)
       if (isBlockedUserStatus(remoteStatus)) {
-        toast.error(SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE)
-        logout('subscriptionExpired')
+        toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
+        logout()
       }
     }
 

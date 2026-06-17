@@ -332,7 +332,7 @@ function CompleteInviteContent() {
         
         if (existingToken) {
           // User has an existing token, set it and retry verification
-          apiClient.setAuthToken(existingToken)
+          apiClient.setAuthToken(existingToken, { syncRedux: false })
           
           // Retry verification with auth token
           try {
@@ -386,7 +386,7 @@ function CompleteInviteContent() {
         
         // Set access token if available (for subsequent API calls)
         if (accessTokenValue) {
-          apiClient.setAuthToken(accessTokenValue)
+          apiClient.setAuthToken(accessTokenValue, { syncRedux: false })
         }
         
         if (userIdValue) {
@@ -420,7 +420,7 @@ function CompleteInviteContent() {
       if (existingToken) {
         // User is authenticated, allow proceeding even if verification failed
         console.log('Verification error but user is authenticated, proceeding')
-        apiClient.setAuthToken(existingToken)
+        apiClient.setAuthToken(existingToken, { syncRedux: false })
         return { userId: null, verifyData: null }
       }
       
@@ -473,7 +473,7 @@ function CompleteInviteContent() {
           
           if (existingToken) {
             // User has an existing token, set it and retry
-            apiClient.setAuthToken(existingToken)
+            apiClient.setAuthToken(existingToken, { syncRedux: false })
             
             try {
               // Retry the complete invite request with auth token
@@ -490,7 +490,7 @@ function CompleteInviteContent() {
                 const accessToken = retryResponse.data?.accessToken
 
                 if (accessToken) {
-                  apiClient.setAuthToken(accessToken)
+                  apiClient.setAuthToken(accessToken, { syncRedux: false })
                   if (retryResponse.data?.user) {
                     localStorage.setItem('cybercube_user', JSON.stringify(retryResponse.data.user))
                   }
@@ -743,13 +743,8 @@ function CompleteInviteContent() {
         return
       }
 
-      // Clear existing logged in user data
-      apiClient.removeAuthToken()
-      
-      if (typeof window !== 'undefined') {
-        // Remove user data
-        localStorage.removeItem('cybercube_user')
-      }
+      // Clear invite onboarding session so global auth hooks do not treat it as a login
+      apiClient.clearAuthSession()
 
       // Dispatch custom event to notify other components
       if (typeof window !== 'undefined') {

@@ -28,12 +28,22 @@ export function shouldTreatUnauthorizedAsSubscriptionExpired(payload: unknown): 
   if (isSubscriptionExpiredAccessError(payload)) return true
   if (!payload || typeof payload !== "object") return false
 
-  const message = String((payload as Record<string, unknown>).message ?? "").toLowerCase()
+  const record = payload as Record<string, unknown>
+  const message = String(record.message ?? record.error ?? "").toLowerCase()
+
+  // Invite/session/token expiry must not be shown as subscription expiry.
+  if (
+    message.includes("invite") ||
+    message.includes("session") ||
+    (message.includes("token") && message.includes("expir"))
+  ) {
+    return false
+  }
+
   return (
     message.includes("deactivat") ||
     message.includes("disabled") ||
-    message.includes("subscription") ||
-    message.includes("expir")
+    (message.includes("subscription") && message.includes("expir"))
   )
 }
 
