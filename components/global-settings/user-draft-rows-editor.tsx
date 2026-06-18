@@ -3,7 +3,11 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PhoneNumberField } from "@/components/phone-country-code-input"
-import { DEFAULT_PHONE_COUNTRY_CODE, type WizardUserDraft } from "@/lib/user-management-utils"
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  createWizardUserDraft,
+  type WizardUserDraft,
+} from "@/lib/user-management-utils"
 import type { PhoneCountryOption } from "@/lib/phone-utils"
 import { cn } from "@/lib/utils"
 import { Trash2, UserPlus } from "lucide-react"
@@ -15,6 +19,9 @@ interface UserDraftRowsEditorProps {
   /** When true, phone fields are optional (admin invite). */
   phoneOptional?: boolean
   minRows?: number
+  /** When set, caps how many user rows can be added (e.g. subscription seat limit). */
+  maxRows?: number
+  audience?: "internal" | "client"
 }
 
 export function UserDraftRowsEditor({
@@ -23,7 +30,10 @@ export function UserDraftRowsEditor({
   phoneCountryOptions,
   phoneOptional = true,
   minRows = 1,
+  maxRows,
+  audience = "internal",
 }: UserDraftRowsEditorProps) {
+  const atRowCap = maxRows != null && rows.length >= maxRows
   const updateRow = (id: string, patch: Partial<WizardUserDraft>) => {
     onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)))
   }
@@ -34,19 +44,10 @@ export function UserDraftRowsEditor({
   }
 
   const addRow = () => {
+    if (atRowCap) return
     const template = rows[rows.length - 1]
-    onChange([
-      ...rows,
-      {
-        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}`,
-        fullName: '',
-        email: '',
-        phoneCountryCode: template?.phoneCountryCode ?? DEFAULT_PHONE_COUNTRY_CODE,
-        phoneNumber: '',
-        position: '',
-        role: template?.role ?? 'View-Only',
-      },
-    ])
+    const defaultRole = template?.role ?? (audience === "client" ? "View-Only" : "Security Analyst")
+    onChange([...rows, createWizardUserDraft(defaultRole, audience)])
   }
 
   return (
@@ -113,11 +114,13 @@ export function UserDraftRowsEditor({
       <button
         type="button"
         onClick={addRow}
+        disabled={atRowCap}
         className={cn(
           "group flex w-full items-center gap-3 rounded-lg border border-dashed border-border",
           "bg-muted/15 px-4 py-3 text-left transition-colors",
           "hover:border-primary/50 hover:bg-primary/5",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          atRowCap && "cursor-not-allowed opacity-60 hover:border-border hover:bg-muted/15",
         )}
       >
         <span
@@ -132,9 +135,13 @@ export function UserDraftRowsEditor({
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-foreground">Add another user</span>
           <span className="block text-xs text-muted-foreground">
-            {rows.length === 1
-              ? "Invite more than one user at a time"
-              : `${rows.length} users added — tap to add another`}
+            {atRowCap
+              ? maxRows === 1
+                ? "Only 1 seat available for this subscription"
+                : `Seat limit reached (${maxRows} users max)`
+              : rows.length === 1
+                ? "Invite more than one user at a time"
+                : `${rows.length} users added — tap to add another`}
           </span>
         </span>
       </button>

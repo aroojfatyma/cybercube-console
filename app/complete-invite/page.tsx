@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useMemo, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
 import { apiClient } from '@/lib/api-client'
@@ -13,21 +13,35 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
 import { toast } from 'sonner'
 import { getFrontendBaseUrl } from '@/lib/app-url'
+import { PhoneNumberField } from '@/components/phone-country-code-input'
+import { buildPhoneFieldsFromParts, getPhoneCountryOptions } from '@/lib/phone-utils'
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  phoneFieldsFromUser,
+} from '@/lib/user-management-utils'
 
 function buildCompleteInvitePayload(
   token: string,
   userInfo: {
     firstname: string
     lastname: string
-    phone: string
+    phoneCountryCode: string
+    phoneNumber: string
     position: string
   },
-): Record<string, string> {
+): Record<string, string> | null {
+  const phoneCountryCode = userInfo.phoneCountryCode.trim() || DEFAULT_PHONE_COUNTRY_CODE
+  const phoneNumber = userInfo.phoneNumber.trim()
+  const phoneFields = buildPhoneFieldsFromParts(phoneCountryCode, phoneNumber)
+  if (!phoneFields) return null
+
   const payload: Record<string, string> = {
     token,
     firstname: userInfo.firstname.trim(),
     lastname: userInfo.lastname.trim(),
-    phone: userInfo.phone.trim(),
+    phone: phoneFields.phone,
+    phoneCountryCode: phoneFields.phoneCountryCode,
+    phoneNumber: phoneFields.phoneNumber,
   }
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
@@ -43,9 +57,11 @@ function CompleteInviteContent() {
   const [userInfo, setUserInfo] = useState({
     firstname: '',
     lastname: '',
-    phone: '',
+    phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE,
+    phoneNumber: '',
     position: '',
   })
+  const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [totpCode, setTotpCode] = useState('')
   const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'totp' | 'verify-totp'>('loading')
   const [isLoading, setIsLoading] = useState(false)
@@ -127,10 +143,17 @@ function CompleteInviteContent() {
         if (response.data) {
           setUserData(response.data)
           const user = response.data
+          const phoneFields = phoneFieldsFromUser({
+            phone: user.phone,
+            phoneCountryCode: user.phoneCountryCode,
+            phoneNumber: user.phoneNumber,
+          })
           setUserInfo((prev) => ({
             ...prev,
             firstname: user.firstname?.trim() || prev.firstname,
             lastname: user.lastname?.trim() || prev.lastname,
+            phoneCountryCode: phoneFields.phoneNumber ? phoneFields.phoneCountryCode : prev.phoneCountryCode,
+            phoneNumber: phoneFields.phoneNumber || prev.phoneNumber,
           }))
           const userMessage = response.data.message || response.message
           if (userMessage) {
@@ -151,7 +174,7 @@ function CompleteInviteContent() {
 
     const firstname = userInfo.firstname.trim()
     const lastname = userInfo.lastname.trim()
-    const phone = userInfo.phone.trim()
+    const phoneNumber = userInfo.phoneNumber.trim()
 
     // Validate firstname
     if (!firstname) {
@@ -181,12 +204,16 @@ function CompleteInviteContent() {
       return
     }
 
-    if (!phone) {
+    if (!phoneNumber) {
       toast.error('Phone number is required')
       return
     }
-    if (phone.length > 20) {
+    if (phoneNumber.length > 20) {
       toast.error('Phone number must be 20 characters or less')
+      return
+    }
+    if (!buildPhoneFieldsFromParts(userInfo.phoneCountryCode, phoneNumber)) {
+      toast.error('Please enter a valid phone number for the selected country code')
       return
     }
 
@@ -305,7 +332,7 @@ function CompleteInviteContent() {
         
         if (existingToken) {
           // User has an existing token, set it and retry verification
-          apiClient.setAuthToken(existingToken)
+          apiClient.setAuthToken(existingToken, { syncRedux: false })
           
           // Retry verification with auth token
           try {
@@ -359,7 +386,7 @@ function CompleteInviteContent() {
         
         // Set access token if available (for subsequent API calls)
         if (accessTokenValue) {
-          apiClient.setAuthToken(accessTokenValue)
+          apiClient.setAuthToken(accessTokenValue, { syncRedux: false })
         }
         
         if (userIdValue) {
@@ -393,7 +420,7 @@ function CompleteInviteContent() {
       if (existingToken) {
         // User is authenticated, allow proceeding even if verification failed
         console.log('Verification error but user is authenticated, proceeding')
-        apiClient.setAuthToken(existingToken)
+        apiClient.setAuthToken(existingToken, { syncRedux: false })
         return { userId: null, verifyData: null }
       }
       
@@ -410,6 +437,11 @@ function CompleteInviteContent() {
 
     try {
       const payload = buildCompleteInvitePayload(token, userInfo)
+      if (!payload) {
+        toast.error('Please enter a valid phone number for the selected country code')
+        setIsLoading(false)
+        return
+      }
 
       // Complete registration (activates account + triggers confirmation email on backend)
       const inviteResponse = await apiClient.post<{
@@ -441,7 +473,7 @@ function CompleteInviteContent() {
           
           if (existingToken) {
             // User has an existing token, set it and retry
-            apiClient.setAuthToken(existingToken)
+            apiClient.setAuthToken(existingToken, { syncRedux: false })
             
             try {
               // Retry the complete invite request with auth token
@@ -458,7 +490,7 @@ function CompleteInviteContent() {
                 const accessToken = retryResponse.data?.accessToken
 
                 if (accessToken) {
-                  apiClient.setAuthToken(accessToken)
+                  apiClient.setAuthToken(accessToken, { syncRedux: false })
                   if (retryResponse.data?.user) {
                     localStorage.setItem('cybercube_user', JSON.stringify(retryResponse.data.user))
                   }
@@ -687,9 +719,12 @@ function CompleteInviteContent() {
       }
       
       // Ensure registration is completed (sends confirmation email if not already done)
-      if (token && userInfo.phone.trim()) {
+      if (token && userInfo.phoneNumber.trim()) {
         try {
-          await apiClient.post('/invites/complete', buildCompleteInvitePayload(token, userInfo))
+          const completePayload = buildCompleteInvitePayload(token, userInfo)
+          if (completePayload) {
+            await apiClient.post('/invites/complete', completePayload)
+          }
         } catch (completeError: unknown) {
           console.error('Error completing invite before TOTP verify:', completeError)
         }
@@ -708,13 +743,8 @@ function CompleteInviteContent() {
         return
       }
 
-      // Clear existing logged in user data
-      apiClient.removeAuthToken()
-      
-      if (typeof window !== 'undefined') {
-        // Remove user data
-        localStorage.removeItem('cybercube_user')
-      }
+      // Clear invite onboarding session so global auth hooks do not treat it as a login
+      apiClient.clearAuthSession()
 
       // Dispatch custom event to notify other components
       if (typeof window !== 'undefined') {
@@ -885,16 +915,21 @@ function CompleteInviteContent() {
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="phone">Phone Number *</Label>
-                      <Input
-                        id="phone"
-                        type="tel"
-                        placeholder="Enter your phone number"
-                        value={userInfo.phone}
-                        onChange={(e) => setUserInfo({ ...userInfo, phone: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                        required
-                      />
+                      <div className={isLoading ? 'pointer-events-none opacity-50' : undefined}>
+                        <PhoneNumberField
+                          countryCode={userInfo.phoneCountryCode}
+                          phoneNumber={userInfo.phoneNumber}
+                          onCountryCodeChange={(phoneCountryCode) =>
+                            setUserInfo((prev) => ({ ...prev, phoneCountryCode }))
+                          }
+                          onPhoneNumberChange={(phoneNumber) =>
+                            setUserInfo((prev) => ({ ...prev, phoneNumber }))
+                          }
+                          options={phoneCountryOptions}
+                          className="h-11 max-w-none bg-background/50 border-border/50"
+                          phonePlaceholder="Enter your phone number"
+                        />
+                      </div>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="position">Position / job title (optional)</Label>

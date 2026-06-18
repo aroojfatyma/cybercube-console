@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
+import { requireScanRoutePermission, resolveIncludeInternalScanFields } from '@/lib/server/scans-route-rbac'
 
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
@@ -8,10 +9,6 @@ const getScansBaseUrl = () =>
 function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T {
   const { source: _source, ...rest } = scan
   return rest as T
-}
-
-function isInternalRequest(request: NextRequest): boolean {
-  return request.headers.get('X-Internal-User') === 'true'
 }
 
 /**
@@ -55,7 +52,7 @@ export async function GET(
         { status: res.status }
       )
     }
-    const includeInternalFields = isInternalRequest(request)
+    const includeInternalFields = await resolveIncludeInternalScanFields(request)
     const dataForClient =
       data && typeof data === 'object' && !Array.isArray(data)
         ? includeInternalFields
@@ -79,6 +76,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = await requireScanRoutePermission(request, 'CubeSight', 'Issues', 'Change severity/status')
+  if (denied) return denied
+
   const { id } = await params
   const idNum = parseInt(id, 10)
   if (!Number.isInteger(idNum) || idNum < 1) {
@@ -119,7 +119,7 @@ export async function PATCH(
         { status: res.status }
       )
     }
-    const includeInternalFields = isInternalRequest(request)
+    const includeInternalFields = await resolveIncludeInternalScanFields(request)
     const dataForClient =
       data && typeof data === 'object' && !Array.isArray(data)
         ? includeInternalFields

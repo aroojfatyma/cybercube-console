@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -19,6 +20,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -179,6 +181,7 @@ const initialRequests: AnalysisRequest[] = [
 
 export default function OnDemandAnalysisPage() {
   const { toast } = useToast()
+  const searchParams = useSearchParams()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [requests, setRequests] = useState<AnalysisRequest[]>([])
@@ -192,8 +195,10 @@ export default function OnDemandAnalysisPage() {
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [observationsCollapsed, setObservationsCollapsed] = useState(false)
+  const lastHandledDeepLink = useRef<string | null>(null)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
+  const [profileSubscriptionId, setProfileSubscriptionId] = useState<number | null>(null)
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
   const [isProfileResolved, setIsProfileResolved] = useState(false)
   useEffect(() => {
@@ -202,6 +207,10 @@ export default function OnDemandAnalysisPage() {
       if (cancelled || res.error) return
       const data = res.data as { userType?: string; subscriptionId?: number; email?: string }
       setProfileUserType(data?.userType ?? null)
+      const subId = data?.subscriptionId
+      setProfileSubscriptionId(
+        subId != null && Number.isInteger(subId) && subId >= 1 ? subId : null,
+      )
       setCurrentUserEmail((data?.email ?? "").trim() || "")
     }).finally(() => {
       if (!cancelled) setIsProfileResolved(true)
@@ -211,6 +220,19 @@ export default function OnDemandAnalysisPage() {
 
   const isInternalUser = isInternalStaffUserType(profileUserType)
 
+  const availableOrganizations = useMemo(() => {
+    if (selectedOrganizations.length > 0) {
+      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+    }
+    return organizations
+  }, [organizations, selectedOrganizations])
+
+  const clientCreditOrgNumericId = useMemo(() => {
+    if (isInternalUser) return null
+    const org = availableOrganizations[0]
+    return org ? getResolvedNumericOrgId(org) : null
+  }, [availableOrganizations, isInternalUser])
+
   const customAnalysisCredits = useOrgScopedCredits({
     isInternalUser,
     enabled: isProfileResolved,
@@ -218,18 +240,14 @@ export default function OnDemandAnalysisPage() {
     organizations,
     creditType: "custom_analysis",
     platform: "DRP",
+    clientSubscriptionId: profileSubscriptionId,
+    clientOrganizationNumericId: clientCreditOrgNumericId,
   })
 
   const customAnalysisCredit = customAnalysisCredits.creditSummary
   const customAnalysisCreditLoading = customAnalysisCredits.creditLoading
-  const canEditAnalysis = isInternalUser
-
-  const availableOrganizations = useMemo(() => {
-    if (selectedOrganizations.length > 0) {
-      return organizations.filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
-    }
-    return organizations
-  }, [organizations, selectedOrganizations])
+  const { canEditOnDemandAnalysis, canRequestOnDemandAnalysis } = useCubeXRbac()
+  const canEditAnalysis = canEditOnDemandAnalysis
 
   const selectedOrgIds = useMemo(() => {
     if (selectedOrganizations.length === 0) return []
@@ -292,6 +310,21 @@ export default function OnDemandAnalysisPage() {
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(","), organizations])
 
+  useEffect(() => {
+    if (!searchParams || requests.length === 0) return
+    const requestId = searchParams.get("requestId")?.trim()
+    if (!requestId) return
+    if (lastHandledDeepLink.current === requestId) return
+    if (!requests.some((request) => request.id === requestId)) return
+    lastHandledDeepLink.current = requestId
+    setStatusFilter("All Status")
+    setTypeFilter("All Types")
+    setPriorityFilter("All Priority")
+    setSearchQuery("")
+    setSelectedRequestId(requestId)
+    setIsDrawerOpen(true)
+  }, [searchParams, requests])
+
   const [formState, setFormState] = useState({
     email: "",
     url: "",
@@ -310,12 +343,14 @@ export default function OnDemandAnalysisPage() {
     customAnalysisCredit != null &&
     (customAnalysisCredit.unlimited === true || customAnalysisCredit.remaining > 0)
 
-  const canOpenOnDemandModal = isInternalUser
-    ? orgOptionsForRequest.length > 0 &&
-      !customAnalysisCreditLoading &&
-      (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
-      hasCustomAnalysisCredits
-    : !customAnalysisCreditLoading && hasCustomAnalysisCredits
+  const hasOnDemandPermission = canRequestOnDemandAnalysis || canEditOnDemandAnalysis
+
+  const canOpenOnDemandModal =
+    hasOnDemandPermission &&
+    orgOptionsForRequest.length > 0 &&
+    !customAnalysisCreditLoading &&
+    (!customAnalysisCredits.needsHeaderOrgPick || customAnalysisCredits.billingOrgNumericId != null) &&
+    hasCustomAnalysisCredits
 
   const selectedRequestOrg = useMemo(
     () => orgOptionsForRequest.find((x) => x.name === formState.organization),
@@ -1032,6 +1067,14 @@ export default function OnDemandAnalysisPage() {
           )}
         <Button
           onClick={() => {
+            if (!hasOnDemandPermission) {
+              toast({
+                title: "Permission required",
+                description: "You do not have permission to request on-demand analysis.",
+                variant: "destructive",
+              })
+              return
+            }
             if (!canOpenOnDemandModal) {
               toast({
                 title:

@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from "next/server"
 import OpenAI from "openai"
 import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 /**
  * Fetch claim from database by ID
@@ -252,13 +252,8 @@ ${sanitizeForPrompt(claim.content) || "No content available"}`
 }
 
 export async function POST(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   try {
     const body = await request.json()

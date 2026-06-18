@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { fetchWithAuth } from "@/lib/utils"
+import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 type ClaimDetails = {
   id: string
@@ -66,7 +67,7 @@ function DetailRow({ label, value }: { label: string; value?: string }) {
   )
 }
 
-export default function ClaimDetailsPage() {
+function ClaimDetailsPageContent() {
   const params = useParams<{ id: string }>()
   const claimId = Array.isArray(params?.id) ? params.id[0] : params?.id
   const [claim, setClaim] = useState<ClaimDetails | null>(null)
@@ -311,5 +312,13 @@ export default function ClaimDetailsPage() {
         </CardContent>
       </Card>
     </div>
+  )
+}
+
+export default function ClaimDetailsPage() {
+  return (
+    <CubeIntelEditorialGuard>
+      <ClaimDetailsPageContent />
+    </CubeIntelEditorialGuard>
   )
 }

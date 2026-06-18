@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { InternalOnlyGuard } from "@/components/internal-only-guard"
+import { CubeSightCreateIssueGuard } from "@/components/cubesight/cubesight-permission-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets, type AssetType } from "@/hooks/use-assets"
@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/popover"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
+import { store } from "@/store"
 import { useAppDispatch } from "@/store/hooks"
 import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
@@ -433,9 +434,14 @@ function NewIssueForm() {
     }
     setSubmitting(true)
     try {
+      const token = store.getState().auth?.token
       const res = await fetch("/api/scans/manual", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(payload),
       })
       const data = await res.json().catch(() => ({}))
@@ -832,8 +838,8 @@ function NewIssueForm() {
 
 export default function NewIssuePage() {
   return (
-    <InternalOnlyGuard redirectTo="/cubesight/findings">
+    <CubeSightCreateIssueGuard redirectTo="/cubesight/findings">
       <NewIssueForm />
-    </InternalOnlyGuard>
+    </CubeSightCreateIssueGuard>
   )
 }

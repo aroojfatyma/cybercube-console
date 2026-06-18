@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
+import { requireInternalPermission } from '@/lib/server/internal-rbac-check'
 
 export async function POST(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization')
     const body = await request.json()
+
+    const denied = await requireInternalPermission(request, ['invite_users'])
+    if (denied) return denied
+
+    if (body?.roleInternal === 'internal_super_admin') {
+      const superAdminDenied = await requireInternalPermission(request, ['manage_super_admin_accounts'])
+      if (superAdminDenied) return superAdminDenied
+    }
     
     if (!authHeader) {
       return NextResponse.json(

@@ -23,6 +23,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn, fetchWithAuth } from "@/lib/utils"
 import { Bell, BellRing, Mail, Shield, Database, User, ListChecks, Loader2, Trash2, CheckCheck, Newspaper } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useNotificationRules } from "@/hooks/use-notification-rules"
 import { useNotificationCatalog } from "@/hooks/use-notification-catalog"
 import { useNotificationMeOrganizations } from "@/hooks/use-notification-me-organizations"
@@ -90,6 +92,7 @@ function ruleDisplayName(rule: { platform: string; events: string[] }, eventLabe
 
 export default function GlobalNotificationsPage() {
   const { isInternal } = usePermissions()
+  const { canSeeNotifications, isLoading: settingsRbacLoading } = useSettingsRbac()
   const {
     rules,
     total,
@@ -420,6 +423,7 @@ export default function GlobalNotificationsPage() {
   }
 
   return (
+    <SettingsAccessGuard allowed={canSeeNotifications} isLoading={settingsRbacLoading}>
     <div className="mx-auto w-full max-w-[1400px] space-y-8">
       <header className="space-y-1">
         <div className="flex items-center gap-3">
@@ -1158,5 +1162,6 @@ export default function GlobalNotificationsPage() {
         </TabsContent>
       </Tabs>
     </div>
+    </SettingsAccessGuard>
   )
 }

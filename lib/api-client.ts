@@ -315,8 +315,19 @@ class ApiClient {
     return text ? { message: text } : {}
   }
 
+  private isPublicAuthRoute(): boolean {
+    if (typeof window === 'undefined') return false
+    const path = window.location.pathname
+    return path.startsWith('/login') || path.startsWith('/complete-invite')
+  }
+
   private handleUnauthorizedRedirect(errorPayload?: unknown): void {
     if (typeof window === 'undefined' || this.isRedirectingToLogin) {
+      return
+    }
+
+    // Invite onboarding uses short-lived tokens; let the page handle 401s locally.
+    if (this.isPublicAuthRoute()) {
       return
     }
 
@@ -325,6 +336,7 @@ class ApiClient {
     try {
       // Clear Redux auth state
       store.dispatch(clearAuth())
+      store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
       
       this.removeAuthToken()
       localStorage.removeItem('cybercube_user')
@@ -654,15 +666,19 @@ class ApiClient {
   }
 
   // Helper method to set auth token
-  setAuthToken(token: string): void {
+  setAuthToken(token: string, options?: { syncRedux?: boolean }): void {
     if (typeof window !== 'undefined') {
-      try {
-        // Update Redux store (primary source of truth)
-        store.dispatch(setToken(token))
-      } catch (error) {
-        console.warn('[API] Failed to update token in Redux store:', error)
+      const syncRedux = options?.syncRedux !== false
+      if (syncRedux) {
+        try {
+          // Update Redux store (primary source of truth)
+          store.dispatch(setToken(token))
+          store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
+        } catch (error) {
+          console.warn('[API] Failed to update token in Redux store:', error)
+        }
       }
-      
+
       // Also store in localStorage for backward compatibility
       localStorage.setItem('cybercube_token', token) // DRP format
       localStorage.setItem('cyber_cube_auth_token', token) // ESM format
@@ -676,6 +692,25 @@ class ApiClient {
       localStorage.removeItem('cybercube_token') // DRP format
       localStorage.removeItem('cyber_cube_auth_token') // ESM format
     }
+  }
+
+  /** Clear Redux auth state and persisted session tokens (e.g. after invite onboarding). */
+  clearAuthSession(): void {
+    if (typeof window === 'undefined') return
+
+    try {
+      store.dispatch(clearAuth())
+      store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
+    } catch (error) {
+      console.warn('[API] Failed to clear auth state:', error)
+    }
+
+    this.removeAuthToken()
+    localStorage.removeItem('cybercube_user')
+    localStorage.removeItem('cybercube_organizations')
+    localStorage.removeItem('cyber_cube_login_data')
+    localStorage.removeItem('persisted_organization')
+    localStorage.removeItem('cybercube_refresh_token')
   }
 
   /**
@@ -879,7 +914,7 @@ class ApiClient {
     assetType: string
     payload?: Record<string, unknown>
     assetId?: number
-    organization_id?: string | number
+    org_id?: string
   }): Promise<ApiResponse<any>> {
     return this.post('/asset-requests', body)
   }

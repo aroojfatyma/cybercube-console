@@ -29,6 +29,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { TaxiiApiKeysPanel } from "@/components/taxii-api-keys-panel"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { getResolvedNumericOrgId } from "@/lib/cubex-org-ids"
 import { fetchWithAuth } from "@/lib/utils"
@@ -375,6 +377,7 @@ export default function GlobalIntegrationsPage() {
   const initialPageView: IntegrationPageView = searchParams.get("integration") ? "detail" : "all"
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { isInternal } = usePermissions()
+  const { canSeeIntegrations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const [pageView, setPageView] = useState<IntegrationPageView>(initialPageView)
   const [activeIntegrationPanel, setActiveIntegrationPanel] = useState<IntegrationPanelId>(initialIntegrationPanel)
@@ -1085,6 +1088,7 @@ export default function GlobalIntegrationsPage() {
               : "Review this webhook destination and monitor delivery activity."
 
   return (
+    <SettingsAccessGuard allowed={canSeeIntegrations} isLoading={settingsRbacLoading}>
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-1">
@@ -2161,5 +2165,6 @@ export default function GlobalIntegrationsPage() {
         </AlertDialog>
       ) : null}
     </div>
+    </SettingsAccessGuard>
   )
 }

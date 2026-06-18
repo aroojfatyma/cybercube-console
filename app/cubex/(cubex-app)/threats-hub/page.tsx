@@ -44,6 +44,8 @@ import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
 import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
 import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import {
@@ -859,11 +861,26 @@ export default function ThreatsHubPage() {
     return () => { cancelled = true }
   }, [])
   const isInternalUser = isInternalStaffUserType(profileUserType)
-  const canEditPreAuthRules = true
-  const canEditIncident = isInternalUser
-  const canChangeStatusOrSeverity = isInternalUser
-  const canDeleteIncident = isInternalUser
-  const canShowActionButton = isInternalUser
+  const {
+    canChangeIncidentStatus,
+    canChangeIncidentSeverity,
+    canDeleteIncident,
+    canManageIncidentTags,
+    canChangeDetectionSource,
+    canUploadIncidentAttachment,
+    canUploadIncidentScreenshot,
+    canCaptureIncidentScreenshot,
+    canRunTakedownMonitor,
+    canBulkSearchIncidents,
+    canCommentOnIncidents,
+    canRequestTakedown,
+    canSubmitThreatManually,
+    canViewSubmittedThreats,
+  } = useCubeXRbac()
+  const { hasInternalPermission, hasClientPermission, isClientUser } = useActorRbac()
+  const canEditPreAuthRules =
+    (isInternalUser && hasInternalPermission("modify_pre_auth")) ||
+    (isClientUser && hasClientPermission("adjust_pre_auth_rules"))
   const preAuthRules = useMemo(
     () => buildPreAuthorizationRulesMap(preAuthRuleItems),
     [preAuthRuleItems],
@@ -1111,7 +1128,7 @@ export default function ThreatsHubPage() {
 
   const handlePreAuthRuleChange = useCallback(
     async (incidentType: string, preAuthorized: boolean) => {
-      if (!preAuthOrgId) return
+      if (!canEditPreAuthRules || !preAuthOrgId) return
 
       const previousRules = preAuthRuleItems
       const optimisticRules = preAuthRuleItems.map((rule) =>
@@ -1152,7 +1169,7 @@ export default function ThreatsHubPage() {
         setSavingPreAuthIncidentType(null)
       }
     },
-    [preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
+    [canEditPreAuthRules, preAuthOrgId, preAuthRuleItems, toast, syncPreAuthRulesCache],
   )
 
   // Update active screenshot when incident changes
@@ -1752,7 +1769,7 @@ export default function ThreatsHubPage() {
   }
 
   const requestTakedown = async (incidentId: string) => {
-    if (isRequestingTakedown) return
+    if (!canRequestTakedown || isRequestingTakedown) return
     setIsRequestingTakedown(true)
     setTakedownRequestError(null)
     try {
@@ -1853,7 +1870,7 @@ export default function ThreatsHubPage() {
   }
 
   const markAsClosed = async (incidentId: string) => {
-    if (sidePanelStatusLoading) return
+    if (!canChangeIncidentStatus || sidePanelStatusLoading) return
     setSidePanelStatusLoading('close')
     try {
       const response = await apiClient.patch(
@@ -1878,7 +1895,7 @@ export default function ThreatsHubPage() {
   }
 
   const setToAwaitingFeedback = async (incidentId: string) => {
-    if (sidePanelStatusLoading) return
+    if (!canChangeIncidentStatus || sidePanelStatusLoading) return
     setSidePanelStatusLoading('reopen')
     try {
       const response = await apiClient.patch(
@@ -1903,7 +1920,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleRemoveScreenshot = async (incidentId: string) => {
-    if (removingScreenshot) return
+    if (!canUploadIncidentScreenshot || removingScreenshot) return
     setRemovingScreenshot(true)
     try {
       const response = await apiClient.patch(
@@ -1927,7 +1944,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleRemoveAttachment = async (incidentId: string) => {
-    if (removingAttachment) return
+    if (!canUploadIncidentAttachment || removingAttachment) return
     setRemovingAttachment(true)
     try {
       const response = await apiClient.patch(
@@ -2190,7 +2207,7 @@ export default function ThreatsHubPage() {
   }, [targetCommentId, activeSidePanelTab, notes])
 
   const handlePostComment = async () => {
-    if (!newCommentText.trim() || !activeIncidentId) return
+    if (!canCommentOnIncidents || !newCommentText.trim() || !activeIncidentId) return
     setIsSendingNote(true)
     try {
       const response = await apiClient.post(
@@ -2229,6 +2246,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleUpdateNote = async (noteId: number) => {
+    if (!canCommentOnIncidents) return
     if (!editNoteText.trim()) {
       toast({ title: "Error", description: "Note cannot be empty", variant: "destructive" })
       return
@@ -2266,6 +2284,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleDeleteNote = async (noteId: number) => {
+    if (!canCommentOnIncidents) return
     if (!confirm("Are you sure you want to delete this note? This action cannot be undone.")) return
     setDeletingNoteId(noteId)
     try {
@@ -2484,6 +2503,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkApplyTags = async (incidentIds: string[], tagsToAdd: string[], tagsToRemove: string[]) => {
+    if (!canManageIncidentTags) return { ok: false as const, error: "Forbidden." }
     const normalizedIds = Array.from(
       new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
     )
@@ -2617,6 +2637,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeDetectionSource = async (incidentIds: string[], reportedBy: string) => {
+    if (!canChangeDetectionSource) return
     const response = await apiClient.post(
       "/organizations/threat/bulk-update",
       { incidentIds, reportedBy: detectionSourceToApiReportedBy(reportedBy) },
@@ -2631,8 +2652,11 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeStatus = async (incidentIds: string[], status: string) => {
+    if (!canChangeIncidentStatus) return
     const apiStatusRaw = threatStatusToApiFormat(status)
     const apiStatusNorm = apiStatusRaw.trim().toLowerCase()
+
+    if (apiStatusNorm === "closed" && !canChangeIncidentStatus) return
 
     let takedownBalance: number | null = null
     let pendingTakedownConsumes = 0
@@ -2712,6 +2736,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkChangeSeverity = async (incidentIds: string[], severity: string) => {
+    if (!canChangeIncidentSeverity) return
     const apiSeverity = severityToApiFormat(severity)
     const response = await apiClient.post(
       "/organizations/threat/bulk-update",
@@ -2729,7 +2754,9 @@ export default function ThreatsHubPage() {
   const bulkRequestTakedown = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; errorMessage?: string }> => {
-    if (isBulkRequestingTakedown) return { success: false }
+    if (!canRequestTakedown || isBulkRequestingTakedown) {
+      return { success: false }
+    }
     setIsBulkRequestingTakedown(true)
     setBulkTakedownError(null)
     try {
@@ -2821,7 +2848,7 @@ export default function ThreatsHubPage() {
   const runTakedownMonitorForIncidents = async (
     incidentIds: string[],
   ): Promise<{ success: boolean; completedCount: number; errorMessage?: string }> => {
-    if (isRunningTakedownMonitor) return { success: false, completedCount: 0 }
+    if (!canRunTakedownMonitor || isRunningTakedownMonitor) return { success: false, completedCount: 0 }
     setIsRunningTakedownMonitor(true)
     setTakedownMonitorError(null)
 
@@ -2867,6 +2894,7 @@ export default function ThreatsHubPage() {
   }
 
   const bulkDeleteThreats = async (incidentIds: string[]) => {
+    if (!canDeleteIncident) return
     const results = await Promise.allSettled(
       incidentIds.map((incidentId) =>
         apiClient.delete(`/organizations/threat/${encodeURIComponent(incidentId)}`, undefined, true),
@@ -2920,6 +2948,7 @@ export default function ThreatsHubPage() {
   }
 
   const handleCaptureScreenshotAction = async () => {
+    if (!canCaptureIncidentScreenshot) return
     if (selectedIncidentIds.length === 0) {
       toast({
         title: "Select incidents",
@@ -3220,7 +3249,7 @@ export default function ThreatsHubPage() {
               />
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              {isInternalUser && (
+              {canBulkSearchIncidents && (
                 <Button
                   variant="outline"
                   className="h-10 bg-background/80 shadow-sm backdrop-blur-sm"
@@ -3230,7 +3259,10 @@ export default function ThreatsHubPage() {
                   Bulk Search
                 </Button>
               )}
-              <SubmitThreatDialog organizationOptions={organizationOptions} />
+              {canSubmitThreatManually ? (
+                <SubmitThreatDialog organizationOptions={organizationOptions} />
+              ) : null}
+              {canViewSubmittedThreats ? (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
@@ -3244,6 +3276,7 @@ export default function ThreatsHubPage() {
                 </TooltipTrigger>
                 <TooltipContent side="bottom">View submitted threats</TooltipContent>
               </Tooltip>
+              ) : null}
             </div>
           </div>
         </div>
@@ -3345,7 +3378,7 @@ export default function ThreatsHubPage() {
                 <Badge variant="secondary">{selectedIncidentIds.length} selected</Badge>
               )}
             </div>
-            {enablePreAuthorizationRules && (
+            {enablePreAuthorizationRules && canEditPreAuthRules && (
               <Button
                 variant="outline"
                 size="sm"
@@ -3400,7 +3433,7 @@ export default function ThreatsHubPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {canEditIncident && (
+                {canChangeIncidentStatus ? (
                   <>
                     <DropdownMenuItem
                       onSelect={() => handleBulkAction("reopen")}
@@ -3409,33 +3442,68 @@ export default function ThreatsHubPage() {
                       <RefreshCw className="mr-2 h-4 w-4" />
                       Reopen Incidents
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
-                      <Tag className="mr-2 h-4 w-4" />
-                      Bulk Tag
+                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
+                      <ShieldAlert className="mr-2 h-4 w-4" />
+                      Change Status
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
-                      <Upload className="mr-2 h-4 w-4" />
-                      Upload Attachment
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
-                      <Upload className="mr-2 h-4 w-4" />
-                      Upload Screenshot
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        void handleCaptureScreenshotAction()
-                      }}
-                      disabled={captureScreenshotDisabledReason !== null}
-                      title={captureScreenshotDisabledReason ?? undefined}
-                    >
-                      {isCapturingScreenshot ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : (
-                        <Camera className="mr-2 h-4 w-4" />
-                      )}
-                      Capture Screenshot
-                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {canChangeIncidentSeverity ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Severity
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentStatus || canChangeIncidentSeverity ? (
+                  canManageIncidentTags ||
+                  canUploadIncidentAttachment ||
+                  canUploadIncidentScreenshot ||
+                  canCaptureIncidentScreenshot ||
+                  canRunTakedownMonitor ||
+                  canChangeDetectionSource ? (
                     <DropdownMenuSeparator />
+                  ) : null
+                ) : null}
+                {canManageIncidentTags ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("bulkTag")}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Bulk Tag
+                  </DropdownMenuItem>
+                ) : null}
+                {canUploadIncidentAttachment ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("uploadAttachment")}>
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Attachment
+                  </DropdownMenuItem>
+                ) : null}
+                {canUploadIncidentScreenshot ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("uploadScreenshot")}>
+                    <Upload className="mr-2 h-4 w-4" />
+                    Upload Screenshot
+                  </DropdownMenuItem>
+                ) : null}
+                {canCaptureIncidentScreenshot ? (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      void handleCaptureScreenshotAction()
+                    }}
+                    disabled={captureScreenshotDisabledReason !== null}
+                    title={captureScreenshotDisabledReason ?? undefined}
+                  >
+                    {isCapturingScreenshot ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Camera className="mr-2 h-4 w-4" />
+                    )}
+                    Capture Screenshot
+                  </DropdownMenuItem>
+                ) : null}
+                {canRunTakedownMonitor ? (
+                  <>
+                    {(canManageIncidentTags ||
+                      canUploadIncidentAttachment ||
+                      canUploadIncidentScreenshot ||
+                      canCaptureIncidentScreenshot) && <DropdownMenuSeparator />}
                     <DropdownMenuItem
                       onSelect={() => handleBulkAction("takedownMonitor")}
                       disabled={takedownMonitorDisabledReason !== null}
@@ -3444,28 +3512,32 @@ export default function ThreatsHubPage() {
                       <ShieldCheck className="mr-2 h-4 w-4" />
                       Takedown Monitor
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Detection Source
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeStatus")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Status
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => handleBulkAction("changeSeverity")}>
-                      <ShieldAlert className="mr-2 h-4 w-4" />
-                      Change Severity
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
                   </>
-                )}
-                <DropdownMenuItem
-                  onSelect={() => handleBulkAction("requestTakedown")}
-                  disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
-                >
-                  <FileDown className="mr-2 h-4 w-4" />
-                  Request Takedown
-                </DropdownMenuItem>
+                ) : null}
+                {canChangeDetectionSource ? (
+                  <DropdownMenuItem onSelect={() => handleBulkAction("changeSource")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Detection Source
+                  </DropdownMenuItem>
+                ) : null}
+                {(canManageIncidentTags ||
+                  canUploadIncidentAttachment ||
+                  canUploadIncidentScreenshot ||
+                  canCaptureIncidentScreenshot ||
+                  canRunTakedownMonitor ||
+                  canChangeDetectionSource) &&
+                (canRequestTakedown || canDeleteIncident) ? (
+                  <DropdownMenuSeparator />
+                ) : null}
+                {canRequestTakedown ? (
+                  <DropdownMenuItem
+                    onSelect={() => handleBulkAction("requestTakedown")}
+                    disabled={hasAnySelectedClosed || hasAnySelectedTakedownCompleted}
+                  >
+                    <FileDown className="mr-2 h-4 w-4" />
+                    Request Takedown
+                  </DropdownMenuItem>
+                ) : null}
                 {canDeleteIncident && (
                   <>
                     <DropdownMenuSeparator />
@@ -3786,6 +3858,7 @@ export default function ThreatsHubPage() {
                               </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -3804,23 +3877,26 @@ export default function ThreatsHubPage() {
                                     ? "Takedown Requested"
                                     : "Request Takedown"}
                               </Button>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={(event) => {
-                                      event.stopPropagation()
-                                      openIncident(incident.id, "comments")
-                                    }}
-                                    className="gap-2"
-                                  >
-                                    <MessageSquare className="h-4 w-4" />
-                                    Add Comment
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">Add comment</TooltipContent>
-                              </Tooltip>
+                              ) : null}
+                              {canCommentOnIncidents && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        openIncident(incident.id, "comments")
+                                      }}
+                                      className="gap-2"
+                                    >
+                                      <MessageSquare className="h-4 w-4" />
+                                      Add Comment
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">Add comment</TooltipContent>
+                                </Tooltip>
+                              )}
                             </div>
                           </div>
 
@@ -4020,6 +4096,7 @@ export default function ThreatsHubPage() {
                           )}
                           <TableCell className="text-right">
                             <div className="flex flex-wrap items-center justify-end gap-2">
+                              {canRequestTakedown ? (
                               <Button
                                 size="sm"
                                 disabled={
@@ -4038,29 +4115,32 @@ export default function ThreatsHubPage() {
                                     ? "Takedown Requested"
                                     : "Request Takedown"}
                               </Button>
+                              ) : null}
                               <div className="inline-flex items-center overflow-hidden rounded-md border border-border/60 bg-muted/10">
+                                {canCommentOnIncidents && (
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-9 w-9 rounded-none"
+                                        onClick={(event) => {
+                                          event.stopPropagation()
+                                          openIncident(incident.id, "comments")
+                                        }}
+                                      >
+                                        <MessageSquare className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">Add comment</TooltipContent>
+                                  </Tooltip>
+                                )}
                                 <Tooltip>
                                   <TooltipTrigger asChild>
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-9 w-9 rounded-none"
-                                      onClick={(event) => {
-                                        event.stopPropagation()
-                                        openIncident(incident.id, "comments")
-                                      }}
-                                    >
-                                      <MessageSquare className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Add comment</TooltipContent>
-                                </Tooltip>
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-9 w-9 rounded-none border-l border-border/60"
+                                      className={`h-9 w-9 rounded-none${canCommentOnIncidents ? " border-l border-border/60" : ""}`}
                                       onClick={(event) => {
                                         event.stopPropagation()
                                         openIncident(incident.id, "details")
@@ -4292,7 +4372,8 @@ export default function ThreatsHubPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground">Evidence</p>
-                    {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") && canEditIncident && (
+                    {selectedIncident.screenshots?.some((s) => s && s !== "/placeholder.jpg") &&
+                      canUploadIncidentScreenshot && (
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -4360,7 +4441,7 @@ export default function ThreatsHubPage() {
                     </>
                   ) : (
                     <div className="flex h-52 w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
-                      {canEditIncident ? (
+                      {canUploadIncidentScreenshot ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -4437,7 +4518,7 @@ export default function ThreatsHubPage() {
                             >
                               Open
                             </Button>
-                            {canEditIncident && (
+                            {canUploadIncidentAttachment && (
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <Button
@@ -4463,7 +4544,7 @@ export default function ThreatsHubPage() {
                     </div>
                   ) : (
                     <div className="flex min-h-[120px] w-full items-center justify-center rounded-xl border border-dashed border-border bg-muted/20">
-                      {canEditIncident ? (
+                      {canUploadIncidentScreenshot ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -4481,6 +4562,7 @@ export default function ThreatsHubPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-2">
+                  {canRequestTakedown ? (
                   <Button
                     disabled={
                       selectedIncident.status?.toLowerCase() === "work in progress" ||
@@ -4497,8 +4579,9 @@ export default function ThreatsHubPage() {
                         ? "Takedown Requested"
                         : "Request Takedown"}
                   </Button>
+                  ) : null}
                   {selectedIncident.status?.toLowerCase() === "closed" ? (
-                    canChangeStatusOrSeverity && (
+                    canChangeIncidentStatus && (
                       <Button
                         variant="outline"
                         className="border-emerald-500/60 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 hover:text-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-500/20 dark:hover:text-emerald-200"
@@ -4518,7 +4601,7 @@ export default function ThreatsHubPage() {
                         )}
                       </Button>
                     )
-                  ) : (
+                  ) : canChangeIncidentStatus ? (
                     <Button
                       variant="outline"
                       className="border-red-500/60 bg-red-500/10 text-red-700 hover:bg-red-500/20 hover:text-red-800 dark:text-red-300 dark:hover:bg-red-500/20 dark:hover:text-red-200"
@@ -4534,7 +4617,7 @@ export default function ThreatsHubPage() {
                         "Mark As Closed"
                       )}
                     </Button>
-                  )}
+                  ) : null}
                   <Button
                     variant="outline"
                     className="bg-transparent"
@@ -4672,7 +4755,7 @@ export default function ThreatsHubPage() {
                                 )}
                               </div>
                             </div>
-                            {isCurrentUser && editingNoteId !== note.id && (
+                            {canCommentOnIncidents && isCurrentUser && editingNoteId !== note.id && (
                               <div className="flex shrink-0 items-center gap-1">
                                 <Button
                                   variant="ghost"
@@ -4703,64 +4786,68 @@ export default function ThreatsHubPage() {
                     })
                   ) : (
                     <div className="rounded-xl border border-dashed border-border bg-muted/20 py-6 text-center text-sm text-muted-foreground">
-                      No comments yet. Post an update below.
+                      {canCommentOnIncidents
+                        ? "No comments yet. Post an update below."
+                        : "No comments yet."}
                     </div>
                   )}
                   <div ref={commentsEndRef} />
                 </div>
 
-                <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <Textarea
-                    placeholder="Share an update, tag a teammate, or drop evidence..."
-                    rows={3}
-                    className="border-none bg-transparent p-0 focus-visible:ring-0 placeholder:text-muted-foreground/50"
-                    value={newCommentText}
-                    onChange={(e) => setNewCommentText(e.target.value)}
-                  />
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                      <input
-                        type="file"
-                        id="threat-hub-comment-file"
-                        className="hidden"
-                        accept="image/*,.pdf,.doc,.docx"
-                        onChange={(e) => setCommentFile(e.target.files?.[0] ?? null)}
-                      />
+                {canCommentOnIncidents && (
+                  <div className="rounded-xl border border-border bg-muted/20 p-3">
+                    <Textarea
+                      placeholder="Share an update, tag a teammate, or drop evidence..."
+                      rows={3}
+                      className="border-none bg-transparent p-0 focus-visible:ring-0 placeholder:text-muted-foreground/50"
+                      value={newCommentText}
+                      onChange={(e) => setNewCommentText(e.target.value)}
+                    />
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="file"
+                          id="threat-hub-comment-file"
+                          className="hidden"
+                          accept="image/*,.pdf,.doc,.docx"
+                          onChange={(e) => setCommentFile(e.target.files?.[0] ?? null)}
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="bg-transparent"
+                          onClick={() => document.getElementById("threat-hub-comment-file")?.click()}
+                        >
+                          <Paperclip className="mr-2 h-4 w-4" />
+                          Attach
+                        </Button>
+                        {commentFile && (
+                          <span className="truncate max-w-[180px]" title={commentFile.name}>
+                            {commentFile.name}
+                          </span>
+                        )}
+                        <span className="hidden sm:inline">Supports images, PDFs, or notes.</span>
+                      </div>
                       <Button
-                        variant="outline"
                         size="sm"
-                        className="bg-transparent"
-                        onClick={() => document.getElementById("threat-hub-comment-file")?.click()}
+                        disabled={isSendingNote || !newCommentText.trim()}
+                        onClick={handlePostComment}
                       >
-                        <Paperclip className="mr-2 h-4 w-4" />
-                        Attach
+                        {isSendingNote ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Posting...
+                          </>
+                        ) : (
+                          <>
+                            <MessageSquare className="mr-2 h-4 w-4" />
+                            Post Update
+                          </>
+                        )}
                       </Button>
-                      {commentFile && (
-                        <span className="truncate max-w-[180px]" title={commentFile.name}>
-                          {commentFile.name}
-                        </span>
-                      )}
-                      <span className="hidden sm:inline">Supports images, PDFs, or notes.</span>
                     </div>
-                    <Button
-                      size="sm"
-                      disabled={isSendingNote || !newCommentText.trim()}
-                      onClick={handlePostComment}
-                    >
-                      {isSendingNote ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Posting...
-                        </>
-                      ) : (
-                        <>
-                          <MessageSquare className="mr-2 h-4 w-4" />
-                          Post Update
-                        </>
-                      )}
-                    </Button>
                   </div>
-                </div>
+                )}
               </TabsContent>
 
               <TabsContent value="timeline" className="mt-4 flex min-h-0 flex-col">
@@ -5705,7 +5792,7 @@ export default function ThreatsHubPage() {
                         onCheckedChange={(value) => {
                           void handlePreAuthRuleChange(type, value)
                         }}
-                        disabled={isSaving || isLoadingPreAuthRules}
+                        disabled={!canEditPreAuthRules || isSaving || isLoadingPreAuthRules}
                       />
                     </div>
                   )

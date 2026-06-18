@@ -3,7 +3,8 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { randomUUID } from "crypto"
 import pool from "@/lib/db/connection"
-import { isAuthenticated, requireInternalUser } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 
 /**
  * Extract base64 data from data URI
@@ -113,13 +114,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   const { id: claimId } = await params
 
@@ -168,7 +164,7 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }
@@ -223,7 +219,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const internalAuthResponse = await requireInternalUser(request)
+  const internalAuthResponse = await requireInternalPermission(request, ["create_edit_incidents"])
   if (internalAuthResponse) {
     return internalAuthResponse
   }

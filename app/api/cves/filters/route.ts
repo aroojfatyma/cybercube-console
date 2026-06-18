@@ -3,15 +3,11 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 
 export async function GET(request: NextRequest) {
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   try {
     const authHeader = request.headers.get("authorization")

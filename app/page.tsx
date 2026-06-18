@@ -400,12 +400,12 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
             <div className="mt-6 flex-1" />
             <span
               className="group/locked-button relative mt-5 flex w-full cursor-not-allowed items-center justify-center rounded-2xl border border-primary/15 bg-primary/20 px-4 py-3 text-primary/70"
-              title={card.accessLoading ? "Checking access" : "Not part of your subscription"}
+              title={card.accessLoading ? "Checking access" : "Not included in your assigned access"}
             >
               {card.accessLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
               {!card.accessLoading ? (
                 <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-primary/20 bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition group-hover/locked-button:opacity-100">
-                  Not part of your subscription
+                  Not included in your assigned access
                 </span>
               ) : null}
             </span>

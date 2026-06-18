@@ -46,18 +46,29 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   // CubeX - Threats Hub
   { platform: "CubeX", module: "Threats Hub", action: "View incidents", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Request takedown", clientAccess: "allowed", creditRequired: true, reviewFlow: false, notes: "Block if no credits" },
+  { platform: "CubeX", module: "Threats Hub", action: "Submit threat manually", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Mark incident as closed", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Comment on incidents", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Change incident status", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   { platform: "CubeX", module: "Threats Hub", action: "Change severity", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Edit incident details", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Threats Hub", action: "Action button", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
   { platform: "CubeX", module: "Threats Hub", action: "Delete incident", clientAccess: "denied", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Bulk tag", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Change detection source", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Upload attachment", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Upload screenshot", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Capture screenshot", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Takedown monitor", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "Bulk search", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
+  { platform: "CubeX", module: "Threats Hub", action: "View submitted threats", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Threats Hub", action: "Approve or reject submitted threats", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Internal only" },
   // CubeX - Workspace
   { platform: "CubeX", module: "Workspace", action: "View findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false, notes: "Read-only for client" },
   { platform: "CubeX", module: "Workspace", action: "Filter/search findings", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Workspace", action: "Add finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   { platform: "CubeX", module: "Workspace", action: "Edit finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
-  { platform: "CubeX", module: "Workspace", action: "Change status/severity", clientAccess: "denied", creditRequired: false, reviewFlow: false },
+  { platform: "CubeX", module: "Workspace", action: "Approve or reject workspace findings", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Status dropdown, escalate, bulk status" },
   { platform: "CubeX", module: "Workspace", action: "Delete finding", clientAccess: "denied", creditRequired: false, reviewFlow: false },
   // CubeX - Leaks
   { platform: "CubeX", module: "Leaks", action: "View leaks", clientAccess: "allowed", creditRequired: false, reviewFlow: false },
@@ -98,7 +109,7 @@ export const PERMISSION_MATRIX: PermissionRule[] = [
   { platform: "Settings", module: "Users", action: "Suspend user", clientAccess: "allowed", creditRequired: false, reviewFlow: false, notes: "Internal or client admin" },
   // Settings - Tag inventory & Audit (visibility only)
   { platform: "Settings", module: "Tag inventory", action: "Tag inventory", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
-  { platform: "Settings", module: "Audit logs", action: "Audit logs", clientAccess: "denied", creditRequired: false, reviewFlow: false, notes: "Should not be visible" },
+  { platform: "Settings", module: "Audit logs", action: "Audit logs", clientAccess: "scoped", creditRequired: false, reviewFlow: false, notes: "Client admins with view_full_audit_log" },
 ]
 
 const key = (platform: string, module: string, action: string) =>

@@ -54,7 +54,7 @@ import {
 } from "@/components/ui/sheet"
 import { CountryMultiSelect } from "@/components/organization/country-multi-select"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeVisionRbac } from "@/hooks/use-cubevision-rbac"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { cn } from "@/lib/utils"
 import {
@@ -324,14 +324,14 @@ function CollectionDetailsSheet({
   collection,
   open,
   onOpenChange,
-  isInternal,
+  canManageCollections,
   onOpenDetailPage,
   onEdit,
 }: {
   collection: CollectionRecord | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  isInternal: boolean
+  canManageCollections: boolean
   onOpenDetailPage: () => void
   onEdit: () => void
 }) {
@@ -550,7 +550,7 @@ function CollectionDetailsSheet({
                 <Button variant="outline" onClick={onOpenDetailPage}>
                   Open Detail Page
                 </Button>
-                {isInternal && (
+                {canManageCollections && (
                   <Button variant="outline" onClick={onEdit}>
                     <Pencil className="h-4 w-4" />
                     Edit
@@ -567,13 +567,13 @@ function CollectionDetailsSheet({
 
 function CollectionCard({
   collection,
-  isInternal,
+  canManageCollections,
   onOpenDetails,
   onEdit,
   onArchive,
 }: {
   collection: CollectionRecord
-  isInternal: boolean
+  canManageCollections: boolean
   onOpenDetails: () => void
   onEdit: () => void
   onArchive: () => void
@@ -592,7 +592,7 @@ function CollectionCard({
             <p className="truncate text-sm font-semibold text-foreground">{collection.name}</p>
             <p className="mt-1 text-xs text-muted-foreground">{collection.sector}</p>
           </div>
-          {isInternal && (
+          {canManageCollections && (
             <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
               <Button variant="ghost" size="icon-sm" onClick={onEdit} aria-label={`Edit ${collection.name}`}>
                 <Pencil className="h-4 w-4" />
@@ -680,7 +680,7 @@ function CollectionCard({
 
 export default function CubeVisionCollectionsPage() {
   const router = useRouter()
-  const { isInternal } = usePermissions()
+  const { canManageCollections } = useCubeVisionRbac()
   const { activeCollectionId, setActiveCollectionId } = useCubeVisionUI()
   const [collections, setCollections] = useState<CollectionRecord[]>([])
   const [isLoadingCollections, setIsLoadingCollections] = useState(true)
@@ -819,7 +819,7 @@ export default function CubeVisionCollectionsPage() {
           </div>
         </div>
 
-        {isInternal && (
+        {canManageCollections && (
           <Button asChild>
             <Link href="/cubevision/collections/new">
             <Plus className="h-4 w-4" />
@@ -910,7 +910,7 @@ export default function CubeVisionCollectionsPage() {
             <CollectionCard
               key={collection.id}
               collection={collection}
-              isInternal={isInternal}
+              canManageCollections={canManageCollections}
               onOpenDetails={() => setDetailTarget(collection)}
               onEdit={() => handleEdit(collection.id)}
               onArchive={() => setArchiveTarget(collection)}
@@ -919,7 +919,7 @@ export default function CubeVisionCollectionsPage() {
         </div>
       )}
 
-      {isInternal && (
+      {canManageCollections && (
         <>
           <DeleteCollectionDialog
             target={archiveTarget}
@@ -936,7 +936,7 @@ export default function CubeVisionCollectionsPage() {
         collection={detailTarget}
         open={!!detailTarget}
         onOpenChange={(open) => !open && setDetailTarget(null)}
-        isInternal={isInternal}
+        canManageCollections={canManageCollections}
         onOpenDetailPage={() => {
           if (detailTarget) handleOpenDetailPage(detailTarget.id)
         }}

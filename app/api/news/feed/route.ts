@@ -4,13 +4,17 @@
 export const runtime = "nodejs"
 export const maxDuration = 15
 
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
 import { listNewsArticles } from "@/lib/cubeintel/news-articles"
 
 const CACHE_CONTROL_HEADER = "public, s-maxage=120, stale-while-revalidate=60"
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
+
   try {
     const cached = getFeedCache()
     if (cached) {

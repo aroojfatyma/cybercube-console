@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowLeft, ArrowRight, Check, Layers, Loader2, Radio, Shield, Sparkles } from "lucide-react"
 import { toast } from "sonner"
@@ -15,7 +15,7 @@ import { CountryMultiSelect } from "@/components/organization/country-multi-sele
 import { OrganizationMultiSelect } from "@/components/organization-multi-select"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
-import { usePermissions } from "@/hooks/use-permissions"
+import { CubeVisionManageCollectionsGuard } from "@/components/cubevision/cubevision-permission-guard"
 import {
   CUBEVISION_COLLECTIONS_UPDATED_EVENT,
   allPlatforms,
@@ -42,7 +42,6 @@ function platformIcon(platform: Platform) {
 
 export default function CubeVisionNewCollectionPage() {
   const router = useRouter()
-  const { isInternal } = usePermissions()
   const { organizations, refetchOrganizations } = useOrganizations()
   const { setActiveCollectionId } = useCubeVisionUI()
 
@@ -54,12 +53,6 @@ export default function CubeVisionNewCollectionPage() {
   const [platforms, setPlatforms] = useState<Platform[]>(["CubeSight", "CubeX", "CubeIntel"])
   const [selectedEntityIds, setSelectedEntityIds] = useState<number[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  useEffect(() => {
-    if (!isInternal) {
-      router.replace("/cubevision/collections")
-    }
-  }, [isInternal, router])
 
   const organizationOptions = useMemo(
     () =>
@@ -145,9 +138,8 @@ export default function CubeVisionNewCollectionPage() {
     }
   }
 
-  if (!isInternal) return null
-
   return (
+    <CubeVisionManageCollectionsGuard>
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="space-y-2">
@@ -460,5 +452,6 @@ export default function CubeVisionNewCollectionPage() {
         </div>
       </div>
     </div>
+    </CubeVisionManageCollectionsGuard>
   )
 }

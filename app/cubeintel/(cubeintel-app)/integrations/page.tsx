@@ -2,9 +2,11 @@
 
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { CubeIntelTaxiiUsageGuide } from "@/components/cubeintel-taxii-usage-guide"
+import { CubeIntelManageIntegrationsGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 export default function IntegrationsPage() {
   return (
+    <CubeIntelManageIntegrationsGuard>
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="Integrations (TAXII / STIX)"
@@ -13,5 +15,6 @@ export default function IntegrationsPage() {
 
       <CubeIntelTaxiiUsageGuide />
     </div>
+    </CubeIntelManageIntegrationsGuard>
   )
 }

@@ -26,10 +26,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { usePermissions } from "@/hooks/use-permissions"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets } from "@/hooks/use-assets"
 import { toast } from "sonner"
 import { transformAssets } from "@/lib/asset-transform"
+import { formatAssetRequestError, resolveOrganizationOrgId } from "@/lib/asset-utils"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -797,6 +799,11 @@ export default function AssetsPage() {
 
   const isClientUser = profileUserType !== null && String(profileUserType).toLowerCase() === "client"
   const isInternalUser = profileUserType !== null && String(profileUserType).toLowerCase() === "internal"
+  const { can } = usePermissions()
+  const canAddAsset = can("CubeSight", "Assets", "Add asset")
+  const canRequestAssetAddition = can("CubeSight", "Assets", "Request asset addition")
+  const canEditAsset = can("CubeSight", "Assets", "Edit asset")
+  const canRemoveAsset = can("CubeSight", "Assets", "Remove asset")
 
   // Sync active tab from URL ?tab= on load (e.g. /assets?tab=domains or /assets?tab=hosts)
   useEffect(() => {
@@ -1107,41 +1114,51 @@ export default function AssetsPage() {
   }, [organizationsForRequestAddition])
   const handleRequestAdditionSubmit = useCallback(async () => {
     const domain = requestAdditionDomain.trim()
-    const orgIdStr =
-      requestAdditionOrgId.trim() ||
-      (organizationsForRequestAddition.length === 1 ? String(organizationsForRequestAddition[0].id) : "") ||
-      (selectedOrganization ? String(selectedOrganization.id) : "")
+    const org_id =
+      resolveOrganizationOrgId(organizations, { orgId: requestAdditionOrgId }) ??
+      resolveOrganizationOrgId(organizations, {
+        orgId: organizationsForRequestAddition.length === 1 ? organizationsForRequestAddition[0].id : undefined,
+      }) ??
+      resolveOrganizationOrgId(organizations, { orgId: selectedOrganization?.id }) ??
+      resolveOrganizationOrgId(organizations, { orgId: selectedOrganizationId })
     if (!domain) {
       setRequestAdditionError("Domain name is required")
       return
     }
-    if (!orgIdStr) {
-      setRequestAdditionError("Organization is required")
+    if (!org_id) {
+      setRequestAdditionError("Please select an organization before submitting this request.")
       return
     }
-    const organizationId = Number(orgIdStr) || orgIdStr
     setRequestAdditionSubmitting(true)
     setRequestAdditionError(null)
     try {
       const res = await apiClient.createAssetRequest({
         type: "add",
         assetType: "domains",
-        payload: { domain_name: domain, organization_id: organizationId },
-        organization_id: organizationId,
+        payload: { domain_name: domain, org_id },
+        org_id,
       })
       if (res.error) {
-        setRequestAdditionError(res.error)
+        setRequestAdditionError(formatAssetRequestError(res.error))
         return
       }
       toast.success("Request submitted", { description: "Asset addition request is under review." })
       setRequestAdditionOpen(false)
       refetchAssets()
     } catch (e: any) {
-      setRequestAdditionError(e?.message || "Failed to submit request")
+      setRequestAdditionError(formatAssetRequestError(e?.message || "Failed to submit request"))
     } finally {
       setRequestAdditionSubmitting(false)
     }
-  }, [requestAdditionDomain, requestAdditionOrgId, organizationsForRequestAddition, selectedOrganization, refetchAssets])
+  }, [
+    requestAdditionDomain,
+    requestAdditionOrgId,
+    organizations,
+    organizationsForRequestAddition,
+    selectedOrganization,
+    selectedOrganizationId,
+    refetchAssets,
+  ])
 
   const handleRequestRemovalClick = useCallback((assetId: string, assetName: string, rowOrganizationId?: number) => {
     setAssetToRequestRemoval({ id: assetId, name: assetName, organizationId: rowOrganizationId })
@@ -1150,9 +1167,13 @@ export default function AssetsPage() {
   }, [])
   const handleRequestRemovalConfirm = useCallback(async () => {
     if (!assetToRequestRemoval) return
-    const organizationId = assetToRequestRemoval.organizationId ?? orgIdForRequest
-    if (organizationId == null) {
-      setRequestRemovalError("Organization is required for removal request")
+    const org_id =
+      resolveOrganizationOrgId(organizations, { numericId: assetToRequestRemoval.organizationId }) ??
+      resolveOrganizationOrgId(organizations, { numericId: orgIdForRequest }) ??
+      resolveOrganizationOrgId(organizations, { orgId: selectedOrganization?.id }) ??
+      resolveOrganizationOrgId(organizations, { orgId: selectedOrganizationId })
+    if (!org_id) {
+      setRequestRemovalError("Please select an organization before submitting this request.")
       return
     }
     setRequestRemovalSubmitting(true)
@@ -1162,10 +1183,10 @@ export default function AssetsPage() {
         type: "remove",
         assetType: activeType,
         assetId: parseInt(assetToRequestRemoval.id, 10),
-        organization_id: organizationId,
+        org_id,
       })
       if (res.error) {
-        setRequestRemovalError(res.error)
+        setRequestRemovalError(formatAssetRequestError(res.error))
         return
       }
       toast.success("Request submitted", { description: "Asset removal request requires approval." })
@@ -1173,11 +1194,19 @@ export default function AssetsPage() {
       setAssetToRequestRemoval(null)
       refetchAssets()
     } catch (e: any) {
-      setRequestRemovalError(e?.message || "Failed to submit request")
+      setRequestRemovalError(formatAssetRequestError(e?.message || "Failed to submit request"))
     } finally {
       setRequestRemovalSubmitting(false)
     }
-  }, [assetToRequestRemoval, activeType, orgIdForRequest, refetchAssets])
+  }, [
+    assetToRequestRemoval,
+    activeType,
+    orgIdForRequest,
+    organizations,
+    selectedOrganization,
+    selectedOrganizationId,
+    refetchAssets,
+  ])
 
   const handleCloseDrawer = useCallback(() => {
     setSelectedAsset(null)
@@ -1311,7 +1340,7 @@ export default function AssetsPage() {
 
   const activeRows = assetsByType[activeType]
   const activeColumns = columnsByType[activeType]
-  const canManageAssetTags = isInternalUser
+  const canManageAssetTags = canAddAsset
 
   const fetchCubeSightTagInventory = useCallback(async () => {
     setIsLoadingTagInventory(true)
@@ -1857,33 +1886,18 @@ export default function AssetsPage() {
                 <Download className="mr-2 h-4 w-4" />
                 Export
               </Button>
-              {isClientUser && (
+              {canRequestAssetAddition && (
                 <Button variant="outline" onClick={handleRequestAdditionOpen}>
                   Request asset addition
                 </Button>
               )}
-              {isInternalUser && (
-                <>
-                  <Link href="/cubesight/assets/new">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Asset
-                    </Button>
-                  </Link>
-                </>
-              )}
-              {profileUserType === null && (
-                <>
-                  <Button variant="outline" onClick={handleRequestAdditionOpen}>
-                    Request asset addition
+              {canAddAsset && (
+                <Link href="/cubesight/assets/new">
+                  <Button>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add Asset
                   </Button>
-                  <Link href="/cubesight/assets/new">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Asset
-                    </Button>
-                  </Link>
-                </>
+                </Link>
               )}
             </div>
           </div>
@@ -2169,9 +2183,9 @@ export default function AssetsPage() {
                               onDeleteClick={handleDeleteClick}
                               onRequestRemovalClick={handleRequestRemovalClick}
                               onQuickFilterNavigate={handleQuickFilterNavigate}
-                              canEdit={isInternalUser || profileUserType === null}
-                              canDelete={isInternalUser || profileUserType === null}
-                              canRequestRemoval={isClientUser || profileUserType === null}
+                              canEdit={canEditAsset}
+                              canDelete={canRemoveAsset}
+                              canRequestRemoval={canRequestAssetAddition}
                               canSelect={canManageAssetTags}
                               isSelected={selectedAssetIds.includes(row.id)}
                               onToggleSelection={toggleAssetSelection}

@@ -30,8 +30,8 @@ import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useIsMobile } from "@/components/ui/use-mobile"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
-import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useSubscriptionModuleAccess } from "@/hooks/use-subscription-module-access"
 
 // Utility function to calculate user initials
 function getUserInitials(user: any | null): string {
@@ -135,8 +135,11 @@ const SidebarContent = memo(function SidebarContent({
 }) {
   const { user } = useAuth()
   const { theme } = useTheme()
-  const { isInternal } = usePermissions()
+  const { canAccessModule } = usePlatformRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
+
+  const isItemVisible = (moduleKey: string) =>
+    canAccessModule(EASM_PRODUCT, moduleKey, allowedByProduct)
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
@@ -204,12 +207,10 @@ const SidebarContent = memo(function SidebarContent({
       <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups
           .filter((group) =>
-            group.items.some((item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? "")),
+            group.items.some((item) => isItemVisible(item.moduleKey ?? "")),
           )
           .map((group) => {
-            const allowedItems = group.items.filter(
-              (item) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, item.moduleKey ?? ""),
-            )
+            const allowedItems = group.items.filter((item) => isItemVisible(item.moduleKey ?? ""))
             return (
           <div key={group.title} className="space-y-2">
             <p
@@ -226,9 +227,7 @@ const SidebarContent = memo(function SidebarContent({
                 const Icon = item.icon
                 // Active = this item is the most specific match (longest href that matches pathname).
                 // Prevents e.g. /monitoring and /monitoring/emerging-risks both being active under Exposure Monitoring.
-                const visibleItems = navGroups.flatMap((g) => g.items).filter(
-                  (i) => isInternal || isModuleAllowed(allowedByProduct, EASM_PRODUCT, i.moduleKey ?? ""),
-                )
+                const visibleItems = navGroups.flatMap((g) => g.items).filter((i) => isItemVisible(i.moduleKey ?? ""))
                 const matchingItem = pathname
                   ? visibleItems
                       .filter(

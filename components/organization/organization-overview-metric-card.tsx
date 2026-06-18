@@ -1,6 +1,7 @@
 "use client"
 
 import { Area, AreaChart, ResponsiveContainer } from "recharts"
+import { useMinWidth } from "@/hooks/use-min-width"
 import { cn } from "@/lib/utils"
 
 /** Visible on dark cards — Recharts does not resolve CSS variables in SVG. */
@@ -27,12 +28,12 @@ export type OrganizationOverviewMetricCardProps = {
   className?: string
 }
 
-const SPARKLINE_VISIBLE_CLASS: Record<NonNullable<OrganizationOverviewMetricCardProps["sparklineFrom"]>, string> = {
-  sm: "hidden sm:block",
-  md: "hidden md:block",
-  lg: "hidden lg:block",
-  xl: "hidden xl:block",
-  "2xl": "hidden 2xl:block",
+const SPARKLINE_MIN_WIDTH: Record<NonNullable<OrganizationOverviewMetricCardProps["sparklineFrom"]>, number> = {
+  sm: 640,
+  md: 768,
+  lg: 1024,
+  xl: 1280,
+  "2xl": 1536,
 }
 
 function decorativeSparkline(seed: number, points = 8): { v: number }[] {
@@ -63,6 +64,7 @@ export function OrganizationOverviewMetricCard({
 }: OrganizationOverviewMetricCardProps) {
   const data = sparklineData?.length ? sparklineData : buildMetricSparkline(typeof value === "number" ? value : 12)
   const gradientId = `org-metric-${title.replace(/\s+/g, "-").toLowerCase()}`
+  const sparklineVisible = useMinWidth(SPARKLINE_MIN_WIDTH[sparklineFrom])
 
   return (
     <div
@@ -117,16 +119,9 @@ export function OrganizationOverviewMetricCard({
           {subtitle}
         </p>
       </div>
-      {showSparkline ? (
-        <div
-          className={cn(
-            "shrink-0",
-            SPARKLINE_VISIBLE_CLASS[sparklineFrom],
-            "h-9 w-12 2xl:h-10 2xl:w-14",
-          )}
-          aria-hidden
-        >
-          <ResponsiveContainer width="100%" height="100%">
+      {showSparkline && sparklineVisible ? (
+        <div className="h-9 w-12 shrink-0 2xl:h-10 2xl:w-14" aria-hidden>
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
+import { requireScanRoutePermission } from '@/lib/server/scans-route-rbac'
 
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
@@ -12,6 +13,9 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const denied = await requireScanRoutePermission(request, 'CubeSight', 'Issues', 'Change severity/status')
+  if (denied) return denied
+
   const { id } = await params
   const idNum = parseInt(id, 10)
   if (!Number.isInteger(idNum) || idNum < 1) {

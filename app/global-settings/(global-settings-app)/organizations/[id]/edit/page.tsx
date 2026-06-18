@@ -9,6 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Building2, Loader2 } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -51,6 +53,7 @@ export default function EditOrganizationPage() {
   const router = useRouter()
   const params = useParams()
   const { canEditOrganization } = usePermissions()
+  const { isLoading: settingsRbacLoading } = useSettingsRbac()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
   const id = params?.id as string
@@ -67,10 +70,7 @@ export default function EditOrganizationPage() {
   })
 
   useEffect(() => {
-    if (!canEditOrganization) {
-      router.replace("/global-settings/organizations")
-      return
-    }
+    if (settingsRbacLoading || !canEditOrganization) return
     if (!id) {
       router.push("/global-settings/organizations")
       return
@@ -112,7 +112,7 @@ export default function EditOrganizationPage() {
       }
     }
     fetchOrg()
-  }, [canEditOrganization, id, router])
+  }, [canEditOrganization, id, router, settingsRbacLoading])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -152,19 +152,17 @@ export default function EditOrganizationPage() {
     }
   }
 
-  if (!canEditOrganization) {
-    return null
-  }
-
-  if (isLoadingOrg) {
-    return (
+  return (
+    <SettingsAccessGuard
+      allowed={canEditOrganization}
+      isLoading={settingsRbacLoading}
+      redirectTo="/global-settings/organizations"
+    >
+    {isLoadingOrg ? (
       <div className="flex min-h-[40vh] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
-    )
-  }
-
-  return (
+    ) : (
     <div className="space-y-6">
       <div className="min-w-0 space-y-1">
         <div className="flex items-start gap-2.5 sm:gap-3">
@@ -278,5 +276,7 @@ export default function EditOrganizationPage() {
         </div>
       </form>
     </div>
+    )}
+    </SettingsAccessGuard>
   )
 }

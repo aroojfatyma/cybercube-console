@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
+import { CubeSightCreateRemediationGuard } from "@/components/cubesight/cubesight-permission-guard"
 import { apiClient } from "@/lib/api-client"
 import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 
@@ -78,7 +79,7 @@ function buildLinkedIssueId(scanId: string, raw: Record<string, unknown>, index:
   return `${scanId}::f${index}`
 }
 
-export default function NewRemediationPage() {
+function NewRemediationForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const originOrgId = searchParams.get("org_id")
@@ -87,7 +88,7 @@ export default function NewRemediationPage() {
     : "/cubesight/remediation"
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations, selectedOrganization } = useOrganizations()
-  const { isInternal } = usePermissions()
+  const { isInternalActor } = useCubeSightRbac()
 
   const [orgId, setOrgId] = useState("")
   const [title, setTitle] = useState("")
@@ -134,12 +135,12 @@ export default function NewRemediationPage() {
       limit: "100",
       org_id: numericOrgId,
     })
-    if (isInternal) params.set("internal", "1")
+    if (isInternalActor) params.set("internal", "1")
     const response = await fetch(`/api/scans?${params.toString()}`, {
       method: "GET",
       headers: {
         Accept: "application/json",
-        ...(isInternal ? { "X-Internal-User": "true" } : {}),
+        ...(isInternalActor ? { "X-Internal-User": "true" } : {}),
       },
       cache: "no-store",
     })
@@ -264,7 +265,7 @@ export default function NewRemediationPage() {
     }
 
     loadDependencies()
-  }, [orgId, selectedOrgNumericId, isInternal])
+  }, [orgId, selectedOrgNumericId, isInternalActor])
 
   const toggleIssue = (issueId: string) => {
     setSelectedIssues((prev) => (prev.includes(issueId) ? prev.filter((id) => id !== issueId) : [...prev, issueId]))
@@ -579,5 +580,13 @@ export default function NewRemediationPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function NewRemediationPage() {
+  return (
+    <CubeSightCreateRemediationGuard>
+      <NewRemediationForm />
+    </CubeSightCreateRemediationGuard>
   )
 }

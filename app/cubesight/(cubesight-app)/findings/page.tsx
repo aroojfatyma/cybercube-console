@@ -19,7 +19,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchScans,
@@ -266,7 +266,13 @@ export default function IssuesPage() {
   const deleteLoading = useAppSelector((s) => s.issues.deleteLoading)
   const deleteError = useAppSelector((s) => s.issues.deleteError)
 
-  const { isInternal: isInternalUser } = usePermissions()
+  const {
+    isInternalActor,
+    canCreateIssue,
+    canEditIssue,
+    canDeleteIssue,
+    canChangeIssueSeverity,
+  } = useCubeSightRbac()
 
   const organizationsRef = useRef(organizations)
   organizationsRef.current = organizations
@@ -418,16 +424,11 @@ export default function IssuesPage() {
     }
   }, [searchParams, dispatch])
 
-  const canCreateIssue = isInternalUser
-  const canEditIssue = isInternalUser
-  const canChangeSeverity = isInternalUser
-  const canDeleteIssue = isInternalUser
-
   const [updatingSeverityScanId, setUpdatingSeverityScanId] = useState<number | null>(null)
 
   const handleSeverityChange = useCallback(
     async (scanId: number, newSeverity: string, cveId?: string | null) => {
-      if (!isInternalUser) return
+      if (!canChangeIssueSeverity) return
       setUpdatingSeverityScanId(scanId)
       try {
         const cve = cveId?.trim() || ""
@@ -462,7 +463,7 @@ export default function IssuesPage() {
         setUpdatingSeverityScanId(null)
       }
     },
-    [dispatch, isInternalUser]
+    [dispatch, canChangeIssueSeverity]
   )
 
   const toggleSelectAll = () => {
@@ -525,12 +526,12 @@ export default function IssuesPage() {
       return
     }
     const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (!forceRefresh && !isInternalUser && cached != null && cached.length > 0) {
+    if (!forceRefresh && !isInternalActor && cached != null && cached.length > 0) {
       dispatch(setScansFromCache(cached))
       return
     }
-    dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalUser }))
-  }, [orgKey, allowedOrgIds, isInternalUser, dispatch, forceRefresh, hasHydratedSelectedOrganizations])
+    dispatch(fetchScans({ orgKey, allowedOrgIds, includeInternalFields: isInternalActor }))
+  }, [orgKey, allowedOrgIds, isInternalActor, dispatch, forceRefresh, hasHydratedSelectedOrganizations])
 
   useEffect(() => {
     if (scans.length > 0) setCachedScans(orgKey, scans)
@@ -874,7 +875,8 @@ export default function IssuesPage() {
                             formatPotentialCveDetectedTitle(row.rawFinding) ??
                             findingInfo?.name ??
                             scan.issues_taxonomy?.issue_name ??
-                            scan.issue_key.replace(/-/g, " ")
+                            scan.issue_key?.replace(/-/g, " ") ??
+                            "Finding"
                           const detailHref = findingDetailHref(scan.id, row)
                           return (
                           <TableRow
@@ -901,9 +903,9 @@ export default function IssuesPage() {
                             </TableCell>
                             <TableCell
                               className="bg-muted/20 pl-5 pr-4 py-4 align-top text-sm transition group-hover:bg-muted/40"
-                              onClick={(e) => canChangeSeverity && e.stopPropagation()}
+                              onClick={(e) => canChangeIssueSeverity && e.stopPropagation()}
                             >
-                              {canChangeSeverity ? (
+                              {canChangeIssueSeverity ? (
                                 <Select
                                   value={getRowSeverity(row)}
                                   onValueChange={(v) => handleSeverityChange(scan.id, v, getRowCveId(row))}

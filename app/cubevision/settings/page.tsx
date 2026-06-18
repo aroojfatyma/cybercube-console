@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
-import { usePermissions } from "@/hooks/use-permissions"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { cn } from "@/lib/utils"
 
 type SettingsTab = "profile" | "notifications" | "api" | "audit"
@@ -32,7 +32,8 @@ const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ 
 
 export default function CubeVisionSettingsPage() {
   const router = useRouter()
-  const { isInternal } = usePermissions()
+  const { canViewCubeVision, isInternalUser } = usePlatformRbac()
+  const canAccessSettings = canViewCubeVision && isInternalUser
   const { activeCollection } = useCubeVisionUI()
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile")
   const [name, setName] = useState("Hassan Zia")
@@ -53,10 +54,10 @@ export default function CubeVisionSettingsPage() {
   )
 
   useEffect(() => {
-    if (!isInternal) {
+    if (!canAccessSettings) {
       router.replace("/cubevision/dashboard")
     }
-  }, [isInternal, router])
+  }, [canAccessSettings, router])
 
   function handleSave() {
     setSaved(true)
@@ -69,7 +70,7 @@ export default function CubeVisionSettingsPage() {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  if (!isInternal) return null
+  if (!canAccessSettings) return null
 
   return (
     <div className="space-y-6">

@@ -1,4 +1,14 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js'
+import {
+  createDefaultClientPermissionOverrides,
+  type ClientPermissionOverrides,
+} from '@/lib/client-rbac-matrix'
+import {
+  createDefaultPermissionOverrides,
+  type InternalPermissionOverrides,
+} from '@/lib/internal-rbac-matrix'
+
+export type PermissionOverrides = Record<string, boolean>
 
 /** Default country code for new user phone fields (Saudi Arabia). */
 export const DEFAULT_PHONE_COUNTRY_CODE = '+966'
@@ -11,9 +21,18 @@ export type WizardUserDraft = {
   phoneNumber: string
   position: string
   role: string
+  permissionOverrides: PermissionOverrides
 }
 
-export function createWizardUserDraft(defaultRole: string): WizardUserDraft {
+export function createWizardUserDraft(
+  defaultRole: string,
+  audience: 'internal' | 'client' = 'internal',
+): WizardUserDraft {
+  const permissionOverrides: PermissionOverrides =
+    audience === 'client'
+      ? createDefaultClientPermissionOverrides(defaultRole)
+      : createDefaultPermissionOverrides(defaultRole)
+
   return {
     id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `row-${Date.now()}-${Math.random()}`,
     fullName: '',
@@ -22,7 +41,17 @@ export function createWizardUserDraft(defaultRole: string): WizardUserDraft {
     phoneNumber: '',
     position: '',
     role: defaultRole,
+    permissionOverrides,
   }
+}
+
+export function defaultPermissionOverridesForRole(
+  displayRole: string,
+  audience: 'internal' | 'client',
+): InternalPermissionOverrides | ClientPermissionOverrides {
+  return audience === 'client'
+    ? createDefaultClientPermissionOverrides(displayRole)
+    : createDefaultPermissionOverrides(displayRole)
 }
 
 export function parseFullName(fullName: string): { firstname: string; lastname: string } {
@@ -145,6 +174,27 @@ export const INTERNAL_ROLE_MAP: Record<string, string> = {
   'Super Admin': 'internal_super_admin',
 }
 
+export const INTERNAL_ASSIGNABLE_ROLES = ['Trainee', 'Security Analyst', 'Super Admin'] as const
+
+export type InternalAssignableRole = (typeof INTERNAL_ASSIGNABLE_ROLES)[number]
+
+export function isInternalSuperAdminUser(user: {
+  role?: string | null
+  roleInternal?: string | null
+}): boolean {
+  const raw = String(user.roleInternal ?? user.role ?? '').trim()
+  if (!raw) return false
+  if (raw.toLowerCase() === 'internal_super_admin') return true
+  return getRoleDisplayLabel(raw) === 'Super Admin'
+}
+
+export function filterInternalAssignableRoles(
+  canManageSuperAdminAccounts: boolean,
+): readonly InternalAssignableRole[] {
+  if (canManageSuperAdminAccounts) return INTERNAL_ASSIGNABLE_ROLES
+  return INTERNAL_ASSIGNABLE_ROLES.filter((role) => role !== 'Super Admin')
+}
+
 export function isUserStatusActive(displayStatus: string): boolean {
   return displayStatus.toLowerCase() === 'active'
 }
@@ -179,14 +229,14 @@ export function getRoleDisplayLabel(role?: string | null): string {
 
 export function isUserStatusDeactivated(displayStatus: string): boolean {
   const d = displayStatus.toLowerCase()
-  return d === 'deactivated' || d === 'disabled' || d === 'inactive'
+  return d === 'deactivated' || d === 'disabled' || d === 'inactive' || d === 'suspended'
 }
 
 /** Row action visibility for the users table ⋮ menu. */
 export function getUserRowMenuState(user: {
   status?: string
   inviteAccepted?: boolean
-}): { showResendInvite: boolean; showDisable: boolean } {
+}): { showResendInvite: boolean } {
   const display =
     user.status?.trim() ||
     formatUserStatusDisplay(undefined, user.inviteAccepted)
@@ -194,6 +244,5 @@ export function getUserRowMenuState(user: {
   const deactivated = isUserStatusDeactivated(display)
   return {
     showResendInvite: invited && !deactivated,
-    showDisable: !invited,
   }
 }

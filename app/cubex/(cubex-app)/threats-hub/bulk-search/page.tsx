@@ -55,6 +55,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
@@ -184,6 +185,17 @@ export default function ThreatHubBulkSearchPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
+  const {
+    canBulkSearchIncidents,
+    canChangeIncidentStatus,
+    canChangeIncidentSeverity,
+    canManageIncidentTags,
+    canChangeDetectionSource,
+    canRunTakedownMonitor,
+    canRequestTakedown,
+    canDeleteIncident,
+    isLoading: rbacLoading,
+  } = useCubeXRbac()
 
   const [scopeOrgId, setScopeOrgId] = useState(ALL_ORGANIZATIONS_VALUE)
   const [inputValue, setInputValue] = useState("")
@@ -501,7 +513,7 @@ export default function ThreatHubBulkSearchPage() {
     }
   }
 
-  if (isProfileLoading) {
+  if (isProfileLoading || rbacLoading) {
     return (
       <div className="flex min-h-[420px] items-center justify-center">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-muted-foreground" />
@@ -510,7 +522,7 @@ export default function ThreatHubBulkSearchPage() {
     )
   }
 
-  if (!isInternalUser) {
+  if (!canBulkSearchIncidents) {
     return (
       <div className="space-y-4">
         <Button variant="ghost" asChild className="px-0">
@@ -522,8 +534,10 @@ export default function ThreatHubBulkSearchPage() {
         <Card>
           <CardContent className="py-10 text-center">
             <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
-            <h1 className="text-xl font-semibold">Internal tool only</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Bulk Search is not available for client users.</p>
+            <h1 className="text-xl font-semibold">Access restricted</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Bulk Search requires incident edit permissions.
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -643,39 +657,57 @@ export default function ThreatHubBulkSearchPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => openAction("reopen")}>
-                  <CheckCircle2 className="mr-2 h-4 w-4" />
-                  Reopen Incident
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("bulkTag")}>
-                  <Tag className="mr-2 h-4 w-4" />
-                  Bulk Tag
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("takedownMonitor")}>
-                  <ShieldCheck className="mr-2 h-4 w-4" />
-                  Takedown Monitor
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeSource")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Detection Source
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeStatus")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Status
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("changeSeverity")}>
-                  <ShieldAlert className="mr-2 h-4 w-4" />
-                  Change Severity
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openAction("requestTakedown")}>
-                  <ShieldCheck className="mr-2 h-4 w-4" />
-                  Request Takedown
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openAction("delete")} className="text-destructive focus:text-destructive">
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete Threat
-                </DropdownMenuItem>
+                {canChangeIncidentStatus ? (
+                  <DropdownMenuItem onSelect={() => openAction("reopen")}>
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                    Reopen Incident
+                  </DropdownMenuItem>
+                ) : null}
+                {canManageIncidentTags ? (
+                  <DropdownMenuItem onSelect={() => openAction("bulkTag")}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Bulk Tag
+                  </DropdownMenuItem>
+                ) : null}
+                {canRunTakedownMonitor ? (
+                  <DropdownMenuItem onSelect={() => openAction("takedownMonitor")}>
+                    <ShieldCheck className="mr-2 h-4 w-4" />
+                    Takedown Monitor
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeDetectionSource ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeSource")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Detection Source
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentStatus ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeStatus")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Status
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentSeverity ? (
+                  <DropdownMenuItem onSelect={() => openAction("changeSeverity")}>
+                    <ShieldAlert className="mr-2 h-4 w-4" />
+                    Change Severity
+                  </DropdownMenuItem>
+                ) : null}
+                {canChangeIncidentStatus ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => openAction("requestTakedown")}>
+                      <ShieldCheck className="mr-2 h-4 w-4" />
+                      Request Takedown
+                    </DropdownMenuItem>
+                  </>
+                ) : null}
+                {canDeleteIncident ? (
+                  <DropdownMenuItem onSelect={() => openAction("delete")} className="text-destructive focus:text-destructive">
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Delete Threat
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

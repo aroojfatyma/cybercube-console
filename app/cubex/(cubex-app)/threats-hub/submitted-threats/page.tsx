@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { apiClient } from "@/lib/api-client"
@@ -97,6 +98,7 @@ function resolveIndicatorHref(indicator: string): string | null {
 
 export default function SubmittedThreatsPage() {
   const { toast } = useToast()
+  const { canApproveRejectSubmittedThreats } = useCubeXRbac()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
 
@@ -352,13 +354,14 @@ export default function SubmittedThreatsPage() {
   )
 
   const openApprove = (row: SubmittedThreatRow) => {
+    if (!canApproveRejectSubmittedThreats) return
     setApproveTarget(row)
     setApproveIncidentId("")
     setApproveOpen(true)
   }
 
   const handleApprove = async () => {
-    if (!approveTarget) return
+    if (!canApproveRejectSubmittedThreats || !approveTarget) return
     if (!approveIncidentId.trim()) {
       toast({ title: "Error", description: "Please enter an Incident ID", variant: "destructive" })
       return
@@ -416,12 +419,13 @@ export default function SubmittedThreatsPage() {
   }
 
   const openReject = (row: SubmittedThreatRow) => {
+    if (!canApproveRejectSubmittedThreats) return
     setRejectTarget(row)
     setRejectOpen(true)
   }
 
   const handleReject = async () => {
-    if (!rejectTarget) return
+    if (!canApproveRejectSubmittedThreats || !rejectTarget) return
 
     setIsRejecting(true)
     try {
@@ -548,7 +552,9 @@ export default function SubmittedThreatsPage() {
                     <TableHead>URL</TableHead>
                     <TableHead>Submitted</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canApproveRejectSubmittedThreats ? (
+                      <TableHead className="text-right">Actions</TableHead>
+                    ) : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -597,40 +603,42 @@ export default function SubmittedThreatsPage() {
                           {row.status}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="bg-transparent"
-                            disabled={!canTakeAction(row) || (isRejecting && rejectTarget?.apiId === row.apiId)}
-                            onClick={() => openReject(row)}
-                          >
-                            {isRejecting && rejectTarget?.apiId === row.apiId ? (
-                              <>
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                Rejecting...
-                              </>
-                            ) : (
-                              "Reject"
-                            )}
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={!canTakeAction(row) || (isApproving && approveTarget?.apiId === row.apiId)}
-                            onClick={() => openApprove(row)}
-                          >
-                            {isApproving && approveTarget?.apiId === row.apiId ? (
-                              <>
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                Approving...
-                              </>
-                            ) : (
-                              "Approve"
-                            )}
-                          </Button>
-                        </div>
-                      </TableCell>
+                      {canApproveRejectSubmittedThreats ? (
+                        <TableCell className="text-right">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="bg-transparent"
+                              disabled={!canTakeAction(row) || (isRejecting && rejectTarget?.apiId === row.apiId)}
+                              onClick={() => openReject(row)}
+                            >
+                              {isRejecting && rejectTarget?.apiId === row.apiId ? (
+                                <>
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  Rejecting...
+                                </>
+                              ) : (
+                                "Reject"
+                              )}
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={!canTakeAction(row) || (isApproving && approveTarget?.apiId === row.apiId)}
+                              onClick={() => openApprove(row)}
+                            >
+                              {isApproving && approveTarget?.apiId === row.apiId ? (
+                                <>
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                  Approving...
+                                </>
+                              ) : (
+                                "Approve"
+                              )}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

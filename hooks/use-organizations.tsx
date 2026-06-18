@@ -21,6 +21,7 @@ import {
   selectSelectedOrganizationId,
   selectSelectedOrganization,
   type Organization as ReduxOrganization,
+  clearOrganizations,
 } from "@/store/slices/organizationsSlice"
 
 const STORAGE_KEY = "easm.organizations"
@@ -177,6 +178,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
   const [organizations, setOrganizations] = useState<Organization[]>(reduxOrganizations.length > 0 ? reduxOrganizations : defaultOrganizations)
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(reduxSelectedOrganizationId)
   const { isAuthenticated, isLoading: authLoading } = useAuth()
+  const { profile } = useCurrentUserProfile()
   const pathname = usePathname()
   
   // Sync Redux state to local state
@@ -192,8 +194,8 @@ function useProvideOrganizations(): OrganizationsContextValue {
 
   // Fetch organizations from API when not in mock mode
   useEffect(() => {
-    // Don't fetch if we're on the login page
-    if (pathname?.startsWith('/login')) {
+    // Don't fetch organizations during invite onboarding (short-lived invite tokens).
+    if (pathname?.startsWith('/login') || pathname?.startsWith('/complete-invite')) {
       return
     }
 
@@ -226,12 +228,11 @@ function useProvideOrganizations(): OrganizationsContextValue {
       return
     }
 
-    // Fetch from API: returns only the user's subscription's organizations for CLIENT users;
-    // INTERNAL users get all organizations. Used for org dropdown and to scope asset requests.
+    // Fetch from API: INTERNAL users get all organizations; CLIENT users get only assigned orgs.
     const fetchOrganizations = async () => {
       dispatch(setReduxLoading(true))
       try {
-        const response = await apiClient.get<any[]>('/organizations')
+        const response = await apiClient.get<any[]>('/organizations', undefined, true)
         
         if (response.error) {
           console.error("Failed to fetch organizations:", response.error)
@@ -279,7 +280,13 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
 
     fetchOrganizations()
-  }, [isAuthenticated, authLoading, pathname])
+  }, [isAuthenticated, authLoading, pathname, profile?.id, dispatch])
+
+  useEffect(() => {
+    if (!authLoading && !isAuthenticated) {
+      dispatch(clearOrganizations())
+    }
+  }, [authLoading, isAuthenticated, dispatch])
 
   // Initialize selected organization from localStorage on mount (for migration)
   useEffect(() => {

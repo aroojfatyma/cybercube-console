@@ -22,8 +22,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
-import { useSubscriptionModuleAccess, isModuleAllowed, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
+import { isCubeIntelEditorialModule } from "@/lib/cubeintel-rbac"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useSubscriptionModuleAccess } from "@/hooks/use-subscription-module-access"
 
 type SidebarUser = {
   first_name?: string
@@ -98,7 +100,8 @@ export function CubeIntelSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
-  const { isInternal } = usePermissions()
+  const { canAccessPlatform, canAccessModule } = usePlatformRbac()
+  const { canViewEditorial, canManageApiKeys } = useCubeIntelRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
@@ -179,10 +182,15 @@ export function CubeIntelSidebar() {
             <div className="space-y-1">
               {group.items
                 .filter((item) => {
-                  if (isInternal) return true
-                  return "productOnly" in item && item.productOnly
-                    ? hasPlatformAccess(allowedByProduct, CUBEINTEL_PRODUCT)
-                    : isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? "")
+                  if (!canAccessPlatform(CUBEINTEL_PRODUCT)) return false
+                  if ("productOnly" in item && item.productOnly) {
+                    return canManageApiKeys
+                  }
+                  const moduleKey = item.moduleKey ?? ""
+                  if (isCubeIntelEditorialModule(moduleKey) && !canViewEditorial) {
+                    return false
+                  }
+                  return canAccessModule(CUBEINTEL_PRODUCT, moduleKey, allowedByProduct)
                 })
                 .map((item) => {
                 const Icon = item.icon

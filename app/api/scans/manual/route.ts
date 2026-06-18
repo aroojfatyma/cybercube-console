@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
+import { requireScanRoutePermission } from '@/lib/server/scans-route-rbac'
 
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
@@ -19,6 +20,9 @@ function isInternalRequest(request: NextRequest): boolean {
  * Body: CreateManualScanDto — org_id?, asset_type?, asset_value?, asset_id?, template?, issue_key?, status?, findings?, finding_score?, error?
  */
 export async function POST(request: NextRequest) {
+  const denied = await requireScanRoutePermission(request, 'CubeSight', 'Issues', 'Create issue')
+  if (denied) return denied
+
   const base = getScansBaseUrl()
   const url = base.replace(/\/$/, '') + '/scans/manual'
 

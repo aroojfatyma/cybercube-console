@@ -10,7 +10,7 @@ import { ArrowLeft, Calendar, FileText, ShieldAlert, Wrench, RefreshCw } from "l
 import Link from "next/link"
 import { useParams, useSearchParams } from "next/navigation"
 import { useEffect, useState, useCallback } from "react"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useCubeSightRbac } from "@/hooks/use-cubesight-rbac"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { apiClient } from "@/lib/api-client"
 import {
@@ -75,7 +75,7 @@ export default function IssueDetailPage() {
   const searchParams = useSearchParams()
   const id = params?.id as string
   const cveIdFromUrl = searchParams.get("cve_id")?.trim() ?? ""
-  const { isInternal: isInternalUser } = usePermissions()
+  const { isInternalActor, canRescanIssues } = useCubeSightRbac()
   const { organizations } = useOrganizations()
   const [scan, setScan] = useState<Scan | null>(null)
   const [loading, setLoading] = useState(true)
@@ -88,11 +88,11 @@ export default function IssueDetailPage() {
     const silent = options?.silent === true
     if (!silent) setRescanCreditLoading(true)
     try {
-      if (isInternalUser && scan?.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1) {
+      if (isInternalActor && scan?.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1) {
         const result = await fetchCreditSummaryForOrganization(scan.orgId, "issues_rescan", "EASM")
         if (result.error && !silent) notifyCreditError(result.error)
         setRescanCredit(result.summary)
-      } else if (!isInternalUser) {
+      } else if (!isInternalActor) {
         const row = await fetchCreditSummaryFromMeSubscriptions("issues_rescan")
         setRescanCredit(row)
       } else {
@@ -103,15 +103,15 @@ export default function IssueDetailPage() {
     } finally {
       if (!silent) setRescanCreditLoading(false)
     }
-  }, [isInternalUser, scan?.orgId])
+  }, [isInternalActor, scan?.orgId])
 
   useEffect(() => {
     void fetchRescanCredit()
   }, [fetchRescanCredit])
 
   async function handleRescan() {
-    if (!scan) return
-    if (isInternalUser && (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)) {
+    if (!canRescanIssues || !scan) return
+    if (isInternalActor && (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)) {
       toast.error("Cannot rescan", { description: "This finding has no organization for credit billing." })
       return
     }
@@ -279,7 +279,7 @@ export default function IssueDetailPage() {
     setError(null)
     const headers: HeadersInit = {
       Accept: "application/json",
-      ...(isInternalUser ? { "X-Internal-User": "true" } : {}),
+      ...(isInternalActor ? { "X-Internal-User": "true" } : {}),
     }
     const scanUrl = `/api/scans/${id}`
 
@@ -313,7 +313,7 @@ export default function IssueDetailPage() {
     }
 
     void run()
-  }, [id, isInternalUser, cveIdFromUrl])
+  }, [id, isInternalActor, cveIdFromUrl])
 
   if (loading) {
     return (
@@ -427,11 +427,11 @@ export default function IssueDetailPage() {
     hasStructuredTaxonomyRemediation
 
   const rescanMissingBillingOrg =
-    isInternalUser &&
+    isInternalActor &&
     (scan.orgId == null || !Number.isFinite(scan.orgId) || scan.orgId < 1)
 
   const rescanBillingOrgDisplayName =
-    isInternalUser && scan.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1
+    isInternalActor && scan.orgId != null && Number.isFinite(scan.orgId) && scan.orgId >= 1
       ? (organizations.find((o) => {
           const n = o.numericId ?? Number(o.id)
           return Number.isFinite(n) && n === scan.orgId
@@ -471,12 +471,12 @@ export default function IssueDetailPage() {
               >
                 {scan.status}
               </Badge>
-              {isInternalUser && scan.source === "manual" && (
+              {isInternalActor && scan.source === "manual" && (
                 <Badge variant="secondary" className="font-normal text-muted-foreground" title="Manually created (internal only)">
                   Manual
                 </Badge>
               )}
-              {isInternalUser && scan.source !== "manual" && (
+              {isInternalActor && scan.source !== "manual" && (
                 <Badge variant="outline" className="font-normal text-muted-foreground" title="From scan (internal only)">
                   Scanned
                 </Badge>
@@ -490,7 +490,7 @@ export default function IssueDetailPage() {
                 {displayTitle}
               </h1>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {(rescanCreditLoading || rescanCredit != null || isInternalUser) && (
+                {canRescanIssues && (rescanCreditLoading || rescanCredit != null || isInternalActor) && (
                   <div
                     className="flex w-auto max-w-[min(32rem,90vw)] shrink-0 items-center gap-2 rounded-2xl border border-border/60 bg-background/45 px-3 py-1.5 shadow-sm backdrop-blur-sm"
                     aria-live="polite"
@@ -531,19 +531,21 @@ export default function IssueDetailPage() {
                     )}
                   </div>
                 )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleRescan}
-                  disabled={
-                    rescanning ||
-                    (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0)
-                  }
-                  className="shrink-0"
-                >
-                  <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
-                  Rescan
-                </Button>
+                {canRescanIssues && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRescan}
+                    disabled={
+                      rescanning ||
+                      (rescanCredit != null && !rescanCredit.unlimited && rescanCredit.remaining <= 0)
+                    }
+                    className="shrink-0"
+                  >
+                    <RefreshCw className={`mr-2 h-4 w-4 ${rescanning ? "animate-spin" : ""}`} />
+                    Rescan
+                  </Button>
+                )}
               </div>
             </div>
             <p className="mt-2 text-muted-foreground break-all font-medium">

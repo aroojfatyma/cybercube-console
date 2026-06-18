@@ -1,7 +1,7 @@
 export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
-import { requireInternalUser } from "@/lib/auth-utils"
+import { requireInternalPermission } from "@/lib/server/internal-rbac-check"
 import { buildIocStixBundles } from "@/lib/cubeintel/ioc-stix-bundles"
 
 type BuildIocBundlesRequestBody = {
@@ -18,7 +18,7 @@ async function isAuthorized(request: NextRequest): Promise<NextResponse | null> 
     return null
   }
 
-  return requireInternalUser(request)
+  return requireInternalPermission(request, ["configure_integrations"])
 }
 
 export async function POST(request: NextRequest) {

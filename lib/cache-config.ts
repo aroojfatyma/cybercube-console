@@ -38,10 +38,11 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   // Auth endpoints - no cache
   '/auth/login': CacheType.NO_CACHE,
   '/auth/logout': CacheType.NO_CACHE,
+  '/auth/profile': CacheType.NO_CACHE,
   '/auth/totp': CacheType.NO_CACHE,
   
-  // Organizations - medium cache (changes occasionally)
-  '/organizations': CacheType.MEDIUM,
+  // Organizations - user-scoped; must reflect per-user org bindings immediately
+  '/organizations': CacheType.NO_CACHE,
   
   // Assets - medium cache (can change frequently)
   '/cs-domains': CacheType.MEDIUM,
@@ -105,6 +106,14 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
   }
   // Bound subscriptions for the session (hub credit pre-checks); must not stay stale after binding changes.
   if (endpoint.includes('/auth/me/subscriptions') || endpoint.includes('/me/subscriptions')) {
+    return CacheType.NO_CACHE
+  }
+  // Profile drives RBAC nav gates — must never be shared across users (proxied as /api/proxy/auth/profile).
+  if (endpoint.includes('/auth/profile')) {
+    return CacheType.NO_CACHE
+  }
+  // Subscription module access drives product gates — must refresh when subscription products change.
+  if (endpoint.includes('/auth/me/module-access') || endpoint.includes('/me/module-access')) {
     return CacheType.NO_CACHE
   }
 

@@ -1,10 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
+import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -553,6 +555,31 @@ const sectionToIncidentTypeMap: Record<string, Record<string, string>> = {
   },
 }
 
+function resolveSectionNavigationForIncidentType(
+  incidentType: string,
+): { section: string; subsection: string } | null {
+  for (const [section, subsectionMap] of Object.entries(sectionToIncidentTypeMap)) {
+    for (const [subsection, typeKey] of Object.entries(subsectionMap)) {
+      if (typeKey === incidentType) {
+        return { section, subsection: subsection || Object.keys(subsectionMap)[0] || "" }
+      }
+    }
+  }
+  return null
+}
+
+function findIncidentTypeForIdentifierId(
+  keywordStore: Record<string, KeywordEntry[]>,
+  identifierId: string,
+): string | null {
+  for (const [typeKey, entries] of Object.entries(keywordStore)) {
+    if (entries.some((entry) => entry.id === identifierId)) {
+      return typeKey
+    }
+  }
+  return null
+}
+
 /** Map UI section label + subsection to DB section enum and identifier_type for API. */
 function toDbSectionAndType(
   sectionLabel: string,
@@ -848,6 +875,7 @@ function toastApiError(
 
 export default function IdentifiersPage() {
   const { toast } = useToast()
+  const searchParams = useSearchParams()
   const { organizations, selectedOrganizationId } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
 
@@ -945,6 +973,9 @@ export default function IdentifiersPage() {
   const [regexTestSample, setRegexTestSample] = useState("")
   const [regexTestResult, setRegexTestResult] = useState<"matches" | "no-match" | "invalid" | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const lastHandledDeepLink = useRef<string | null>(null)
+  const pendingDeepLinkRef = useRef<{ kind: "keyword" | "vvip"; id: string } | null>(null)
+  const [highlightTargetId, setHighlightTargetId] = useState<string | null>(null)
   const [itemsPerPage, setItemsPerPage] = useState(10)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
@@ -1098,9 +1129,11 @@ export default function IdentifiersPage() {
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
-  const canEditIdentifiers = isInternalUser
+  const { canEditIdentifier, canAddVvip, canAddIdentifier } = useCubeXRbac()
+  const canEditIdentifiers = canEditIdentifier
+  const canAddKeywords = canAddIdentifier
   const canAddVvipProfile =
-    isInternalUser || isClientUser
+    (canAddVvip || (isClientUser && canAddIdentifier))
       ? vvipCredits.needsHeaderOrgPick && vvipCredits.billingOrgNumericId == null
         ? false
         : vvipCredits.hasCredits || vvipCredits.creditSummary?.unlimited === true
@@ -1303,6 +1336,70 @@ export default function IdentifiersPage() {
   }, [currentPage, totalPages])
 
   useEffect(() => {
+    if (!searchParams || isLoadingIdentifiersData) return
+
+    const identifierId = searchParams.get("identifierId")?.trim()
+    const vvipProfileId = searchParams.get("vvipProfileId")?.trim()
+    if (!identifierId && !vvipProfileId) return
+
+    const targetKey = identifierId ? `keyword:${identifierId}` : `vvip:${vvipProfileId}`
+    if (lastHandledDeepLink.current === targetKey) return
+
+    if (identifierId) {
+      const incidentType = findIncidentTypeForIdentifierId(keywordStore, identifierId)
+      if (!incidentType) return
+      const nav = resolveSectionNavigationForIncidentType(incidentType)
+      if (!nav) return
+      lastHandledDeepLink.current = targetKey
+      pendingDeepLinkRef.current = { kind: "keyword", id: identifierId }
+      setStatusFilter("all")
+      setKeywordSearch("")
+      setAddedByFilter("all")
+      setMatchTypeFilter("all")
+      setActiveSection(nav.section)
+      setActiveSubsection(nav.subsection)
+      return
+    }
+
+    if (vvipProfileId && vvipProfiles.some((profile) => profile.id === vvipProfileId)) {
+      lastHandledDeepLink.current = targetKey
+      pendingDeepLinkRef.current = { kind: "vvip", id: vvipProfileId }
+      setStatusFilter("all")
+      setKeywordSearch("")
+      setActiveSection("VVIP Impersonation")
+      setActiveSubsection("VVIP Profiles")
+    }
+  }, [searchParams, isLoadingIdentifiersData, keywordStore, vvipProfiles])
+
+  useEffect(() => {
+    const pending = pendingDeepLinkRef.current
+    if (!pending) return
+
+    const list = pending.kind === "vvip" ? filteredProfiles : filteredKeywords
+    const index = list.findIndex((item) => item.id === pending.id)
+    if (index < 0) return
+
+    pendingDeepLinkRef.current = null
+    setCurrentPage(Math.floor(index / itemsPerPage) + 1)
+    setHighlightTargetId(pending.id)
+  }, [filteredKeywords, filteredProfiles, itemsPerPage])
+
+  useEffect(() => {
+    if (!highlightTargetId) return
+    const scrollTimeout = window.setTimeout(() => {
+      document.getElementById(`identifier-row-${highlightTargetId}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      })
+    }, 200)
+    const clearHighlightTimeout = window.setTimeout(() => setHighlightTargetId(null), 6000)
+    return () => {
+      window.clearTimeout(scrollTimeout)
+      window.clearTimeout(clearHighlightTimeout)
+    }
+  }, [highlightTargetId, activeSection, resolvedActiveSubsection, currentPage])
+
+  useEffect(() => {
     setSelectedKeywordIds(new Set())
   }, [
     activeSection,
@@ -1322,6 +1419,11 @@ export default function IdentifiersPage() {
   const paginationLabel = isVvip ? "profiles" : isLogos ? "logo variants" : "keywords"
 
   const openKeywordModal = (entry?: KeywordEntry) => {
+    if (entry) {
+      if (!canEditIdentifier) return
+    } else if (!canAddKeywords) {
+      return
+    }
     setKeywordFormErrors({})
     setRegexTestSample("")
     setRegexTestResult(null)
@@ -1451,6 +1553,11 @@ export default function IdentifiersPage() {
   }
 
   const saveKeyword = async () => {
+    if (editingKeywordId) {
+      if (!canEditIdentifier) return
+    } else if (!canAddKeywords) {
+      return
+    }
     setKeywordFormErrors({})
     if (isInternalUser && isSentimentAnalysis) {
       const billingOrg = await keywordCredits.ensureBillingOrg()
@@ -1887,6 +1994,11 @@ export default function IdentifiersPage() {
   }
 
   const openVvipModal = (profile?: VvipProfile) => {
+    if (profile) {
+      if (!canEditIdentifier) return
+    } else if (!canAddVvip && !(isClientUser && canAddIdentifier)) {
+      return
+    }
     setVvipFormErrors({})
     if (profile) {
       setEditingVvipId(profile.id)
@@ -2162,6 +2274,7 @@ export default function IdentifiersPage() {
 
   const handleGenerateIdentifiers = async () => {
     if (isGeneratingIdentifiers) return
+    if (!canAddKeywords) return
     if (!hasKeywordCreditsRemaining) {
       toast({
         title: "Sentiment keyword limit reached",
@@ -2451,7 +2564,7 @@ export default function IdentifiersPage() {
           <h1 className="text-3xl font-bold text-balance">Identifiers</h1>
           <p className="text-sm text-muted-foreground">Configure detection keywords per incident type.</p>
         </div>
-        {isInternalUser && (
+        {isInternalUser && canAddKeywords && (
           <Tooltip>
             <TooltipTrigger asChild>
               <span className="inline-block">
@@ -2697,7 +2810,14 @@ export default function IdentifiersPage() {
                     </div>
                   ) : (
                     paginatedProfiles.map((profile) => (
-                    <Card key={profile.id} className="border-2 border-border bg-muted/20 shadow-sm">
+                    <Card
+                      key={profile.id}
+                      id={`identifier-row-${profile.id}`}
+                      className={cn(
+                        "border-2 border-border bg-muted/20 shadow-sm",
+                        highlightTargetId === profile.id && "ring-2 ring-primary/50 bg-primary/5",
+                      )}
+                    >
                       <CardContent className="p-4">
                         <div className="flex gap-6">
                           <div className="flex shrink-0 flex-row items-start gap-1.5">
@@ -2994,6 +3114,7 @@ export default function IdentifiersPage() {
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-foreground">Logo Variants</p>
+                  {canAddKeywords && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span className="inline-block">
@@ -3008,10 +3129,18 @@ export default function IdentifiersPage() {
                         : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                     </TooltipContent>
                   </Tooltip>
+                  )}
                 </div>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {paginatedKeywords.map((entry) => (
-                    <Card key={entry.id} className="border-2 border-border bg-muted/20 shadow-sm">
+                    <Card
+                      key={entry.id}
+                      id={`identifier-row-${entry.id}`}
+                      className={cn(
+                        "border-2 border-border bg-muted/20 shadow-sm",
+                        highlightTargetId === entry.id && "ring-2 ring-primary/50 bg-primary/5",
+                      )}
+                    >
                       <CardContent className="p-4">
                         <div className="flex gap-4">
                           <div className="flex h-40 w-40 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-muted/30 overflow-hidden">
@@ -3175,6 +3304,7 @@ export default function IdentifiersPage() {
                         Delete Selected
                       </Button>
                     )}
+                    {canAddKeywords && (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span className="inline-block">
@@ -3211,6 +3341,7 @@ export default function IdentifiersPage() {
                           : "No Sentiment Analysis keyword capacity remaining. Contact your administrator."}
                       </TooltipContent>
                     </Tooltip>
+                    )}
                   </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-y-auto overflow-x-auto">
@@ -3303,7 +3434,11 @@ export default function IdentifiersPage() {
                             return (
                             <TableRow
                               key={entry.id}
-                              className="text-sm"
+                              id={`identifier-row-${entry.id}`}
+                              className={cn(
+                                "text-sm",
+                                highlightTargetId === entry.id && "bg-primary/10 ring-2 ring-inset ring-primary/40",
+                              )}
                             >
                               {canEditIdentifiers && (
                                 <TableCell className="w-[1.75rem] min-w-[1.75rem] px-1 align-top">

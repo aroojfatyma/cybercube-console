@@ -12,8 +12,9 @@ import { Loader2, MoreVertical, Pencil } from "lucide-react"
 
 type UserTableActionsProps = {
   user: UserDisplayFields & { id?: number | string; status?: string }
-  canManageUsers: boolean
-  isDeactivated: boolean
+  canEditUser: boolean
+  canDisableUser: boolean
+  canEnableUser: boolean
   onView: () => void
   onEdit: () => void
   onToggleDisable: () => void
@@ -24,8 +25,9 @@ type UserTableActionsProps = {
 
 export function UserTableActions({
   user,
-  canManageUsers,
-  isDeactivated,
+  canEditUser,
+  canDisableUser,
+  canEnableUser,
   onView,
   onEdit,
   onToggleDisable,
@@ -34,9 +36,7 @@ export function UserTableActions({
   resendInviteLoading = false,
 }: UserTableActionsProps) {
   const userLabel = getUserDisplayName(user)
-  const userId = user.id != null ? Number(user.id) : NaN
-  const canToggleStatus = canManageUsers && !Number.isNaN(userId) && userId > 0
-  const hasMenuItems = canManageUsers || showResendInvite
+  const hasMenuItems = canEditUser || canDisableUser || canEnableUser || showResendInvite
 
   return (
     <div className="flex items-center justify-center gap-0.5">
@@ -64,7 +64,7 @@ export function UserTableActions({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[9.5rem]">
-            {canManageUsers ? (
+            {canEditUser ? (
               <DropdownMenuItem onClick={onEdit}>
                 <Pencil className="h-4 w-4" />
                 Edit
@@ -82,9 +82,12 @@ export function UserTableActions({
                 )}
               </DropdownMenuItem>
             ) : null}
-            {canToggleStatus ? (
+            {canEnableUser ? (
+              <DropdownMenuItem onClick={onToggleDisable}>Enable</DropdownMenuItem>
+            ) : null}
+            {canDisableUser ? (
               <DropdownMenuItem variant="destructive" onClick={onToggleDisable}>
-                {isDeactivated ? "Enable" : "Disable"}
+                Disable
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>

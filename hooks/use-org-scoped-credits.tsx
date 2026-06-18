@@ -16,9 +16,9 @@ import {
 import { notifyCreditError } from "@/lib/credit-error-toast"
 import {
   applyCreditRowConsumption,
+  fetchClientActionCreditSummary,
   fetchCreditSummaryForOrganization,
   fetchCreditSummaryForSubscription,
-  fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from "@/lib/me-subscription-credits"
 import {
@@ -35,6 +35,10 @@ export type UseOrgScopedCreditsOptions = {
   organizations: Array<OrgWithNumericId & { name?: string }>
   creditType: string
   platform?: "DRP" | "EASM"
+  /** Client profile subscription id — avoids `/auth/me/subscriptions` when usage view is denied. */
+  clientSubscriptionId?: number | null
+  /** Client billing org (numeric) for org-scoped balance fallback. */
+  clientOrganizationNumericId?: number | null
 }
 
 export function useOrgScopedCredits({
@@ -44,6 +48,8 @@ export function useOrgScopedCredits({
   organizations,
   creditType,
   platform = "DRP",
+  clientSubscriptionId = null,
+  clientOrganizationNumericId = null,
 }: UseOrgScopedCreditsOptions) {
   const [creditSummary, setCreditSummary] = useState<CreditRowSummary | null>(null)
   const [creditLoading, setCreditLoading] = useState(false)
@@ -155,7 +161,10 @@ export function useOrgScopedCredits({
           }
           setCreditSummary(result.summary)
         } else {
-          const row = await fetchCreditSummaryFromMeSubscriptions(creditType, platform)
+          const row = await fetchClientActionCreditSummary(creditType, platform, {
+            subscriptionId: clientSubscriptionId,
+            organizationNumericId: clientOrganizationNumericId,
+          })
           setCreditSummary(row)
         }
       } catch {
@@ -173,6 +182,8 @@ export function useOrgScopedCredits({
       creditType,
       platform,
       platformSubscriptions.length,
+      clientSubscriptionId,
+      clientOrganizationNumericId,
     ],
   )
 
@@ -252,7 +263,10 @@ export function useOrgScopedCredits({
 
   const getRemainingForPrecheck = useCallback(async (): Promise<number | null> => {
     if (!isInternalUser) {
-      const summary = await fetchCreditSummaryFromMeSubscriptions(creditType, platform)
+      const summary = await fetchClientActionCreditSummary(creditType, platform, {
+        subscriptionId: clientSubscriptionId,
+        organizationNumericId: clientOrganizationNumericId,
+      })
       if (!summary || summary.unlimited) return null
       return summary.remaining
     }
@@ -281,6 +295,8 @@ export function useOrgScopedCredits({
     ensureBillingSubscription,
     billingOrgDisplayName,
     platformSubscriptions.length,
+    clientSubscriptionId,
+    clientOrganizationNumericId,
   ])
 
   const applyConsumption = useCallback(
