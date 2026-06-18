@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -180,6 +181,7 @@ const initialRequests: AnalysisRequest[] = [
 
 export default function OnDemandAnalysisPage() {
   const { toast } = useToast()
+  const searchParams = useSearchParams()
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [requests, setRequests] = useState<AnalysisRequest[]>([])
@@ -193,6 +195,7 @@ export default function OnDemandAnalysisPage() {
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [observationsCollapsed, setObservationsCollapsed] = useState(false)
+  const lastHandledDeepLink = useRef<string | null>(null)
 
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
   const [profileSubscriptionId, setProfileSubscriptionId] = useState<number | null>(null)
@@ -306,6 +309,21 @@ export default function OnDemandAnalysisPage() {
     }).catch(() => setRequests([]))
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(","), organizations])
+
+  useEffect(() => {
+    if (!searchParams || requests.length === 0) return
+    const requestId = searchParams.get("requestId")?.trim()
+    if (!requestId) return
+    if (lastHandledDeepLink.current === requestId) return
+    if (!requests.some((request) => request.id === requestId)) return
+    lastHandledDeepLink.current = requestId
+    setStatusFilter("All Status")
+    setTypeFilter("All Types")
+    setPriorityFilter("All Priority")
+    setSearchQuery("")
+    setSelectedRequestId(requestId)
+    setIsDrawerOpen(true)
+  }, [searchParams, requests])
 
   const [formState, setFormState] = useState({
     email: "",
