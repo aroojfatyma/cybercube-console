@@ -36,6 +36,7 @@ import {
   getOrgRegions,
   getOrgSubRegions,
 } from "@/lib/organization-geo-filters"
+import { fetchWithAuth } from "@/lib/utils"
 import { toast } from "sonner"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -1079,9 +1080,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                               toast.warning(`${assetInput}: no targets found. Add assets for this type or it will be skipped.`)
                               continue
                             }
-                            const res = await fetch('/api/scans/run-by-targets', {
+                            const res = await fetchWithAuth('/api/scans/run-by-targets', {
                               method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
                                 asset_input: findingsAssetInputForApi(assetInput),
                                 org_id: numericOrgId,
