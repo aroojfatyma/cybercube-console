@@ -20,10 +20,10 @@ import {
   fetchCreditSummaryFromMeSubscriptions,
   type CreditRowSummary,
 } from "@/lib/me-subscription-credits"
-import { store } from "@/store"
 import type { Scan, ScanFinding } from "../types"
 import { extractCveLabelsFromFinding } from "@/lib/cubesight-finding-cve"
 import { setCachedScans } from "../scans-cache"
+import { fetchWithAuth } from "@/lib/utils"
 import { toast } from "sonner"
 import { isCreditLimitError } from "@/lib/credit-constants"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -124,13 +124,8 @@ export default function IssueDetailPage() {
     setRescanning(true)
     const toastId = toast.loading("Starting rescan…")
     try {
-      const token = store.getState().auth?.token
-      const res = await fetch("/api/scans/run-by-targets", {
+      const res = await fetchWithAuth("/api/scans/run-by-targets", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
         body: JSON.stringify({
           targets: [scan.asset_value],
           asset_input: scan.asset_type,
