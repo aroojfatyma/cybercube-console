@@ -1085,6 +1085,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                               body: JSON.stringify({
                                 asset_input: findingsAssetInputForApi(assetInput),
                                 org_id: numericOrgId,
+                                initial_scan: true,
                                 ...(targets.length > 0 ? { targets } : {}),
                               }),
                             })
