@@ -38,8 +38,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { toast } from "sonner"
-import { cn } from "@/lib/utils"
-import { store } from "@/store"
+import { cn, fetchWithAuth } from "@/lib/utils"
 import { useAppDispatch } from "@/store/hooks"
 import { fetchScans } from "@/store/slices/issuesSlice"
 import { clearCachedScans } from "../scans-cache"
@@ -434,14 +433,9 @@ function NewIssueForm() {
     }
     setSubmitting(true)
     try {
-      const token = store.getState().auth?.token
-      const res = await fetch("/api/scans/manual", {
+      const res = await fetchWithAuth("/api/scans/manual", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
+        headers: { Accept: "application/json" },
         body: JSON.stringify(payload),
       })
       const data = await res.json().catch(() => ({}))

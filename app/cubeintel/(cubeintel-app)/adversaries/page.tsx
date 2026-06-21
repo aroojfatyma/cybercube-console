@@ -18,6 +18,7 @@ import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { fetchWithAuth } from "@/lib/utils"
+import { formatFetchErrorMessage, formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 
 interface ThreatActorChannel {
   network: string
@@ -270,14 +271,14 @@ export default function AdversaryProfilesPage() {
         const response = await fetchWithAuth(`/api/threat/actor?${params.toString()}`)
 
         if (!response.ok) {
-          let errorMessage = `Failed to fetch threat actors: ${response.status} ${response.statusText}`
+          let apiError: string | undefined
           try {
             const errorData = await response.json()
-            errorMessage = errorData.error || errorMessage
+            apiError = errorData.error
           } catch {
             // If JSON parsing fails, use status text
           }
-          setError(errorMessage)
+          setError(formatFetchErrorMessage("threat actors", response, apiError))
           setLoading(false)
           fetchingRef.current = false
           return
@@ -286,7 +287,7 @@ export default function AdversaryProfilesPage() {
         const data = await response.json()
 
         if (data.error && !data.items) {
-          setError(data.error)
+          setError(formatUserFacingErrorMessage(data.error))
           setLoading(false)
           fetchingRef.current = false
           return
