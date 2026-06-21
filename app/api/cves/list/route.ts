@@ -86,12 +86,8 @@ function stripTemplateFields(data: unknown): unknown {
 }
 
 export async function GET(request: NextRequest) {
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   try {
     const authHeader = request.headers.get("authorization")
