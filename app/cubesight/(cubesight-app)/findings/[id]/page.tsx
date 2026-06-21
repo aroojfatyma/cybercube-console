@@ -130,6 +130,7 @@ export default function IssueDetailPage() {
           targets: [scan.asset_value],
           asset_input: scan.asset_type,
           org_id: scan.orgId,
+          debit_rescan_credit: true,
           ...(scan.template ? { templates: [scan.template] } : {}),
         }),
       })

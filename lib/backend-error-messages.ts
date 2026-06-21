@@ -25,7 +25,6 @@ function normalizeMessageKey(message: string): string {
 }
 
 const EXACT_BACKEND_MESSAGES: Record<string, string> = {
-  forbidden: 'You do not have permission to perform this action.',
   'subscription not accessible': 'This subscription is not available to your account.',
   'you do not have access to this organization': 'You do not have access to this organization.',
   'you do not have access to this collection': 'You do not have access to this collection.',
