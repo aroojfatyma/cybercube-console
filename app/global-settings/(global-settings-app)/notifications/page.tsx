@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn, fetchWithAuth } from "@/lib/utils"
+import { formatFetchErrorMessage, formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 import {
   Bell,
   BellRing,
@@ -295,21 +296,23 @@ export default function GlobalNotificationsPage() {
       const response = await fetchWithAuth(`/api/threat/feed?${params.toString()}`)
 
       if (!response.ok) {
-        let errorMessage = `Failed to load CubeIntel filter values: ${response.status} ${response.statusText}`
+        let apiError: string | undefined
         try {
           const errorData = await response.json()
-          errorMessage = errorData.error || errorMessage
+          apiError = errorData.error
         } catch {
           // If JSON parsing fails, use the status text fallback.
         }
-        setCubeIntelFilterOptionsError(errorMessage)
+        setCubeIntelFilterOptionsError(
+          formatFetchErrorMessage("CubeIntel filter values", response, apiError),
+        )
         return
       }
 
       const data = await response.json()
 
       if (data.error && !data.items) {
-        setCubeIntelFilterOptionsError(data.error)
+        setCubeIntelFilterOptionsError(formatUserFacingErrorMessage(data.error))
         return
       }
 

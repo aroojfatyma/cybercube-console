@@ -1,5 +1,6 @@
 import type { Organization } from "@/hooks/use-organizations"
 import type { AssetListRow } from "@/types/assets"
+import { formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 
 const severityTags = ["Critical", "High", "Medium", "Low"]
 
@@ -28,7 +29,7 @@ export function formatAssetRequestError(error: string): string {
   if (normalized.includes("org_id is required")) {
     return "Please select an organization before submitting this request."
   }
-  return error
+  return formatUserFacingErrorMessage(error)
 }
 
 export function collectAssetRows(organizations: Organization[]): AssetListRow[] {

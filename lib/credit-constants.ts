@@ -129,5 +129,18 @@ export function formatCreditErrorMessage(
       : 'Multiple subscriptions are linked to the selected organization. Configure exactly one subscription for credit billing in Global Settings.'
   }
 
+  if (t.includes('does not include') && t.includes('platform access')) {
+    return t
+      .replace(/\bDRP\b/g, 'CubeX')
+      .replace(/\bEASM\b/g, 'CubeSight')
+      .replace(/\bCUBEINTEL\b/g, 'CubeIntel')
+      .replace(/\bCUBEVISION\b/g, 'CubeVision')
+      .replace(/ platform access/gi, ' access')
+  }
+
+  if (t.includes('Credits cannot be billed')) {
+    return notLinkedMessage
+  }
+
   return t
 }

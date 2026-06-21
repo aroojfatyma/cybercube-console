@@ -2511,7 +2511,9 @@ export default function ThreatsHubPage() {
   }
 
   const bulkApplyTags = async (incidentIds: string[], tagsToAdd: string[], tagsToRemove: string[]) => {
-    if (!canManageIncidentTags) return { ok: false as const, error: "Forbidden." }
+    if (!canManageIncidentTags) {
+      return { ok: false as const, error: "You do not have permission to manage incident tags." }
+    }
     const normalizedIds = Array.from(
       new Set(incidentIds.map((id) => String(id).trim()).filter((id) => id.length > 0)),
     )

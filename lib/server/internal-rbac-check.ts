@@ -35,7 +35,7 @@ export async function requireInternalPermission(
   }
   const granted = new Set(profile!.internalPermissions)
   if (!permissionKeys.some((key) => granted.has(key))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "You do not have permission to perform this action." }, { status: 403 })
   }
   return null
 }
@@ -57,7 +57,7 @@ export async function requireActorPermission(
       : permissionKeys.client ?? []
 
   if (!keys.some((key) => granted.has(key))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "You do not have permission to perform this action." }, { status: 403 })
   }
   return null
 }
