@@ -35,9 +35,9 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreatsHubItemsPerPage } from "@/hooks/use-threats-hub-items-per-page"
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
+import { useIncidentTypeMetadata } from "@/hooks/use-incident-type-metadata"
 import { SubmitThreatDialog } from "@/app/cubex/(cubex-app)/threats-hub/components/SubmitThreatDialog"
 import { exportIncidentsToXlsx } from "@/app/cubex/(cubex-app)/threats-hub/utils/exportIncidents"
-import { getIncidentTypeDescription } from "@/lib/incident-type-descriptions"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
@@ -763,10 +763,12 @@ export default function ThreatsHubPage() {
     [allOrgQueryParams, isAllOrganizationsMode],
   )
   const { incidents: incidentRows, isLoading, error, refetch, applyLocalTagOverrides } = useThreats(threatHookOptions)
+  const { resolveMetadata: resolveIncidentTypeMetadata } = useIncidentTypeMetadata()
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
   const [activeScreenshot, setActiveScreenshot] = useState("")
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false)
+  const [isRecommendationsExpanded, setIsRecommendationsExpanded] = useState(false)
   const [isTagsExpanded, setIsTagsExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>("cards")
   const [visibleColumns, setVisibleColumns] = useState<Record<ColumnKey, boolean>>({
@@ -926,6 +928,11 @@ export default function ThreatsHubPage() {
     [activeIncidentId, incidentRows],
   )
   const selectedIncidentMttr = incidentMttrById[selectedIncident.id] ?? selectedIncident.mttr ?? "-"
+  const selectedIncidentTypeMetadata = useMemo(
+    () => resolveIncidentTypeMetadata(selectedIncident.type),
+    [resolveIncidentTypeMetadata, selectedIncident.type],
+  )
+  const selectedIncidentRecommendations = selectedIncidentTypeMetadata?.recommendations ?? []
 
   const organizationOptions = useMemo<OrganizationOption[]>(() => {
     const map = new Map<string, OrganizationOption>()
@@ -1626,6 +1633,7 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     setActiveScreenshot(selectedIncident.screenshots[0])
     setIsDescriptionExpanded(false)
+    setIsRecommendationsExpanded(false)
     setIsTagsExpanded(false)
   }, [selectedIncident])
 
@@ -4314,31 +4322,54 @@ export default function ThreatsHubPage() {
                     Incident Description
                     {isDescriptionExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
-                  {isDescriptionExpanded && (() => {
-                    const typeDesc = getIncidentTypeDescription(selectedIncident.type)
-                    if (typeDesc) {
-                      return (
-                        <div className="mt-3 space-y-3 text-sm">
-                          <p className="font-medium text-foreground">{typeDesc.title}</p>
-                          <p className="text-muted-foreground">{typeDesc.description}</p>
-                          <div>
-                            <p className="font-medium text-foreground">CubeMatrix Insight</p>
-                            <p className="mt-1 text-muted-foreground">{typeDesc.cubeMatrixInsight}</p>
-                          </div>
-                          <p className="text-muted-foreground">
-                            <span className="font-medium text-foreground">Scam Stage: </span>
-                            {typeDesc.scamStage}
-                          </p>
+                  {isDescriptionExpanded && (
+                    selectedIncidentTypeMetadata ? (
+                      <div className="mt-3 space-y-3 text-sm">
+                        <p className="font-medium text-foreground">{selectedIncidentTypeMetadata.title}</p>
+                        <p className="text-muted-foreground">{selectedIncidentTypeMetadata.description}</p>
+                        <div>
+                          <p className="font-medium text-foreground">CubeMatrix Insight</p>
+                          <p className="mt-1 text-muted-foreground">{selectedIncidentTypeMetadata.cubeMatrixInsight}</p>
                         </div>
-                      )
-                    }
-                    return (
+                        <p className="text-muted-foreground">
+                          <span className="font-medium text-foreground">Scam Stage: </span>
+                          {selectedIncidentTypeMetadata.scamStage}
+                        </p>
+                      </div>
+                    ) : (
                       <p className="mt-3 text-sm text-muted-foreground">
                         {selectedIncident.summary || "No description available."}
                       </p>
                     )
-                  })()}
+                  )}
                 </div>
+
+                {selectedIncidentRecommendations.length > 0 && (
+                  <div className="rounded-xl border border-border bg-muted/20 p-4">
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between text-sm font-semibold text-foreground"
+                      onClick={() => setIsRecommendationsExpanded((prev) => !prev)}
+                    >
+                      Recommendations
+                      {isRecommendationsExpanded ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </button>
+                    {isRecommendationsExpanded && (
+                      <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+                        {selectedIncidentRecommendations.map((recommendation, index) => (
+                          <li key={`${selectedIncident.id}-recommendation-${index}`} className="flex gap-2">
+                            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/70" aria-hidden />
+                            <span>{recommendation}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
                 <div className="rounded-xl border border-border bg-muted/20 p-4">
                   <button
