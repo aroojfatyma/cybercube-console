@@ -36,6 +36,7 @@ import {
 } from '@/store/slices/apiCacheSlice'
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
+import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 
 // Store promises outside of Redux (non-serializable)
 // This Map is used for request deduplication
@@ -406,19 +407,26 @@ class ApiClient {
             errorMessage = `HTTP ${response.status}: ${response.statusText}`
           }
 
+          const rawMessage = Array.isArray(data?.message) ? data.message.join('. ') : data?.message
+          const friendlyError = formatUserFacingErrorMessage(errorMessage)
+          const friendlyMessage =
+            typeof rawMessage === 'string'
+              ? formatUserFacingErrorMessage(rawMessage)
+              : rawMessage
+
           if (response.status === 401) {
             this.handleUnauthorizedRedirect(data)
             return {
-              error: errorMessage,
-              message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
+              error: friendlyError,
+              message: friendlyMessage,
               status: response.status,
               data,
             }
           }
 
           return {
-            error: errorMessage,
-            message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
+            error: friendlyError,
+            message: friendlyMessage,
             status: response.status,
             data,
           }

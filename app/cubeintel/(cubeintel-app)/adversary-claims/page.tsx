@@ -24,6 +24,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import { cn, fetchWithAuth, getAuthToken } from "@/lib/utils"
+import { formatFetchErrorMessage, formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 
 interface Claim {
   id: string
@@ -488,14 +489,14 @@ export default function AdversaryClaimsPage() {
         const response = await fetchWithAuth(`/api/threat/feed?${params.toString()}`)
 
         if (!response.ok) {
-          let errorMessage = `Failed to fetch threat feed: ${response.status} ${response.statusText}`
+          let apiError: string | undefined
           try {
             const errorData = await response.json()
-            errorMessage = errorData.error || errorMessage
+            apiError = errorData.error
           } catch {
             // If JSON parsing fails, use status text
           }
-          setError(errorMessage)
+          setError(formatFetchErrorMessage("threat feed", response, apiError))
           setLoading(false)
           fetchingRef.current = false
           return
@@ -903,18 +904,18 @@ export default function AdversaryClaimsPage() {
       })
 
       if (!response.ok) {
-        let errorMessage = "Failed to update claim"
+        let apiError: string | undefined
         try {
           const errorData = await response.json()
-          errorMessage = errorData.error || errorMessage
+          apiError = errorData.error
         } catch {
           try {
-            errorMessage = await response.text()
+            apiError = await response.text()
           } catch {
-            errorMessage = `Server returned ${response.status} ${response.statusText}`
+            apiError = undefined
           }
         }
-        alert(errorMessage)
+        alert(formatFetchErrorMessage("claim update", response, apiError ?? "Failed to update claim"))
         setSaving(false)
         return
       }

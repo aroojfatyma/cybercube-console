@@ -49,7 +49,7 @@ import {
   updateScanCveFindingSeverity,
 } from "@/store/slices/issuesSlice"
 import { store } from "@/store"
-import { cn } from "@/lib/utils"
+import { cn, fetchWithAuth } from "@/lib/utils"
 import type { Scan } from "./types"
 import { clearCachedScans, getCachedScansOrDeriveFromAll, setCachedScans } from "./scans-cache"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
@@ -432,13 +432,13 @@ export default function IssuesPage() {
       setUpdatingSeverityScanId(scanId)
       try {
         const cve = cveId?.trim() || ""
-        const res = await fetch(
+        const res = await fetchWithAuth(
           cve
             ? `/api/scans/${scanId}/findings/severity`
             : `/api/scans/${scanId}`,
           {
             method: "PATCH",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            headers: { Accept: "application/json" },
             body: JSON.stringify(
               cve
                 ? { cve_id: cve, severity: newSeverity || null }
@@ -488,9 +488,9 @@ export default function IssuesPage() {
     dispatch(setDeleteLoading(true))
     dispatch(setDeleteError(null))
     try {
-      const res = await fetch("/api/scans", {
+      const res = await fetchWithAuth("/api/scans", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Accept: "application/json" },
         body: JSON.stringify({ ids: deleteTargetIds }),
       })
       const data = await res.json().catch(() => ({}))

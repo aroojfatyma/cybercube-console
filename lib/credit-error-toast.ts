@@ -7,6 +7,7 @@ import {
   isCreditRelatedError as isCreditRelatedErrorFromConstants,
   isOrgSubscriptionCreditError,
 } from '@/lib/credit-constants'
+import { formatUserFacingErrorMessage } from '@/lib/user-facing-error-messages'
 
 /** Minimum visible time for credit / subscription billing error toasts. */
 export const CREDIT_ERROR_TOAST_DURATION_MS = 3000
@@ -33,7 +34,9 @@ export function showCreditErrorToast(
   message: string | undefined,
   options?: CreditErrorToastOptions,
 ): void {
-  const raw = (message ?? '').trim()
+  const raw = formatUserFacingErrorMessage((message ?? '').trim(), {
+    organizationName: options?.organizationName,
+  })
   const description = formatCreditErrorMessage(raw, {
     organizationName: options?.organizationName,
   })
