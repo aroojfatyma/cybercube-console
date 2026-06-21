@@ -14,6 +14,7 @@ import { CubeSightEditIssueGuard } from "@/components/cubesight/cubesight-permis
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { fetchWithAuth } from "@/lib/utils"
 import { toast } from "sonner"
 import type { Scan } from "../../types"
 
@@ -50,9 +51,9 @@ function EditIssueForm({ id }: { id: string }) {
     if (!confirm("Delete this finding? This cannot be undone.")) return
     setDeleting(true)
     try {
-      const res = await fetch("/api/scans", {
+      const res = await fetchWithAuth("/api/scans", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: { Accept: "application/json" },
         body: JSON.stringify({ ids: [Number(id)] }),
       })
       const data = await res.json().catch(() => ({}))
