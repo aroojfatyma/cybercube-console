@@ -18,6 +18,7 @@ import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
+import { fetchWithAuth } from "@/lib/utils"
 import {
   NewsAiTagBadges,
   formatTechnologyTags,
@@ -166,6 +167,7 @@ export default function NewsIntelligencePage() {
   const [newsItems, setNewsItems] = useState<NewsItem[]>([])
   const [selectedArticle, setSelectedArticle] = useState<NewsItem | null>(null)
   const [loading, setLoading] = useState(true)
+  const [feedError, setFeedError] = useState<string | null>(null)
   const [syncingNews, setSyncingNews] = useState(false)
   const [taggingNewArticles, setTaggingNewArticles] = useState(false)
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
@@ -206,7 +208,7 @@ export default function NewsIntelligencePage() {
 
     if (!backgroundRefresh) setLoading(true)
     try {
-      const response = await fetch("/api/news/feed")
+      const response = await fetchWithAuth("/api/news/feed")
       if (!response.ok) {
         throw new Error(`Failed to fetch news: ${response.status}`)
       }
@@ -214,6 +216,7 @@ export default function NewsIntelligencePage() {
       if (data.news) {
         const news = data.news as NewsItem[]
         setNewsItems(news)
+        setFeedError(null)
         try {
           sessionStorage.setItem(
             NEWS_FEED_STORAGE_KEY,
@@ -228,6 +231,9 @@ export default function NewsIntelligencePage() {
       }
     } catch (error) {
       console.error("Error fetching news:", error)
+      if (!backgroundRefresh) {
+        setFeedError(error instanceof Error ? error.message : "Failed to fetch news")
+      }
     } finally {
       setLoading(false)
       fetchingRef.current = false
@@ -784,7 +790,7 @@ export default function NewsIntelligencePage() {
 
           {filteredNews.length === 0 && !loading && (
             <div className="text-center py-12 text-muted-foreground">
-              No news items found matching your filters.
+              {feedError ? feedError : "No news items found matching your filters."}
             </div>
           )}
         </div>
