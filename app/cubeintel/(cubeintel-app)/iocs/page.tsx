@@ -20,6 +20,7 @@ import { ActiveFilters } from "@/components/ui/active-filters"
 import { Pagination } from "@/components/ui/pagination-simple"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { fetchWithAuth } from "@/lib/utils"
+import { formatFetchErrorMessage } from "@/lib/user-facing-error-messages"
 import {
   Table,
   TableBody,
@@ -148,14 +149,14 @@ export default function IOCsPage() {
       const response = await fetchWithAuth(`/api/ioc/list?${params.toString()}`)
       
       if (!response.ok) {
-        let errorMessage = `Failed to fetch IOCs: ${response.status} ${response.statusText}`
+        let apiError: string | undefined
         try {
           const errorData = await response.json()
-          errorMessage = errorData.error || errorMessage
+          apiError = errorData.error
         } catch {
           // If JSON parsing fails, use status text
         }
-        setError(errorMessage)
+        setError(formatFetchErrorMessage("IOCs", response, apiError))
         setLoading(false)
         fetchingRef.current = false
         return
