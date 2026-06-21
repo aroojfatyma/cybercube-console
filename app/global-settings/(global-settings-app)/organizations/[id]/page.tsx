@@ -1125,7 +1125,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                             while (pollAttempts < maxPollAttempts) {
                               await new Promise((r) => setTimeout(r, 10000))
                               try {
-                                const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
+                                const jobRes = await fetchWithAuth(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
                                   method: 'GET',
                                   headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                                   cache: 'no-store',
@@ -1234,16 +1234,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       }
                       setIsIpCveScanning(true)
                       try {
-                        const token =
-                          typeof window !== 'undefined'
-                            ? localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
-                            : null
-                        const runRes = await fetch('/api/scans/cve-offline/by-organization', {
+                        const runRes = await fetchWithAuth('/api/scans/cve-offline/by-organization', {
                           method: 'POST',
-                          headers: {
-                            'Content-Type': 'application/json',
-                            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                          },
                           body: JSON.stringify({ organization_id: numericOrgId }),
                         })
                         const data = await runRes.json().catch(() => ({}))
@@ -1278,7 +1270,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                         while (pollAttempts < maxPollAttempts) {
                           await new Promise((r) => setTimeout(r, 10000))
                           try {
-                            const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
+                            const jobRes = await fetchWithAuth(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
                               method: 'GET',
                               headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                               cache: 'no-store',
@@ -1377,16 +1369,8 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                       }
                       setIsPortIssuesScanning(true)
                       try {
-                        const token =
-                          typeof window !== 'undefined'
-                            ? localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
-                            : null
-                        const runRes = await fetch('/api/scans/port-issues-offline/by-organization', {
+                        const runRes = await fetchWithAuth('/api/scans/port-issues-offline/by-organization', {
                           method: 'POST',
-                          headers: {
-                            'Content-Type': 'application/json',
-                            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                          },
                           body: JSON.stringify({ organization_id: numericOrgId }),
                         })
                         const data = await runRes.json().catch(() => ({}))
@@ -1421,7 +1405,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                         while (pollAttempts < maxPollAttempts) {
                           await new Promise((r) => setTimeout(r, 10000))
                           try {
-                            const jobRes = await fetch(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
+                            const jobRes = await fetchWithAuth(`/api/scans/jobs/${encodeURIComponent(jobId)}`, {
                               method: 'GET',
                               headers: { Accept: 'application/json', 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
                               cache: 'no-store',

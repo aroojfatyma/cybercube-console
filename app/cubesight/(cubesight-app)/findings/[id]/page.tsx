@@ -166,7 +166,7 @@ export default function IssueDetailPage() {
       while (pollAttempts < maxPollAttempts) {
         await new Promise((r) => setTimeout(r, 10000))
         try {
-          const jobRes = await fetch(
+          const jobRes = await fetchWithAuth(
             `/api/scans/jobs/${encodeURIComponent(String(jobId))}`,
             {
               method: "GET",
