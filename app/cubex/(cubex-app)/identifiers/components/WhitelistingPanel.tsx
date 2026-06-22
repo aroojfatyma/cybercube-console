@@ -44,6 +44,14 @@ type WhitelistMutationResponse = {
   message?: unknown
 }
 
+type WhitelistBulkCreateResponse = {
+  created?: WhitelistEntry[]
+  duplicates?: string[]
+  failed?: Array<{ value?: string; error?: string }>
+  error?: unknown
+  message?: unknown
+}
+
 type LoadWhitelistsResult = {
   entries: WhitelistEntry[]
   error?: string
@@ -85,6 +93,11 @@ function stringifyApiError(value: unknown): string | null {
 
 function getApiError(res: { error?: unknown; message?: unknown }): string {
   return stringifyApiError(res.error) ?? stringifyApiError(res.message) ?? "Something went wrong"
+}
+
+function summarizeList(values: string[], limit = 5): string {
+  if (values.length <= limit) return values.join(", ")
+  return `${values.slice(0, limit).join(", ")} and ${values.length - limit} more`
 }
 
 export function WhitelistingPanel({
@@ -281,10 +294,31 @@ export function WhitelistingPanel({
 
   const handleSave = async () => {
     setFormErrors({})
-    const validation = validateWhitelistValue(form.value, form.category)
-    if (!validation.valid) {
-      setFormErrors({ value: validation.error ?? "Invalid value." })
-      toast({ title: "Invalid value", description: validation.error, variant: "destructive" })
+    const values = editingId
+      ? [form.value.trim()]
+      : form.value
+          .split(/\r?\n+/)
+          .map((value) => value.trim())
+          .filter(Boolean)
+
+    if (values.length === 0) {
+      const message = editingId ? "Enter a whitelisted value." : "Enter at least one whitelisted value."
+      setFormErrors({ value: message })
+      toast({ title: "Required field", description: message, variant: "destructive" })
+      return
+    }
+
+    const invalidValues = values
+      .map((value) => ({ value, validation: validateWhitelistValue(value, form.category) }))
+      .filter((item) => !item.validation.valid)
+    if (invalidValues.length > 0) {
+      const first = invalidValues[0]
+      const message =
+        invalidValues.length === 1
+          ? `${first.value}: ${first.validation.error ?? "Invalid value."}`
+          : `${invalidValues.length} values are invalid. First: ${first.value} - ${first.validation.error ?? "Invalid value."}`
+      setFormErrors({ value: message })
+      toast({ title: "Invalid value", description: message, variant: "destructive" })
       return
     }
 
@@ -302,31 +336,64 @@ export function WhitelistingPanel({
 
     setIsSaving(true)
     try {
-      const payload = editingId
-        ? {
-            value: form.value.trim(),
+      if (editingId) {
+        const result = await apiClient.patch<WhitelistMutationResponse>(
+          `/cubex/whitelists/${editingId}`,
+          {
+            value: values[0],
             category: form.category,
             status: form.status,
+          },
+          undefined,
+          true,
+        )
+
+        if (result.error) {
+          const message = getApiError(result)
+          toast({ title: "Save failed", description: message, variant: "destructive" })
+          if (message.toLowerCase().includes("already exists")) {
+            setFormErrors({ value: message })
           }
-        : {
-            organizationId: org!.id,
-            value: form.value.trim(),
-            category: form.category,
-            status: form.status,
-            addedByType: form.addedBy,
-          }
-      const result = editingId
-        ? await apiClient.patch<WhitelistMutationResponse>(`/cubex/whitelists/${editingId}`, payload, undefined, true)
-        : await apiClient.post<WhitelistMutationResponse>("/cubex/whitelists", payload, undefined, true)
+          return
+        }
+
+        store.dispatch(clearCacheByPattern({ pattern: "cubex/whitelists" }))
+        const loadResult = await loadEntries(true)
+        setEntries(loadResult.entries)
+        if (loadResult.error) {
+          toast({
+            title: "Whitelist saved, refresh incomplete",
+            description: loadResult.error,
+            variant: "destructive",
+          })
+        }
+        setModalOpen(false)
+        toast({ title: "Whitelist updated", description: "Entry updated successfully." })
+        return
+      }
+
+      const result = await apiClient.post<WhitelistBulkCreateResponse>(
+        "/cubex/whitelists/bulk",
+        {
+          organizationId: org!.id,
+          category: form.category,
+          status: form.status,
+          addedByType: form.addedBy,
+          values,
+        },
+        undefined,
+        true,
+      )
 
       if (result.error) {
         const message = getApiError(result)
-        toast({ title: editingId ? "Save failed" : "Already exists", description: message, variant: "destructive" })
-        if (message.toLowerCase().includes("already exists")) {
-          setFormErrors({ value: message })
-        }
+        toast({ title: "Bulk add failed", description: message, variant: "destructive" })
         return
       }
+
+      const created = Array.isArray(result.data?.created) ? result.data.created : []
+      const duplicates = Array.isArray(result.data?.duplicates) ? result.data.duplicates : []
+      const failed = Array.isArray(result.data?.failed) ? result.data.failed : []
 
       store.dispatch(clearCacheByPattern({ pattern: "cubex/whitelists" }))
       const loadResult = await loadEntries(true)
@@ -338,10 +405,28 @@ export function WhitelistingPanel({
           variant: "destructive",
         })
       }
-      setModalOpen(false)
+      if (created.length > 0) {
+        setModalOpen(false)
+      }
+
+      const details: string[] = [`Created ${created.length}`]
+      if (duplicates.length > 0) details.push(`Skipped ${duplicates.length} duplicate${duplicates.length === 1 ? "" : "s"}`)
+      if (failed.length > 0) details.push(`Failed ${failed.length}`)
+      const examples: string[] = []
+      if (duplicates.length > 0) examples.push(`Duplicates: ${summarizeList(duplicates)}`)
+      if (failed.length > 0) {
+        examples.push(
+          `Failed: ${summarizeList(
+            failed.map((item) => `${item.value ?? "value"} (${item.error ?? "Invalid"})`),
+            3,
+          )}`,
+        )
+      }
+
       toast({
-        title: editingId ? "Whitelist updated" : "Whitelist added",
-        description: editingId ? "Entry updated successfully." : "Entry added successfully.",
+        title: created.length > 0 ? "Whitelists processed" : "No whitelists added",
+        description: [details.join(", "), ...examples].join(". "),
+        variant: created.length === 0 && (duplicates.length > 0 || failed.length > 0) ? "destructive" : undefined,
       })
     } finally {
       setIsSaving(false)
