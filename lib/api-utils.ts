@@ -264,7 +264,8 @@ export async function safeFetchWithAuth(
   endpoint: string,
   options: RequestInit = {},
   requireAuth: boolean = true,
-  orgId?: string | null
+  orgId?: string | null,
+  timeout?: number,
 ): Promise<{ data: any; status: number; response: Response }> {
   try {
     const authHeader = request.headers.get('authorization')
@@ -382,7 +383,7 @@ export async function safeFetchWithAuth(
       ...options,
       headers,
       body,
-    })
+    }, timeout)
 
     console.log('[safeFetchWithAuth] safeFetch result:', {
       status: result.status,
