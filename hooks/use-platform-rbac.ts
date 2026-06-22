@@ -69,7 +69,7 @@ export function usePlatformRbac() {
         }
         if (
           platform === "CUBEINTEL" &&
-          !internalCanAccessCubeIntelModule(internalPermissions, moduleKey)
+          !internalCanAccessCubeIntelModule(internalPermissions)
         ) {
           return false
         }
@@ -77,7 +77,7 @@ export function usePlatformRbac() {
       if (isClientUser) {
         if (
           platform === "CUBEINTEL" &&
-          !clientCanAccessCubeIntelModule(clientPermissions, moduleKey)
+          !clientCanAccessCubeIntelModule(clientPermissions)
         ) {
           return false
         }

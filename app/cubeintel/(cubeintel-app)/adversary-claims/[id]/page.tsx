@@ -11,7 +11,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { fetchWithAuth } from "@/lib/utils"
-import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 type ClaimDetails = {
   id: string
@@ -316,9 +315,5 @@ function ClaimDetailsPageContent() {
 }
 
 export default function ClaimDetailsPage() {
-  return (
-    <CubeIntelEditorialGuard>
-      <ClaimDetailsPageContent />
-    </CubeIntelEditorialGuard>
-  )
+  return <ClaimDetailsPageContent />
 }
