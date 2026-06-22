@@ -5,6 +5,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { X } from "lucide-react"
+import {
+  DetailRow,
+  getDomainWatchDetailContext,
+  renderDetailList,
+} from "../utils/domain-watch-detail-utils"
 
 type Finding = any
 
@@ -46,6 +51,9 @@ export function FindingDetailPanel({
 
   if (!isOpen) return null
 
+  const isDomainWatch = finding?.section === "Domain Watch"
+  const domainContext = isDomainWatch ? getDomainWatchDetailContext(finding, domainDetails) : null
+
   return (
     <div
       ref={panelRef}
@@ -60,7 +68,7 @@ export function FindingDetailPanel({
           <div className="flex-1 min-w-0">
             <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">Finding Panel</p>
             <p className="text-sm font-semibold text-foreground break-words">
-              {finding ? finding.title : "Select a finding"}
+              {finding ? (isDomainWatch ? domainContext?.domain || finding.title : finding.title) : "Select a finding"}
             </p>
             {finding && <p className="text-xs text-muted-foreground">ID {finding.id}</p>}
           </div>
@@ -80,6 +88,7 @@ export function FindingDetailPanel({
             </div>
           ) : (
             <>
+              {!isDomainWatch && (
               <Card className="border border-border bg-card/60">
                 <CardHeader className="space-y-1">
                   <CardTitle className="text-base">Evidence</CardTitle>
@@ -104,16 +113,19 @@ export function FindingDetailPanel({
                   )}
                 </CardContent>
               </Card>
+              )}
 
               <Card className="border border-border bg-card/60">
                 <CardHeader className="space-y-1">
-                  <CardTitle className="text-base">Metadata</CardTitle>
+                  <CardTitle className="text-base">{isDomainWatch ? "Overview" : "Metadata"}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 text-xs text-muted-foreground">
-                  {finding.url && (
+                  {(finding.url || domainContext?.domain) && (
                     <div className="flex flex-col gap-1">
-                      <span>URL</span>
-                      <span className="font-medium text-foreground break-words break-all">{finding.url}</span>
+                      <span>{isDomainWatch ? "Domain" : "URL"}</span>
+                      <span className="font-medium text-foreground break-words break-all">
+                        {isDomainWatch ? domainContext?.domain : finding.url}
+                      </span>
                     </div>
                   )}
                   {finding.subsection === "Exposed Emails" && (
@@ -138,6 +150,14 @@ export function FindingDetailPanel({
                     <span>Source</span>
                     <span className="font-medium text-foreground">{finding.source || "N/A"}</span>
                   </div>
+                  {isDomainWatch && domainContext && (
+                    <>
+                      <DetailRow label="First seen" value={domainContext.firstSeen} />
+                      <DetailRow label="Last seen" value={domainContext.lastSeen} />
+                      <DetailRow label="Source count" value={String(domainContext.sourceCount ?? 0)} />
+                      <DetailRow label="Detection" value={domainContext.detectionMechanism} />
+                    </>
+                  )}
                   {reportedBy && (
                     <div className="flex items-center justify-between">
                       <span>Reported By</span>
@@ -173,6 +193,82 @@ export function FindingDetailPanel({
                   {finding.notes || domainDetails?.notes || "No notes available"}
                 </CardContent>
               </Card>
+
+              {isDomainWatch && domainContext && (
+                <>
+                  {(domainContext.riskScore != null || domainContext.riskLevel || domainContext.scoreReasons.length > 0) && (
+                    <Card className="border border-border bg-card/60">
+                      <CardHeader className="space-y-1">
+                        <CardTitle className="text-base">Risk scoring</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2 text-xs text-muted-foreground">
+                        <DetailRow
+                          label="Score"
+                          value={
+                            domainContext.riskScore != null
+                              ? `${domainContext.riskScore}${domainContext.riskLevel ? ` (${domainContext.riskLevel})` : ""}`
+                              : domainContext.riskLevel
+                          }
+                        />
+                        <DetailRow label="Matched keyword" value={domainContext.matchedKeyword} />
+                        <DetailRow label="Generated query" value={domainContext.generatedQuery} />
+                        {domainContext.scoreReasons.length > 0 && (
+                          <div className="space-y-1">
+                            <span>Reasons</span>
+                            <ul className="list-disc space-y-1 pl-4 text-foreground">
+                              {domainContext.scoreReasons.map((reason) => (
+                                <li key={reason}>{reason}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  <Card className="border border-border bg-card/60">
+                    <CardHeader className="space-y-1">
+                      <CardTitle className="text-base">Network</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-2 text-xs text-muted-foreground">
+                      <DetailRow label="IP" value={domainContext.ip} />
+                      <DetailRow label="ASN" value={domainContext.asn} />
+                      <DetailRow label="ASN name" value={domainContext.asnName} />
+                      <DetailRow label="Country" value={domainContext.country} />
+                    </CardContent>
+                  </Card>
+
+                  <Card className="border border-border bg-card/60">
+                    <CardHeader className="space-y-1">
+                      <CardTitle className="text-base">DNS & records</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3 text-xs text-muted-foreground">
+                      {renderDetailList("Nameservers", domainContext.nameserver)}
+                      {renderDetailList("DNS records", domainContext.dnsRecords)}
+                      {renderDetailList("MX", domainContext.mx)}
+                      {renderDetailList("CNAME", domainContext.cname)}
+                      {domainContext.nameserver.length === 0 &&
+                        domainContext.dnsRecords.length === 0 &&
+                        domainContext.mx.length === 0 &&
+                        domainContext.cname.length === 0 && (
+                          <span>No DNS details available</span>
+                        )}
+                    </CardContent>
+                  </Card>
+
+                  {(domainContext.sources.length > 0 || domainContext.domainWords.length > 0) && (
+                    <Card className="border border-border bg-card/60">
+                      <CardHeader className="space-y-1">
+                        <CardTitle className="text-base">Sources & words</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3 text-xs text-muted-foreground">
+                        {renderDetailList("Sources", domainContext.sources)}
+                        {renderDetailList("Domain words", domainContext.domainWords)}
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
+              )}
 
               {domainDetails && finding.section === "Domain Watch" && (
                 <>

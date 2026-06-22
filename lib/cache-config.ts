@@ -100,6 +100,11 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
     return CacheType.NO_CACHE
   }
 
+  // Domain discovery queries are created/updated from Identifiers; must not serve stale empty lists.
+  if (endpoint.includes('/domain-discovery')) {
+    return CacheType.NO_CACHE
+  }
+
   // Subscription credit balances change on takedown / on-demand / rescans — never use Redux GET cache.
   if (endpoint.includes('/credits/balances')) {
     return CacheType.NO_CACHE
