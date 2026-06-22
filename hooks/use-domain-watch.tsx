@@ -12,6 +12,213 @@ import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
+function parseDomainSnippet(domain: Record<string, unknown>): Record<string, unknown> {
+  const raw = domain.snippet
+  if (raw == null || raw === "") return {}
+  if (typeof raw === "object") return raw as Record<string, unknown>
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      return parsed && typeof parsed === "object" ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  return {}
+}
+
+function countSources(domain: Record<string, unknown>, snippet: Record<string, unknown>): number {
+  if (Array.isArray(domain.sources)) return domain.sources.length
+  if (Array.isArray(snippet.sources)) return snippet.sources.length
+  if (typeof snippet.sources_length === "number") return snippet.sources_length
+  if (typeof domain.sourceCount === "number") return domain.sourceCount
+  return domain.source ? 1 : 0
+}
+
+function resolveRiskScore(domain: Record<string, unknown>, snippet: Record<string, unknown>): number | undefined {
+  if (typeof domain.scoring === "number") return domain.scoring
+  if (typeof domain.riskScore === "number") return domain.riskScore
+  if (typeof domain.risk_score === "number") return domain.risk_score
+  const breakdown = snippet.scoreBreakdown ?? domain.scoreBreakdown ?? domain.score_breakdown
+  if (breakdown && typeof breakdown === "object" && typeof (breakdown as Record<string, unknown>).score === "number") {
+    return (breakdown as Record<string, unknown>).score as number
+  }
+  return undefined
+}
+
+function resolveRiskLevel(score: number | undefined, domain: Record<string, unknown>, snippet: Record<string, unknown>): string | undefined {
+  const explicit = domain.riskLevel ?? domain.risk_level
+  if (explicit) return String(explicit)
+  const breakdown = snippet.scoreBreakdown ?? domain.scoreBreakdown ?? domain.score_breakdown
+  if (breakdown && typeof breakdown === "object" && (breakdown as Record<string, unknown>).level) {
+    return String((breakdown as Record<string, unknown>).level)
+  }
+  if (score == null) return undefined
+  if (score >= 90) return "Critical"
+  if (score >= 75) return "High"
+  if (score >= 50) return "Medium"
+  return "Low"
+}
+
+function severityFromDomain(
+  domain: Record<string, unknown>,
+  snippet: Record<string, unknown>,
+  riskScore?: number,
+): "Critical" | "High" | "Medium" | "Low" {
+  if (domain.severity != null && String(domain.severity).trim() !== "") {
+    return normalizeSeverity(String(domain.severity), "Low")
+  }
+
+  const riskLevel = resolveRiskLevel(riskScore, domain, snippet)?.toLowerCase()
+  if (riskLevel === "critical") return "Critical"
+  if (riskLevel === "high") return "High"
+  if (riskLevel === "medium") return "Medium"
+  if (riskLevel === "low") return "Low"
+  if (riskScore != null) {
+    if (riskScore >= 90) return "Critical"
+    if (riskScore >= 75) return "High"
+    if (riskScore >= 50) return "Medium"
+    return "Low"
+  }
+  return "Low"
+}
+
+function resolveScoreBreakdown(
+  domain: Record<string, unknown>,
+  snippet: Record<string, unknown>,
+  riskScore?: number,
+): Record<string, unknown> | undefined {
+  const raw = snippet.scoreBreakdown ?? domain.scoring ?? domain.scoreBreakdown ?? domain.score_breakdown
+  if (raw && typeof raw === "object") return raw as Record<string, unknown>
+  if (typeof domain.scoring === "number") {
+    return {
+      score: domain.scoring,
+      level: resolveRiskLevel(domain.scoring, domain, snippet),
+    }
+  }
+  if (riskScore != null) {
+    return {
+      score: riskScore,
+      level: resolveRiskLevel(riskScore, domain, snippet),
+    }
+  }
+  return undefined
+}
+
+function transformDomainWatchRecord(
+  domain: Record<string, unknown>,
+  organizations: Array<{ id: string; name: string }>,
+): DomainWatchFinding {
+  let screenshots: string[] = []
+  if (domain.screenshot) {
+    if (typeof domain.screenshot === "string" && (domain.screenshot.startsWith("http://") || domain.screenshot.startsWith("https://"))) {
+      screenshots = [domain.screenshot]
+    }
+  }
+  if (Array.isArray(domain.screenshots) && domain.screenshots.length > 0) {
+    screenshots = [
+      ...screenshots,
+      ...domain.screenshots.filter(
+        (s: unknown) => typeof s === "string" && (s.startsWith("http://") || s.startsWith("https://")),
+      ),
+    ]
+  }
+  if (screenshots.length === 0) {
+    screenshots = ["/placeholder.jpg"]
+  }
+
+  const fallbackDate = "2025-01-01T00:00:00.000Z"
+  const detectedAtDate = getSafeDate(domain, "detectedAt", "firstSeen", "first_seen", "createdAt", "date", "created") || fallbackDate
+  const modifiedAtDate =
+    getSafeDate(domain, "updatedAt", "modifiedAt", "lastSeen", "last_seen", "detectedAt", "createdAt", "date", "updated") ||
+    detectedAtDate
+  const displayDate = getSafeDate(domain, "createdAt", "detectedAt", "firstSeen", "first_seen", "date", "created") || detectedAtDate
+  const firstSeenDate = getSafeDate(domain, "firstSeen", "first_seen", "detectedAt", "createdAt") || detectedAtDate
+  const lastSeenDate = getSafeDate(domain, "lastSeen", "last_seen", "updatedAt", "modifiedAt") || modifiedAtDate
+
+  const domainOrgId =
+    (domain.organization as Record<string, unknown> | undefined)?.org_id ||
+    (domain.organization as Record<string, unknown> | undefined)?.organization_id ||
+    (domain.organization as Record<string, unknown> | undefined)?.id ||
+    domain.organizationId
+  const org = domainOrgId ? organizations.find((o) => o.id === domainOrgId) : null
+
+  const createHash = (str: string): string => {
+    let hash = 0
+    for (let i = 0; i < str.length; i++) {
+      const char = str.charCodeAt(i)
+      hash = (hash << 5) - hash + char
+      hash = hash & hash
+    }
+    return Math.abs(hash).toString(36)
+  }
+
+  const domainKey = `${domain.url || domain.domain || "unknown"}-${domain.createdAt || domain.detectedAt || "no-date"}-${domain.id || "no-id"}`
+  const fallbackId = domain.id ? `FND-${String(domain.id)}` : `FND-${createHash(domainKey)}`
+  const fallbackFindingId = domain.findingId
+    ? `FND-${String(domain.findingId)}`
+    : domain.id
+      ? `FND-${String(domain.id)}`
+      : `FND-${createHash(domainKey)}`
+
+  let domainUrl = String(domain.url || domain.domain || "")
+  if (
+    domainUrl &&
+    !domainUrl.startsWith("http://") &&
+    !domainUrl.startsWith("https://") &&
+    domainUrl.includes(".") &&
+    !domainUrl.includes("..") &&
+    domainUrl.trim().length > 0
+  ) {
+    domainUrl = `https://${domainUrl.trim()}`
+  }
+
+  const domainName = String(domain.domain || domain.hostname || domainUrl.replace(/^https?:\/\//, "").split("/")[0] || "")
+  const domainTitle = String(domain.title || domain.type || domainName || "Impersonated Domain")
+  const evidenceText = String(domain.description || domain.summary || domain.evidence || "No description available")
+  const tags = (domain.tags as unknown[]) || (domain.metadata as Record<string, unknown> | undefined)?.tags || []
+  const snippet = parseDomainSnippet(domain)
+  const riskScore = resolveRiskScore(domain, snippet)
+  const scoreBreakdown = resolveScoreBreakdown(domain, snippet, riskScore)
+
+  return {
+    id: String(domain.incidentId || domain.id || fallbackId),
+    findingId: String(domain.findingId || domain.id || fallbackFindingId),
+    public_id: (domain.public_id || domain.publicId) as string | undefined,
+    section: "Domain Watch",
+    subsection: "Impersonated Domain",
+    title: domainTitle,
+    url: domainUrl,
+    domain: domainName,
+    severity: severityFromDomain(domain, snippet, riskScore),
+    status: normalizeStatus(String(domain.status || "")),
+    source: String(domain.source || domain.detectionMechanism || domain.detection_mechanism || "CyberCube"),
+    created: formatDate(displayDate),
+    modified: formatDate(modifiedAtDate),
+    firstSeen: formatDate(firstSeenDate),
+    lastSeen: formatDate(lastSeenDate),
+    sourceCount: countSources(domain, snippet),
+    detectionMechanism: String(domain.detectionMechanism ?? domain.detection_mechanism ?? ""),
+    riskScore,
+    riskLevel: resolveRiskLevel(riskScore, domain, snippet),
+    scoreBreakdown,
+    matchedKeyword: (domain.matchedKeyword ?? domain.matched_keyword ?? snippet.matchedQuery) as string | undefined,
+    rawSnippet: snippet,
+    evidence: {
+      screenshots,
+      text: evidenceText,
+    },
+    metadata: {
+      platform: String(domain.platform || "Web"),
+      type: String(domain.type || "Impersonated Domain"),
+      tags: Array.isArray(tags) ? tags.map(String) : [],
+    },
+    notes: String(domain.notes || domain.analystNotes || ""),
+    reportedBy: normalizeReportedBy(domain.reportedBy),
+    organization: org ? { id: org.id, name: org.name } : undefined,
+  }
+}
+
 export type DomainWatchFinding = {
   id: string
   findingId: string
@@ -20,11 +227,21 @@ export type DomainWatchFinding = {
   subsection: "Impersonated Domain"
   title: string
   url: string
+  domain?: string
   severity: "Critical" | "High" | "Medium" | "Low"
   status: string
   source: string
   created: string
   modified: string
+  firstSeen?: string
+  lastSeen?: string
+  sourceCount?: number
+  detectionMechanism?: string
+  riskScore?: number
+  riskLevel?: string
+  scoreBreakdown?: Record<string, unknown>
+  matchedKeyword?: string
+  rawSnippet?: Record<string, unknown>
   evidence: {
     screenshots: string[]
     text: string
@@ -111,89 +328,9 @@ export function useDomainWatch(options?: WorkspaceFetchOptions) {
         }
 
         const domainsPage = extractArrayData(response)
-        const transformedFindings: DomainWatchFinding[] = domainsPage.map((domain: any) => {
-          let screenshots: string[] = []
-          if (domain.screenshot) {
-            if (typeof domain.screenshot === 'string' && (domain.screenshot.startsWith('http://') || domain.screenshot.startsWith('https://'))) {
-              screenshots = [domain.screenshot]
-            }
-          }
-          if (Array.isArray(domain.screenshots) && domain.screenshots.length > 0) {
-            screenshots = [...screenshots, ...domain.screenshots.filter((s: string) => s && (s.startsWith('http://') || s.startsWith('https://')))]
-          }
-          if (screenshots.length === 0) {
-            screenshots = ["/placeholder.jpg"]
-          }
-
-          const fallbackDate = '2025-01-01T00:00:00.000Z'
-          const detectedAtDate = getSafeDate(domain, 'detectedAt', 'firstSeen', 'createdAt', 'date', 'created') || fallbackDate
-          const modifiedAtDate = getSafeDate(domain, 'updatedAt', 'modifiedAt', 'lastSeen', 'detectedAt', 'createdAt', 'date', 'updated') || detectedAtDate
-          const displayDate = getSafeDate(domain, 'createdAt', 'detectedAt', 'firstSeen', 'date', 'created') || detectedAtDate
-
-          const domainOrgId = domain.organization?.org_id || domain.organization?.organization_id || domain.organization?.id || domain.organizationId
-          const org = domainOrgId ? organizations.find(o => o.id === domainOrgId) : null
-
-          const createHash = (str: string): string => {
-            let hash = 0
-            for (let i = 0; i < str.length; i++) {
-              const char = str.charCodeAt(i)
-              hash = ((hash << 5) - hash) + char
-              hash = hash & hash
-            }
-            return Math.abs(hash).toString(36)
-          }
-
-          const domainKey = `${domain.url || domain.domain || 'unknown'}-${domain.createdAt || domain.detectedAt || 'no-date'}-${domain.id || 'no-id'}`
-          const fallbackId = domain.id ? `FND-${String(domain.id)}` : `FND-${createHash(domainKey)}`
-          const fallbackFindingId = domain.findingId
-            ? `FND-${String(domain.findingId)}`
-            : domain.id
-              ? `FND-${String(domain.id)}`
-              : `FND-${createHash(domainKey)}`
-
-          let domainUrl = domain.url || domain.domain || ""
-          if (
-            domainUrl &&
-            !domainUrl.startsWith('http://') &&
-            !domainUrl.startsWith('https://') &&
-            domainUrl.includes('.') &&
-            !domainUrl.includes('..') &&
-            domainUrl.trim().length > 0
-          ) {
-            domainUrl = `https://${domainUrl.trim()}`
-          }
-
-          const domainTitle = domain.title || domain.type || domain.domain || "Impersonated Domain"
-          const evidenceText = domain.description || domain.summary || domain.evidence || "No description available"
-          const tags = domain.tags || domain.metadata?.tags || []
-
-          return {
-            id: String(domain.incidentId || domain.id || fallbackId),
-            findingId: String(domain.findingId || domain.id || fallbackFindingId),
-            public_id: domain.public_id || domain.publicId || undefined,
-            section: "Domain Watch" as const,
-            subsection: "Impersonated Domain" as const,
-            title: domainTitle,
-            url: domainUrl,
-            severity: normalizeSeverity(domain.severity, "Low"),
-            status: normalizeStatus(domain.status || ""),
-            source: domain.source || "CyberCube",
-            created: formatDate(displayDate),
-            modified: formatDate(modifiedAtDate),
-            evidence: {
-              screenshots,
-              text: evidenceText,
-            },
-            metadata: {
-              platform: domain.platform || "Web",
-              type: domain.type || "Impersonated Domain",
-              tags: Array.isArray(tags) ? tags : [],
-            },
-            notes: domain.notes || domain.analystNotes || "",
-            reportedBy: normalizeReportedBy(domain.reportedBy),
-            organization: org ? { id: org.id, name: org.name } : undefined,
-          }
-        })
+        const transformedFindings: DomainWatchFinding[] = domainsPage.map((domain: any) =>
+          transformDomainWatchRecord(domain, organizations),
+        )
 
         setFindings(transformedFindings)
         setTotalItems(response.data?.total ?? transformedFindings.length)
@@ -266,100 +403,9 @@ export function useDomainWatch(options?: WorkspaceFetchOptions) {
       const allDomains = allDomainsArrays.flat()
       
       // Transform API response to match our finding structure
-      const transformedFindings: DomainWatchFinding[] = allDomains.map((domain: any) => {
-        // Handle screenshots
-        let screenshots: string[] = []
-        if (domain.screenshot) {
-          if (typeof domain.screenshot === 'string' && (domain.screenshot.startsWith('http://') || domain.screenshot.startsWith('https://'))) {
-            screenshots = [domain.screenshot]
-          }
-        }
-        if (Array.isArray(domain.screenshots) && domain.screenshots.length > 0) {
-          screenshots = [...screenshots, ...domain.screenshots.filter((s: string) => s && (s.startsWith('http://') || s.startsWith('https://')))]
-        }
-        if (screenshots.length === 0) {
-          screenshots = ["/placeholder.jpg"] // Fallback
-        }
-        
-        // Safely extract dates
-        const fallbackDate = '2025-01-01T00:00:00.000Z'
-        const detectedAtDate = getSafeDate(domain, 'detectedAt', 'firstSeen', 'createdAt', 'date', 'created') || fallbackDate
-        const modifiedAtDate = getSafeDate(domain, 'updatedAt', 'modifiedAt', 'lastSeen', 'detectedAt', 'createdAt', 'date', 'updated') || detectedAtDate
-        const displayDate = getSafeDate(domain, 'createdAt', 'detectedAt', 'firstSeen', 'date', 'created') || detectedAtDate
-        
-        // Get organization info
-        const domainOrgId = domain.organization?.org_id || domain.organization?.organization_id || domain.organization?.id || domain.organizationId
-        const org = domainOrgId ? organizations.find(o => o.id === domainOrgId) : null
-        
-        // Generate stable IDs
-        const createHash = (str: string): string => {
-          let hash = 0
-          for (let i = 0; i < str.length; i++) {
-            const char = str.charCodeAt(i)
-            hash = ((hash << 5) - hash) + char
-            hash = hash & hash
-          }
-          return Math.abs(hash).toString(36)
-        }
-        
-        const domainKey = `${domain.url || domain.domain || 'unknown'}-${domain.createdAt || domain.detectedAt || 'no-date'}-${domain.id || 'no-id'}`
-        const fallbackId = domain.id ? `FND-${String(domain.id)}` : `FND-${createHash(domainKey)}`
-        // Fix: Check findingId first, then fall back to id, then to hash
-        const fallbackFindingId = domain.findingId 
-          ? `FND-${String(domain.findingId)}` 
-          : domain.id 
-            ? `FND-${String(domain.id)}` 
-            : `FND-${createHash(domainKey)}`
-        
-        // Extract URL - ensure it's a full URL if it's just a domain
-        let domainUrl = domain.url || domain.domain || ""
-        // If it's just a domain (no protocol), add https://
-        // Basic validation: must contain at least one dot and no consecutive dots
-        if (domainUrl && 
-            !domainUrl.startsWith('http://') && 
-            !domainUrl.startsWith('https://') && 
-            domainUrl.includes('.') &&
-            !domainUrl.includes('..') && // No consecutive dots
-            domainUrl.trim().length > 0) {
-          domainUrl = `https://${domainUrl.trim()}`
-        }
-        
-        // Extract title
-        const domainTitle = domain.title || domain.type || domain.domain || "Impersonated Domain"
-        
-        // Extract description/evidence text
-        const evidenceText = domain.description || domain.summary || domain.evidence || "No description available"
-        
-        // Extract tags
-        const tags = domain.tags || domain.metadata?.tags || []
-        
-        return {
-          id: String(domain.incidentId || domain.id || fallbackId),
-          findingId: String(domain.findingId || domain.id || fallbackFindingId),
-          public_id: domain.public_id || domain.publicId || undefined,
-          section: "Domain Watch" as const,
-          subsection: "Impersonated Domain" as const,
-          title: domainTitle,
-          url: domainUrl,
-          severity: normalizeSeverity(domain.severity, "Low"),
-          status: normalizeStatus(domain.status || ""),
-          source: domain.source || "CyberCube",
-          created: formatDate(displayDate),
-          modified: formatDate(modifiedAtDate),
-          evidence: {
-            screenshots: screenshots,
-            text: evidenceText,
-          },
-          metadata: {
-            platform: domain.platform || "Web",
-            type: domain.type || "Impersonated Domain",
-            tags: Array.isArray(tags) ? tags : [],
-          },
-          notes: domain.notes || domain.analystNotes || "",
-          reportedBy: normalizeReportedBy(domain.reportedBy),
-          organization: org ? { id: org.id, name: org.name } : undefined,
-        }
-      })
+      const transformedFindings: DomainWatchFinding[] = allDomains.map((domain: any) =>
+        transformDomainWatchRecord(domain, organizations),
+      )
       
       setFindings(transformedFindings)
       setTotalItems(transformedFindings.length)
