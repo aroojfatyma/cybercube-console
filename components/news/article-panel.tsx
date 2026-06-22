@@ -95,7 +95,7 @@ export default function ArticlePanel({
       
       setLoadingContent(true)
       try {
-        const contentResponse = await fetch(`/api/news/article?url=${encodeURIComponent(article.link)}`)
+        const contentResponse = await fetchWithAuth(`/api/news/article?url=${encodeURIComponent(article.link)}`)
         
         if (contentResponse.ok) {
           const contentData = await contentResponse.json()

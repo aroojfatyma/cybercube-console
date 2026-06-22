@@ -463,7 +463,7 @@ export default function NewsIntelligencePage() {
 
   const prefetchArticleContent = useCallback((link: string) => {
     try {
-      fetch(`/api/news/article?url=${encodeURIComponent(link)}`).catch(() => {})
+      fetchWithAuth(`/api/news/article?url=${encodeURIComponent(link)}`).catch(() => {})
     } catch {
       // ignore
     }
