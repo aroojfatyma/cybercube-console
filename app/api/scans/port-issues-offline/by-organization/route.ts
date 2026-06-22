@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
+import { requireInitialScanRoutePermission } from "@/lib/server/scans-route-rbac"
 
 /**
  * Proxy POST /api/scans/port-issues-offline/by-organization → jobs-server
@@ -8,6 +9,9 @@ import { API_CONFIG } from "@/lib/api-config"
  * Response: 202 { jobId } — poll GET /api/scans/jobs/:jobId
  */
 export async function POST(request: NextRequest) {
+  const denied = await requireInitialScanRoutePermission(request)
+  if (denied) return denied
+
   const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL
   if (!base) {
     return NextResponse.json({ error: "Scans API base URL not configured" }, { status: 500 })

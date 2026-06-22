@@ -4,7 +4,7 @@ import { memo, useMemo } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
-import { Eye, Shield, Database, Lock, Sparkles } from "lucide-react"
+import { Eye, Shield, Database, Lock } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { useSubscriptionModuleAccess, hasPlatformAccess, type PlatformKey } from "@/hooks/use-subscription-module-access"
@@ -20,7 +20,6 @@ const platforms: Array<{
   { label: "CubeSight", href: "/cubesight", icon: Eye, platformKey: "EASM", match: (path: string) => path.startsWith("/cubesight") },
   { label: "CubeX", href: "/cubex", icon: Shield, platformKey: "DRP", match: (path: string) => path.startsWith("/cubex") },
   { label: "CubeIntel", href: "/cubeintel", icon: Database, platformKey: "CUBEINTEL", match: (path: string) => path.startsWith("/cubeintel") },
-  { label: "CubeVISION", href: "/cubevision/dashboard", icon: Sparkles, platformKey: "CUBEVISION", match: (path: string) => path.startsWith("/cubevision") },
 ]
 
 export const PlatformSwitcher = memo(function PlatformSwitcher() {

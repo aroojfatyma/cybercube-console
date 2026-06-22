@@ -2,19 +2,19 @@ import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { getAuthTokenFromRequest } from "@/lib/auth-utils"
 import { safeFetch } from "@/lib/api-utils"
-import { requireScanRoutePermission } from "@/lib/server/scans-route-rbac"
+import {
+  requireInitialScanRoutePermission,
+  requireScanRoutePermission,
+} from "@/lib/server/scans-route-rbac"
 
 /**
  * Proxy POST /api/scans/run-by-targets to the external scans API.
- * Request body: { targets: string[], asset_input: string, org_id: number, templates?: string[], debit_rescan_credit?: boolean }
+ * Request body: { targets: string[], asset_input: string, org_id: number, templates?: string[], debit_rescan_credit?: boolean, initial_scan?: boolean }
  * Returns jobId; client can poll GET /scans/jobs/:jobId for progress.
  * When debit_rescan_credit is true (CubeSight finding rescan only), consumes one issues_rescan credit (drp-be).
- * Initial scans from Global Settings do not set this flag and are not billed against rescan credits.
+ * Initial scans from Global Settings set initial_scan (or omit debit_rescan_credit) and skip subscription billing.
  */
 export async function POST(request: NextRequest) {
-  const denied = await requireScanRoutePermission(request, "CubeSight", "Issues", "Re-scan issues")
-  if (denied) return denied
-
   const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL
   const url = `${base?.replace(/\/$/, "")}/scans/run-by-targets`
   if (!url) {
@@ -23,8 +23,14 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const debitRescanCredit = body?.debit_rescan_credit === true
+    const denied = debitRescanCredit
+      ? await requireScanRoutePermission(request, "CubeSight", "Issues", "Re-scan issues")
+      : await requireInitialScanRoutePermission(request)
+    if (denied) return denied
+
     const scanBody = { ...(body ?? {}) }
     delete (scanBody as { debit_rescan_credit?: boolean }).debit_rescan_credit
+    delete (scanBody as { initial_scan?: boolean }).initial_scan
     const authHeader = request.headers.get("Authorization")
     const token = getAuthTokenFromRequest(request)
     const rawOrg = scanBody?.org_id ?? scanBody?.organizationId
