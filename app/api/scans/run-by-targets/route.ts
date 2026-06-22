@@ -2,18 +2,19 @@ import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { getAuthTokenFromRequest } from "@/lib/auth-utils"
 import { safeFetch } from "@/lib/api-utils"
-import { requireScanRoutePermission } from "@/lib/server/scans-route-rbac"
+import {
+  requireInitialScanRoutePermission,
+  requireScanRoutePermission,
+} from "@/lib/server/scans-route-rbac"
 
 /**
  * Proxy POST /api/scans/run-by-targets to the external scans API.
- * Request body: { targets: string[], asset_input: string, org_id: number, templates?: string[] }
+ * Request body: { targets: string[], asset_input: string, org_id: number, templates?: string[], debit_rescan_credit?: boolean, initial_scan?: boolean }
  * Returns jobId; client can poll GET /scans/jobs/:jobId for progress.
- * With Bearer auth, consumes one issues_rescan credit for the organization’s EASM subscription (drp-be).
+ * When debit_rescan_credit is true (CubeSight finding rescan only), consumes one issues_rescan credit (drp-be).
+ * Initial scans from Global Settings set initial_scan (or omit debit_rescan_credit) and skip subscription billing.
  */
 export async function POST(request: NextRequest) {
-  const denied = await requireScanRoutePermission(request, "CubeSight", "Issues", "Re-scan issues")
-  if (denied) return denied
-
   const base = (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL
   const url = `${base?.replace(/\/$/, "")}/scans/run-by-targets`
   if (!url) {
@@ -21,9 +22,18 @@ export async function POST(request: NextRequest) {
   }
   try {
     const body = await request.json()
+    const debitRescanCredit = body?.debit_rescan_credit === true
+    const denied = debitRescanCredit
+      ? await requireScanRoutePermission(request, "CubeSight", "Issues", "Re-scan issues")
+      : await requireInitialScanRoutePermission(request)
+    if (denied) return denied
+
+    const scanBody = { ...(body ?? {}) }
+    delete (scanBody as { debit_rescan_credit?: boolean }).debit_rescan_credit
+    delete (scanBody as { initial_scan?: boolean }).initial_scan
     const authHeader = request.headers.get("Authorization")
     const token = getAuthTokenFromRequest(request)
-    const rawOrg = body?.org_id ?? body?.organizationId
+    const rawOrg = scanBody?.org_id ?? scanBody?.organizationId
     const orgNum =
       typeof rawOrg === "number" && Number.isInteger(rawOrg) && rawOrg > 0
         ? rawOrg
@@ -32,7 +42,7 @@ export async function POST(request: NextRequest) {
           : null
 
     let consumedRescan = false
-    if (token && orgNum != null && authHeader) {
+    if (debitRescanCredit && token && orgNum != null && authHeader) {
       const { data: consumeData, status: consumeStatus } = await safeFetch(
         `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNum}/credits/consume?platform=EASM`,
         {
@@ -61,7 +71,7 @@ export async function POST(request: NextRequest) {
         "Content-Type": "application/json",
         ...(authHeader ? { Authorization: authHeader } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(scanBody),
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
