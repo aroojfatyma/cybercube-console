@@ -84,7 +84,7 @@ function NewsArticlePageContent() {
       }
 
       try {
-        const response = await fetch(`/api/news/item?id=${encodeURIComponent(id)}`)
+        const response = await fetchWithAuth(`/api/news/item?id=${encodeURIComponent(id)}`)
         if (!response.ok) {
           setLoading(false)
           return
@@ -103,7 +103,7 @@ function NewsArticlePageContent() {
         if (currentTextLength < 500) {
           setLoadingContent(true)
           try {
-            const contentResponse = await fetch(
+            const contentResponse = await fetchWithAuth(
               `/api/news/article?url=${encodeURIComponent(foundArticle.link)}`
             )
             if (contentResponse.ok) {
