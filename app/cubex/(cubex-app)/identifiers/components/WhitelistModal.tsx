@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Textarea } from "@/components/ui/textarea"
 import { Loader2 } from "lucide-react"
 import type { Organization } from "@/hooks/use-organizations"
 import { WHITELIST_CATEGORIES, type WhitelistFormState } from "../types/whitelist"
@@ -45,14 +46,31 @@ export function WhitelistModal({
         <div className="space-y-4">
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Value</p>
-            <Input
-              value={form.value}
-              onChange={(event) => {
-                onFormChange({ value: event.target.value })
-                onClearError("value")
-              }}
-              placeholder="e.g. https://x.com/company, company.com, @officialaccount"
-            />
+            {editingId ? (
+              <Input
+                value={form.value}
+                onChange={(event) => {
+                  onFormChange({ value: event.target.value })
+                  onClearError("value")
+                }}
+                placeholder="e.g. https://x.com/company, company.com, @officialaccount"
+              />
+            ) : (
+              <Textarea
+                value={form.value}
+                onChange={(event) => {
+                  onFormChange({ value: event.target.value })
+                  onClearError("value")
+                }}
+                placeholder="Paste whitelist values, one per line"
+                rows={4}
+              />
+            )}
+            {!editingId ? (
+              <p className="text-xs text-muted-foreground">
+                Add one value per line. Examples: https://x.com/company, company.com, @officialaccount
+              </p>
+            ) : null}
             {formErrors.value ? (
               <p className="text-xs text-destructive" role="alert">
                 {formErrors.value}
