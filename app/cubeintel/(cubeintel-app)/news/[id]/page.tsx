@@ -17,7 +17,6 @@ import { fetchWithAuth } from "@/lib/utils"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 import { NewsAiTagsPanel, type NewsAiTags } from "@/components/news/news-ai-tags"
 import { sanitizeArticleHtml } from "@/lib/news-html-sanitizer"
-import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 interface NewsItem {
   id: string
@@ -383,9 +382,5 @@ function NewsArticlePageContent() {
 }
 
 export default function NewsArticlePage() {
-  return (
-    <CubeIntelEditorialGuard>
-      <NewsArticlePageContent />
-    </CubeIntelEditorialGuard>
-  )
+  return <NewsArticlePageContent />
 }

@@ -21,8 +21,6 @@ const INTERNAL_ACTION_KEYS: Record<string, string[]> = {
   "CubeSight.Remediation.Update workflow status": ["change_incident_status"],
   "CubeSight.DNS Monitoring.Manage monitors": ["create_edit_incidents"],
   "CubeSight.Uptime Monitoring.Manage monitors": ["create_edit_incidents"],
-  "CubeIntel.Adversary Claims.Manage claims": ["create_edit_incidents"],
-  "CubeIntel.News.Sync news": ["create_edit_incidents"],
   "CubeIntel.Integrations.Manage integrations": ["configure_integrations"],
   "CubeVision.Collections.Manage collections": ["configure_product_module_access", "access_all_products"],
   "CubeVision.Brand Protection.Change incident status": ["change_incident_status"],
