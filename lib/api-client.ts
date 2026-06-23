@@ -219,6 +219,13 @@ class ApiClient {
       const [path, queryString] = endpoint.split('?')
       const query = queryString ? `?${queryString}` : ''
       
+      if (path === '/auth/send-otp') {
+        return `/api/auth/send-otp${query}`
+      }
+      if (path === '/auth/verify-otp') {
+        return `/api/auth/verify-otp${query}`
+      }
+
       // Special handling for auth endpoints - route to specific API routes
       if (path.startsWith('/auth/login') || path.startsWith('/auth/totp')) {
         if (path === '/auth/login/totp') {
