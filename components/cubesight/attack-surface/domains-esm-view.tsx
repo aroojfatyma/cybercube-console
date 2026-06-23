@@ -93,7 +93,7 @@ function DomainSectionCard({
   headerRight,
   delay = 0,
 }: {
-  title: string
+  title?: string
   children: React.ReactNode
   className?: string
   headerRight?: React.ReactNode
@@ -111,10 +111,12 @@ function DomainSectionCard({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_55%_at_100%_0%,color-mix(in_oklch,var(--primary)_11%,transparent),transparent_52%)]"
       />
       <div className="relative">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          {headerRight}
-        </div>
+        {(title || headerRight) && (
+          <div className={cn("flex items-center justify-between gap-2", title || headerRight ? "mb-4" : "")}>
+            {title ? <h3 className="text-sm font-semibold text-foreground">{title}</h3> : <span />}
+            {headerRight}
+          </div>
+        )}
         {children}
       </div>
     </motion.div>
@@ -549,6 +551,13 @@ function DomainDetailPanel({
   ].filter(Boolean) as string[]
 
   const hasDns = dnsHasRecords(row)
+  const hasExtraDomainData =
+    overviewFacts.length > 0 ||
+    hasDns ||
+    relatedCount > 0 ||
+    registrationFacts.length > 0 ||
+    whoisLines.length > 1 ||
+    riskIndicators.length > 0
   const subtitleParts = [tld ? `.${tld}` : null, lastSeen ? `Last seen ${formatDate(lastSeen)}` : null].filter(Boolean)
 
   return (
@@ -644,12 +653,12 @@ function DomainDetailPanel({
       )}
 
       {overviewFacts.length > 0 && (
-        <DomainSectionCard title="What we know about this domain" delay={0.08}>
+        <DomainSectionCard delay={0.08}>
           <FactGrid facts={overviewFacts} />
         </DomainSectionCard>
       )}
 
-      {overviewFacts.length === 0 && !hasDns && relatedCount === 0 && (
+      {!hasExtraDomainData && (
         <DomainSectionCard title="Domain inventory" delay={0.08}>
           <p className="text-sm text-muted-foreground">
             Only the domain name is recorded so far. Run a scan or enrich this asset to populate DNS, registrar, and connection data.
