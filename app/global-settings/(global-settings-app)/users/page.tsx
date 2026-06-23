@@ -544,6 +544,7 @@ export default function GlobalUsersPage() {
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
   const latestSubscriptionDetailsIdRef = useRef<string | null>(null)
   const preserveScopeSelectionOnNextFetchRef = useRef(false)
+  const editPrefillUserRef = useRef<User | null>(null)
   const pendingAssignedModuleAccessRef = useRef<Array<{ product: string; subModules: string[] }> | null>(null)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
@@ -706,6 +707,7 @@ export default function GlobalUsersPage() {
   }, [isEditMode, clientRole, clientDrafts])
 
   const resetWizard = () => {
+    editPrefillUserRef.current = null
     setUserType("")
     setStepIndex(0)
     // Reset client subscription to first active or POC (both allow invite), or any subscription
@@ -997,6 +999,7 @@ export default function GlobalUsersPage() {
 
   // Load subscription payload (includes linked organizations); used for org/domain scope for client and internal invites
   useEffect(() => {
+    if (isEditMode && isLoadingEditPrefill) return
     const subscriptionId =
       userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
     if (subscriptionId) {
@@ -1005,21 +1008,31 @@ export default function GlobalUsersPage() {
       setSubscriptionDetails(null)
       setSubscriptionOrgs([])
       setSubscriptionDomains([])
-      setSelectedOrgIds([])
-      setSelectedDomainIds([])
-      setSelectedDomainHostnames([])
-      setModuleBindings({})
+      if (!isEditMode || !isLoadingEditPrefill) {
+        setSelectedOrgIds([])
+        setSelectedDomainIds([])
+        setSelectedDomainHostnames([])
+        setModuleBindings({})
+      }
     }
-  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionDetails])
+  }, [
+    userType,
+    clientSubscriptionId,
+    internalSubscriptionId,
+    fetchSubscriptionDetails,
+    isEditMode,
+    isLoadingEditPrefill,
+  ])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
+    if (isEditMode && isLoadingEditPrefill) return
     if (userType === "client" && clientSubscriptionId) {
       fetchUserSeatsBalance(clientSubscriptionId)
     } else {
       setUserSeatsBalance(null)
     }
-  }, [clientSubscriptionId, userType, fetchUserSeatsBalance])
+  }, [clientSubscriptionId, userType, fetchUserSeatsBalance, isEditMode, isLoadingEditPrefill])
 
   // Trim invite drafts when seat balance drops (e.g. after subscription change).
   useEffect(() => {
@@ -1059,6 +1072,7 @@ export default function GlobalUsersPage() {
         const user = userRes.error ? null : (userRes.data as Record<string, unknown>)
         const bindings = bindingsRes.error || !Array.isArray(bindingsRes.data) ? [] : (bindingsRes.data as Array<{ scopeType: string; scopeId: number; roleClient?: string }>)
         if (!user) return
+        const listUser = editPrefillUserRef.current
         const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
         const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
         if (isInternal) {
@@ -1109,7 +1123,11 @@ export default function GlobalUsersPage() {
           setClientDesignation((user.position as string) ?? '')
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           const roleClient = subBinding?.roleClient as string | undefined
-          const resolvedClientRole = roleClientToDisplay[roleClient ?? ''] ?? 'View-Only'
+          const resolvedClientRole =
+            roleClientToDisplay[roleClient ?? ''] ??
+            (listUser?.role === 'View-Only' || listUser?.role === 'Custom' || listUser?.role === 'Admin'
+              ? listUser.role
+              : 'View-Only')
           setClientRole(resolvedClientRole)
           const rawClientOverrides = user.clientPermissionOverrides as ClientPermissionOverrides | null | undefined
           setClientPermissionOverrides(sanitizeClientPermissionOverrides(resolvedClientRole, rawClientOverrides))
@@ -1120,23 +1138,42 @@ export default function GlobalUsersPage() {
           pendingAssignedModuleAccessRef.current = Array.isArray(assignedModuleAccess)
             ? assignedModuleAccess
             : null
-          if (subBinding) {
-            const subId = subBinding.scopeId
+          // Invited users may not have a subscription binding until they complete registration;
+          // fall back to scopeId from the user list (sourced from pending invite).
+          const subscriptionScopeId = subBinding?.scopeId ?? listUser?.scopeId ?? null
+          const orgIdsFromBindings = normalizeOrganizationIdsList(
+            bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId),
+          )
+          const domainIdsFromBindings = bindings
+            .filter((b) => b.scopeType === 'domain')
+            .map((b) => b.scopeId)
+            .filter((id) => Number.isFinite(Number(id)) && Number(id) > 0)
+          const hasExplicitScopeBindings =
+            orgIdsFromBindings.length > 0 || domainIdsFromBindings.length > 0
+          if (subscriptionScopeId != null) {
+            const subId = subscriptionScopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
-            preserveScopeSelectionOnNextFetchRef.current = true
+            preserveScopeSelectionOnNextFetchRef.current = hasExplicitScopeBindings
             setEditOriginalClientSubscriptionId(subId)
             setClientSubscriptionId(subId)
-            setClientSubscription(sub?.name ?? '')
-            setSelectedOrgIds(
-              normalizeOrganizationIdsList(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)),
-            )
-            setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
+            setClientSubscription(sub?.name ?? listUser?.subscription ?? '')
+            if (hasExplicitScopeBindings) {
+              setSelectedOrgIds(orgIdsFromBindings)
+              setSelectedDomainIds(domainIdsFromBindings)
+              setSelectedDomainHostnames([])
+            } else {
+              setSelectedOrgIds([])
+              setSelectedDomainIds([])
+              setSelectedDomainHostnames([])
+            }
           } else {
+            preserveScopeSelectionOnNextFetchRef.current = false
             setEditOriginalClientSubscriptionId('')
             setClientSubscriptionId('')
             setClientSubscription('')
             setSelectedOrgIds([])
             setSelectedDomainIds([])
+            setSelectedDomainHostnames([])
           }
           const apiProfiles = Array.isArray(user.socialProfiles)
             ? (user.socialProfiles as SocialProfile[])
@@ -1547,11 +1584,20 @@ export default function GlobalUsersPage() {
   }, [userToResendInvite, fetchUsers, invalidateUsersCache, resendInvitationFallback])
 
   const openEditUser = useCallback((user: User) => {
+    editPrefillUserRef.current = user
     latestSubscriptionDetailsIdRef.current = null
+    preserveScopeSelectionOnNextFetchRef.current = false
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
     setSubscriptionDetails(null)
     setIsLoadingSubscriptionDetails(true)
+    setIsLoadingEditPrefill(true)
+    setClientSubscription('')
+    setClientSubscriptionId('')
+    setSelectedOrgIds([])
+    setSelectedDomainIds([])
+    setSelectedDomainHostnames([])
+    setEditOriginalClientSubscriptionId('')
     setEditingUser(user)
     setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
     setStepIndex(0)
