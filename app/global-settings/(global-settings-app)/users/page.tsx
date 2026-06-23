@@ -215,6 +215,8 @@ interface User {
   statusRaw?: string
   inviteAccepted?: boolean
   isTotpEnabled?: boolean
+  emailOtpEnabled?: boolean
+  email_otp_enabled?: boolean
   mfa?: boolean
   phone?: string
   phoneCountryCode?: string
@@ -261,6 +263,36 @@ const internalRoleSummary = {
 
 const internalSteps = ["User Information", "Role Assignment", "Permissions", "Review"]
 const clientSteps = ["User Information", "Access & Subscription", "Role Assignment", "Permissions", "Review"]
+
+function readEmailOtpEnabled(user?: Record<string, unknown> | null): boolean {
+  if (!user) return false
+  return Boolean(user.emailOtpEnabled ?? user.email_otp_enabled)
+}
+
+function EmailOtpEditToggle({
+  enabled,
+  onChange,
+  email,
+}: {
+  enabled: boolean
+  onChange: (checked: boolean) => void
+  email: string
+}) {
+  const hasEmail = Boolean(email.trim())
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-border/70 p-4 md:col-span-2">
+      <div className="space-y-1">
+        <p className="text-sm font-medium">Email OTP</p>
+        <p className="text-xs text-muted-foreground">
+          {hasEmail
+            ? "Allow this user to sign in with a one-time code sent to their registered email."
+            : "Add a valid email address before enabling email OTP."}
+        </p>
+      </div>
+      <Switch checked={enabled} onCheckedChange={onChange} disabled={!hasEmail} />
+    </div>
+  )
+}
 
 export default function GlobalUsersPage() {
   const [activeTab, setActiveTab] = useState("client")
@@ -324,6 +356,9 @@ export default function GlobalUsersPage() {
   }, [invalidateUsersCache, refetchOrganizations, refetchProfile, dispatch])
   const canDeleteUsers = isInternalActor && hasInternalPermission("delete_users")
   const canManageSuperAdminAccounts = hasInternalPermission("manage_super_admin_accounts")
+  const canManageEmailOtp =
+    isInternalActor &&
+    (hasInternalPermission("manage_client_users") || hasInternalPermission("manage_super_admin_accounts"))
   const internalAssignableRoles = useMemo(
     () => filterInternalAssignableRoles(canManageSuperAdminAccounts),
     [canManageSuperAdminAccounts],
@@ -516,6 +551,8 @@ export default function GlobalUsersPage() {
   const [internalPhoneCountryCode, setInternalPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [internalPhoneNumber, setInternalPhoneNumber] = useState("")
   const [internalPosition, setInternalPosition] = useState("")
+  const [editEmailOtpEnabled, setEditEmailOtpEnabled] = useState(false)
+  const [initialEditEmailOtpEnabled, setInitialEditEmailOtpEnabled] = useState(false)
   const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [clientPhoneNumber, setClientPhoneNumber] = useState("")
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
@@ -742,6 +779,8 @@ export default function GlobalUsersPage() {
     setInternalPhoneCountryCode(DEFAULT_PHONE_COUNTRY_CODE)
     setInternalPhoneNumber("")
     setInternalPosition("")
+    setEditEmailOtpEnabled(false)
+    setInitialEditEmailOtpEnabled(false)
     setInternalRole("Security Analyst")
     setInternalPermissionOverrides(createDefaultPermissionOverrides("Security Analyst"))
     setIsBulkCreating(false)
@@ -1052,6 +1091,9 @@ export default function GlobalUsersPage() {
         const bindings = bindingsRes.error || !Array.isArray(bindingsRes.data) ? [] : (bindingsRes.data as Array<{ scopeType: string; scopeId: number; roleClient?: string }>)
         if (!user) return
         const listUser = editPrefillUserRef.current
+        const emailOtpEnabled = readEmailOtpEnabled(user)
+        setEditEmailOtpEnabled(emailOtpEnabled)
+        setInitialEditEmailOtpEnabled(emailOtpEnabled)
         const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
         const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
         if (isInternal) {
@@ -1791,6 +1833,22 @@ export default function GlobalUsersPage() {
     return true
   }, [selectedVisibleOrgIds.length, subscriptionOrgNumericIds.length])
 
+  const applyEmailOtpChangeIfNeeded = useCallback(
+    async (userId: number) => {
+      if (!canManageEmailOtp || editEmailOtpEnabled === initialEditEmailOtpEnabled) {
+        return true
+      }
+      const action = editEmailOtpEnabled ? "enable" : "disable"
+      const res = await apiClient.post(`/users/${userId}/email-otp/${action}`, undefined, undefined, true)
+      if (res.error) {
+        toast.error(res.error)
+        return false
+      }
+      return true
+    },
+    [canManageEmailOtp, editEmailOtpEnabled, initialEditEmailOtpEnabled],
+  )
+
   const saveClientUserEdit = useCallback(async () => {
     if (!editingUser?.id || !clientSubscriptionId) {
       toast.error("Subscription is required")
@@ -1881,6 +1939,8 @@ export default function GlobalUsersPage() {
           scopeId: binding.scopeId,
         })
       }
+      const emailOtpOk = await applyEmailOtpChangeIfNeeded(editUserId)
+      if (!emailOtpOk) return
       toast.success("User updated successfully")
       setIsCreateOpen(false)
       setEditingUser(null)
@@ -1916,6 +1976,7 @@ export default function GlobalUsersPage() {
     fetchUsers,
     fetchSubscriptions,
     refetchGlobalData,
+    applyEmailOtpChangeIfNeeded,
   ])
 
   const saveInternalUserEdit = useCallback(async () => {
@@ -1972,6 +2033,8 @@ export default function GlobalUsersPage() {
         toast.error(roleRes.error)
         return
       }
+      const emailOtpOk = await applyEmailOtpChangeIfNeeded(editUserId)
+      if (!emailOtpOk) return
       toast.success("User updated successfully")
       setIsCreateOpen(false)
       setEditingUser(null)
@@ -1998,6 +2061,7 @@ export default function GlobalUsersPage() {
     invalidateUsersCache,
     fetchUsers,
     refetchGlobalData,
+    applyEmailOtpChangeIfNeeded,
   ])
 
   const inviteClientUsers = useCallback(async () => {
@@ -2488,6 +2552,13 @@ export default function GlobalUsersPage() {
                         placeholder="Position / job title (optional)"
                         className="md:col-span-2"
                       />
+                      {isEditMode && canManageEmailOtp ? (
+                        <EmailOtpEditToggle
+                          enabled={editEmailOtpEnabled}
+                          onChange={setEditEmailOtpEnabled}
+                          email={internalEmail}
+                        />
+                      ) : null}
                     </div>
                   ) : (
                     <UserDraftRowsEditor
@@ -2744,6 +2815,13 @@ export default function GlobalUsersPage() {
                         placeholder="Position / job title (optional)"
                         className="md:col-span-2"
                       />
+                      {canManageEmailOtp ? (
+                        <EmailOtpEditToggle
+                          enabled={editEmailOtpEnabled}
+                          onChange={setEditEmailOtpEnabled}
+                          email={isClientByRole ? String(editingUser?.email ?? clientEmail) : clientEmail}
+                        />
+                      ) : null}
                     </div>
                   ) : (
                     <UserDraftRowsEditor

@@ -29,6 +29,8 @@ export async function POST(
       endpoint = '/auth/login/totp'
     } else if (action === 'verify') {
       endpoint = '/auth/login/verify'
+    } else if (action === 'initiate') {
+      endpoint = '/auth/login/initiate'
     }
 
     const headers: Record<string, string> = {
