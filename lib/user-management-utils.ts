@@ -63,6 +63,13 @@ export function parseFullName(fullName: string): { firstname: string; lastname: 
   return { firstname: single, lastname: '' }
 }
 
+/** PATCH payload name fields — omit empty lastname so backend partial update does not validate it. */
+export function buildNamePatchFields(fullName: string): { firstname: string; lastname?: string } {
+  const { firstname, lastname } = parseFullName(fullName)
+  const last = lastname.trim()
+  return last ? { firstname, lastname: last } : { firstname }
+}
+
 /** Prefill phone country + national number from API user fields. */
 export function phoneFieldsFromUser(user: {
   phone?: string | null
