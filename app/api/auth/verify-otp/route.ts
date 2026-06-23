@@ -27,7 +27,11 @@ async function handleOTPRequest(action: 'send' | 'verify', body: any) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { data, status } = await handleOTPRequest('verify', body)
+    const normalizedBody = { ...body }
+    if (typeof normalizedBody.email === 'string' && normalizedBody.email.includes('@')) {
+      normalizedBody.email = normalizedBody.email.trim().toLowerCase()
+    }
+    const { data, status } = await handleOTPRequest('verify', normalizedBody)
     return NextResponse.json(data, { status })
   } catch (error: any) {
     console.error('Verify OTP route error:', {
