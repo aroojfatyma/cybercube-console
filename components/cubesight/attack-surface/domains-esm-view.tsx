@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
 import {
   AlertTriangle,
-  CheckCircle2,
   Edit,
   MoreHorizontal,
   Trash2,
@@ -255,18 +254,20 @@ function RelatedEntitiesPanel({
 }
 
 function normalizeTxtRecords(row: AssetRow): string[] {
-  return arr(row.dnsTxtRecords).map((item) =>
-    typeof item === "string" ? item : String((item as { value?: string }).value || item),
-  )
+  return arr(row.dnsTxtRecords)
+    .map((item) =>
+      typeof item === "string" ? item : String((item as { value?: string }).value || item),
+    )
+    .filter(isMeaningfulValue)
 }
 
-type DnsTab = "NS" | "MX" | "TXT" | "CNAME" | "A" | "SPF" | "DMARC"
+type DnsTab = "NS" | "MX" | "TXT" | "CNAME" | "A"
 
 function buildDnsData(row: AssetRow) {
-  const nameservers = arr(row.nameservers).map(String)
-  const mx = arr(row.dnsMxRecords).map(String)
+  const nameservers = arr(row.nameservers).map(String).filter(isMeaningfulValue)
+  const mx = arr(row.dnsMxRecords).map(String).filter(isMeaningfulValue)
   const txt = normalizeTxtRecords(row)
-  const cname = arr(row.dnsCnameRecords).map(String)
+  const cname = arr(row.dnsCnameRecords).map(String).filter(isMeaningfulValue)
   const ips = arr(row.associatedIps).map((ip) =>
     typeof ip === "string" ? ip : String((ip as { ip_address?: string }).ip_address || ip),
   )
@@ -279,8 +280,6 @@ function buildDnsData(row: AssetRow) {
     TXT: txt,
     CNAME: cname,
     A: aRecords,
-    SPF: txt.filter((r) => r.toLowerCase().includes("v=spf1")),
-    DMARC: txt.filter((r) => r.toLowerCase().includes("v=dmarc1")),
   }
 }
 
@@ -496,9 +495,6 @@ function DomainDetailPanel({
     )
     .filter(isMeaningfulValue)
 
-  const txtRecords = normalizeTxtRecords(row)
-  const spf = txtRecords.find((t) => t.toLowerCase().includes("v=spf1")) ?? null
-  const dmarc = txtRecords.find((t) => t.toLowerCase().includes("v=dmarc1")) ?? null
   const relatedCount = subdomains.length + allIps.length + certificates.length
 
   const rawTags = arr((row as { tags?: unknown[] }).tags).length > 0 ? arr((row as { tags?: unknown[] }).tags) : arr(row.detail?.tags)
@@ -668,31 +664,6 @@ function DomainDetailPanel({
         relatedCount={relatedCount}
         onQuickFilterNavigate={onQuickFilterNavigate}
       />
-
-      {(spf || dmarc) && (
-        <DomainSectionCard title="Email authentication" delay={0.2}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {spf && (
-              <div>
-                <div className="mb-1 flex items-center gap-2">
-                  <span className="text-sm font-medium text-primary">SPF</span>
-                  <CheckCircle2 className="h-4 w-4 text-chart-3" />
-                </div>
-                <p className="break-all text-xs text-foreground">{spf}</p>
-              </div>
-            )}
-            {dmarc && (
-              <div>
-                <div className="mb-1 flex items-center gap-2">
-                  <span className="text-sm font-medium text-primary">DMARC</span>
-                  <CheckCircle2 className="h-4 w-4 text-chart-3" />
-                </div>
-                <p className="break-all text-xs text-foreground">{dmarc}</p>
-              </div>
-            )}
-          </div>
-        </DomainSectionCard>
-      )}
 
       {registrationFacts.length > 0 && (
         <DomainSectionCard title="Registration details" delay={0.25}>
