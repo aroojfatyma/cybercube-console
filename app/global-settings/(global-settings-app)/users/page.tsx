@@ -60,6 +60,7 @@ import {
   buildPhoneUpdateFields,
   formatPhoneDisplay,
   parseFullName,
+  buildNamePatchFields,
   phoneFieldsFromUser,
   type WizardUserDraft,
 } from "@/lib/user-management-utils"
@@ -1823,12 +1824,10 @@ export default function GlobalUsersPage() {
       ? clientRole
       : getRoleDisplayLabel(editingUser.role) || clientRole
     const role = CLIENT_ROLE_MAP[effectiveClientDisplayRole] || "client_view_only"
-    const { firstname, lastname } = parseFullName(clientFullName)
     setIsSavingEdit(true)
     try {
       const patchRes = await apiClient.patch(`/users/${editUserId}`, {
-        firstname,
-        lastname,
+        ...buildNamePatchFields(clientFullName),
         ...(isClientByRole ? {} : { email: emailForSave }),
         ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
         position: clientDesignation.trim() || null,
@@ -1950,12 +1949,10 @@ export default function GlobalUsersPage() {
       toast.error("You do not have permission to manage Super Admin accounts")
       return
     }
-    const { firstname, lastname } = parseFullName(internalName)
     setIsSavingEdit(true)
     try {
       const patchRes = await apiClient.patch(`/users/${editUserId}`, {
-        firstname,
-        lastname,
+        ...buildNamePatchFields(internalName),
         email: internalEmail.trim(),
         ...buildPhoneUpdateFields(internalPhoneCountryCode, internalPhoneNumber),
         position: internalPosition.trim() || null,
