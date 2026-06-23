@@ -10,10 +10,11 @@ import {
   MoreHorizontal,
   Trash2,
 } from "lucide-react"
-import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { Bar, BarChart, Cell, XAxis, YAxis } from "recharts"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
@@ -37,7 +38,19 @@ type AssetTypeId =
   | "thirdPartyWebsites"
   | "social"
 
-const CHART_COLORS = ["#8b5cf6", "#06b6d4", "#10b981", "#f59e0b", "#f43f5e", "#3b82f6", "#a855f7", "#14b8a6"]
+const DOMAIN_PANEL_CLASS = "rounded-2xl border border-border/70 bg-card/70 shadow-sm"
+
+const THEME_CHART_COLORS = [
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+] as const
+
+function themeChartColor(index: number): string {
+  return THEME_CHART_COLORS[index % THEME_CHART_COLORS.length]
+}
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : ""
@@ -74,7 +87,7 @@ const formatDate = (dateString: string | null | undefined): string => {
   }
 }
 
-function EsmCard({
+function DomainSectionCard({
   title,
   children,
   className,
@@ -89,18 +102,18 @@ function EsmCard({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, delay }}
-      className={cn(
-        "relative overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm",
-        className,
-      )}
+      transition={{ duration: 0.35, delay }}
+      className={cn(DOMAIN_PANEL_CLASS, "relative overflow-hidden p-4 sm:p-5", className)}
     >
-      <div className="absolute -right-5 -top-5 h-20 w-20 rounded-full bg-primary/10" />
-      <div className="relative z-10 p-4">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_55%_at_100%_0%,color-mix(in_oklch,var(--primary)_11%,transparent),transparent_52%)]"
+      />
+      <div className="relative">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h6 className="text-sm font-semibold text-foreground sm:text-base">{title}</h6>
+          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
           {headerRight}
         </div>
         {children}
@@ -112,13 +125,13 @@ function EsmCard({
 function statusBadgeClass(status: string) {
   const normalized = status.toLowerCase()
   if (normalized.includes("active") || normalized.includes("ok") || normalized === "valid") {
-    return "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
   }
   if (normalized.includes("expired") || normalized.includes("expire") || normalized === "high") {
-    return "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+    return "border-destructive/40 bg-destructive/10 text-destructive"
   }
   if (normalized.includes("monitor") || normalized.includes("medium") || normalized.includes("pending")) {
-    return "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
   }
   return "border-border/70 bg-muted/30 text-muted-foreground"
 }
@@ -145,7 +158,7 @@ function FactGrid({ facts }: { facts: OverviewFact[] }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {facts.map((fact) => (
-        <div key={fact.label} className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+        <div key={fact.label} className="rounded-xl border border-border/60 bg-card/50 px-3 py-2.5">
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{fact.label}</p>
           <p className={cn("mt-1 text-sm font-medium text-foreground", fact.mono && "break-all font-mono text-xs")}>{fact.value}</p>
         </div>
@@ -167,6 +180,12 @@ function RelatedEntitiesPanel({
   relatedCount: number
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
 }) {
+  const sectionAccents: Record<string, string> = {
+    subdomains: "border-chart-1/25 bg-chart-1/10",
+    ips: "border-chart-2/25 bg-chart-2/10",
+    certs: "border-chart-3/25 bg-chart-3/10",
+  }
+
   const sections = [
     { key: "subdomains", label: "Subdomains", count: subdomains.length },
     { key: "ips", label: "IP addresses", count: allIps.length },
@@ -176,7 +195,7 @@ function RelatedEntitiesPanel({
   if (relatedCount === 0) return null
 
   return (
-    <EsmCard
+    <DomainSectionCard
       title="Related assets"
       delay={0.15}
       headerRight={
@@ -190,7 +209,10 @@ function RelatedEntitiesPanel({
           {sections.map((section) => (
             <div
               key={section.key}
-              className="flex min-w-[7rem] items-baseline gap-2 rounded-lg border border-border/60 bg-muted/25 px-3 py-2"
+              className={cn(
+                "flex min-w-28 items-baseline gap-2 rounded-xl border px-3 py-2",
+                sectionAccents[section.key] ?? "border-border/60 bg-card/50",
+              )}
             >
               <span className="text-lg font-semibold tabular-nums text-foreground">{section.count}</span>
               <span className="text-xs text-muted-foreground">{section.label}</span>
@@ -228,7 +250,7 @@ function RelatedEntitiesPanel({
           </div>
         )}
       </div>
-    </EsmCard>
+    </DomainSectionCard>
   )
 }
 
@@ -275,49 +297,56 @@ function DnsRecordDistribution({ row }: { row: AssetRow }) {
         .map(([type, values], index) => ({
           type,
           count: values.length,
-          fill: CHART_COLORS[index % CHART_COLORS.length],
+          fill: themeChartColor(index),
         }))
         .filter((item) => item.count > 0)
         .sort((a, b) => b.count - a.count),
     [dnsData],
   )
 
+  const chartConfig = useMemo(() => {
+    const config: ChartConfig = {
+      count: { label: "Records", color: "var(--chart-1)" },
+    }
+    chartData.forEach((item) => {
+      config[item.type] = { label: item.type, color: item.fill }
+    })
+    return config
+  }, [chartData])
+
   const totalRecords = chartData.reduce((sum, item) => sum + item.count, 0)
 
   if (chartData.length === 0) return null
 
   return (
-    <EsmCard title="DNS record distribution" delay={0.5}>
+    <DomainSectionCard title="DNS record distribution" delay={0.5}>
       <p className="mb-3 text-xs text-muted-foreground">
         {totalRecords} record{totalRecords === 1 ? "" : "s"} across {chartData.length} type{chartData.length === 1 ? "" : "s"}
       </p>
-          <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
-                <XAxis dataKey="type" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={28} />
-                <Tooltip
-                  cursor={{ fill: "rgba(148,163,184,0.08)" }}
-                  contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 12 }}
-                  formatter={(value) => [`${value ?? 0} record${value === 1 ? "" : "s"}`, "Count"]}
-                />
-                <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={40}>
-                  {chartData.map((entry) => (
-                    <Cell key={entry.type} fill={entry.fill} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {chartData.map((item) => (
-              <Badge key={item.type} variant="outline" className="gap-1.5 text-xs font-normal">
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.fill }} />
-                {item.type}: {item.count}
-              </Badge>
+      <ChartContainer config={chartConfig} className="h-56 w-full">
+        <BarChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
+          <XAxis dataKey="type" tickLine={false} axisLine={false} />
+          <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={28} />
+          <ChartTooltip
+            cursor={{ fill: "color-mix(in oklch, var(--muted) 35%, transparent)" }}
+            content={<ChartTooltipContent formatter={(value) => [`${value ?? 0} record${value === 1 ? "" : "s"}`, "Count"]} />}
+          />
+          <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={40}>
+            {chartData.map((entry) => (
+              <Cell key={entry.type} fill={entry.fill} />
             ))}
-          </div>
-    </EsmCard>
+          </Bar>
+        </BarChart>
+      </ChartContainer>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {chartData.map((item) => (
+          <Badge key={item.type} variant="outline" className="gap-1.5 text-xs font-normal">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.fill }} />
+            {item.type}: {item.count}
+          </Badge>
+        ))}
+      </div>
+    </DomainSectionCard>
   )
 }
 
@@ -339,12 +368,12 @@ function RecordList({
             key={`${item}-${idx}`}
             type="button"
             onClick={() => onItemClick(item)}
-            className="block w-full rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 text-left font-mono text-xs text-primary hover:bg-muted/50 hover:underline"
+            className="block w-full rounded-lg border border-border/60 bg-card/50 px-3 py-1.5 text-left font-mono text-xs text-primary transition hover:border-primary/30 hover:bg-muted/30 hover:underline"
           >
             {item}
           </button>
         ) : (
-          <div key={`${item}-${idx}`} className="rounded-md border border-border/50 bg-muted/30 px-3 py-1.5 font-mono text-xs">
+          <div key={`${item}-${idx}`} className="rounded-lg border border-border/60 bg-card/50 px-3 py-1.5 font-mono text-xs text-foreground">
             {item}
           </div>
         ),
@@ -365,7 +394,7 @@ function DomainDnsRecords({ row }: { row: AssetRow }) {
   if (availableTabs.length === 0) return null
 
   return (
-    <EsmCard title="DNS Records" delay={0.45}>
+    <DomainSectionCard title="DNS Records" delay={0.45}>
       <div className="mb-4 flex flex-wrap gap-2">
         {availableTabs.map((type) => (
             <button
@@ -375,8 +404,8 @@ function DomainDnsRecords({ row }: { row: AssetRow }) {
               className={cn(
                 "rounded-lg px-4 py-2 text-xs font-medium transition",
                 effectiveTab === type
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border/70 bg-muted/30 text-muted-foreground hover:bg-muted/50",
+                  ? "border border-primary/60 bg-primary/10 text-primary ring-2 ring-primary/30"
+                  : "border border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-muted/30",
               )}
             >
               {type}
@@ -403,7 +432,7 @@ function DomainDnsRecords({ row }: { row: AssetRow }) {
             </tbody>
           </table>
         </div>
-    </EsmCard>
+    </DomainSectionCard>
   )
 }
 
@@ -527,9 +556,10 @@ function DomainDetailPanel({
   const subtitleParts = [tld ? `.${tld}` : null, lastSeen ? `Last seen ${formatDate(lastSeen)}` : null].filter(Boolean)
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+    <div className="space-y-5">
+      <div className={cn(DOMAIN_PANEL_CLASS, "p-4 sm:p-5")}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {isMeaningfulValue(row.risk) && (
               <Badge variant={row.risk === "High" ? "destructive" : row.risk === "Medium" ? "default" : "secondary"}>
@@ -548,9 +578,7 @@ function DomainDetailPanel({
             )}
             {organization && <span className="truncate text-xs text-muted-foreground">{organization}</span>}
           </div>
-          <h2 className="mt-2 text-xl font-semibold text-foreground">
-            <span className="text-primary">{row.name}</span>
-          </h2>
+          <h2 className="mt-2 text-xl font-semibold tracking-tight text-foreground">{row.name}</h2>
           {subtitleParts.length > 0 && (
             <p className="mt-1 text-sm text-muted-foreground">{subtitleParts.join(" · ")}</p>
           )}
@@ -568,8 +596,8 @@ function DomainDetailPanel({
               ))}
             </div>
           )}
-        </div>
-        <div className="flex items-center gap-2">
+          </div>
+          <div className="flex items-center gap-2">
           {canSelect && (
             <label className="flex items-center gap-2 text-xs text-muted-foreground">
               <Checkbox checked={isSelected} onCheckedChange={() => onToggleSelection(row.id)} />
@@ -602,34 +630,35 @@ function DomainDetailPanel({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
+          </div>
         </div>
       </div>
 
       {riskIndicators.length > 0 && (
-        <EsmCard title="Risk indicators" delay={0.05}>
+        <DomainSectionCard title="Risk indicators" delay={0.05}>
           <div className="flex flex-wrap gap-2">
             {riskIndicators.map((indicator) => (
-              <Badge key={indicator} variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300">
+              <Badge key={indicator} variant="outline" className="border-chart-4/40 bg-chart-4/10 text-chart-4">
                 <AlertTriangle className="mr-1 h-3 w-3" />
                 {indicator}
               </Badge>
             ))}
           </div>
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       {overviewFacts.length > 0 && (
-        <EsmCard title="What we know about this domain" delay={0.08}>
+        <DomainSectionCard title="What we know about this domain" delay={0.08}>
           <FactGrid facts={overviewFacts} />
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       {overviewFacts.length === 0 && !hasDns && relatedCount === 0 && (
-        <EsmCard title="Domain inventory" delay={0.08}>
+        <DomainSectionCard title="Domain inventory" delay={0.08}>
           <p className="text-sm text-muted-foreground">
             Only the domain name is recorded so far. Run a scan or enrich this asset to populate DNS, registrar, and connection data.
           </p>
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       <RelatedEntitiesPanel
@@ -641,13 +670,13 @@ function DomainDetailPanel({
       />
 
       {(spf || dmarc) && (
-        <EsmCard title="Email authentication" delay={0.2}>
+        <DomainSectionCard title="Email authentication" delay={0.2}>
           <div className="grid gap-4 sm:grid-cols-2">
             {spf && (
               <div>
                 <div className="mb-1 flex items-center gap-2">
                   <span className="text-sm font-medium text-primary">SPF</span>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  <CheckCircle2 className="h-4 w-4 text-chart-3" />
                 </div>
                 <p className="break-all text-xs text-foreground">{spf}</p>
               </div>
@@ -656,27 +685,27 @@ function DomainDetailPanel({
               <div>
                 <div className="mb-1 flex items-center gap-2">
                   <span className="text-sm font-medium text-primary">DMARC</span>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  <CheckCircle2 className="h-4 w-4 text-chart-3" />
                 </div>
                 <p className="break-all text-xs text-foreground">{dmarc}</p>
               </div>
             )}
           </div>
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       {registrationFacts.length > 0 && (
-        <EsmCard title="Registration details" delay={0.25}>
+        <DomainSectionCard title="Registration details" delay={0.25}>
           <FactGrid facts={registrationFacts} />
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       {whoisLines.length > 1 && (
-        <EsmCard title="WHOIS snapshot" delay={0.3}>
-          <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-lg border border-border/50 bg-muted/30 p-4 font-mono text-xs leading-relaxed">
+        <DomainSectionCard title="WHOIS snapshot" delay={0.3}>
+          <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-xl border border-border/60 bg-card/50 p-4 font-mono text-xs leading-relaxed text-foreground">
             {whoisLines.join("\n")}
           </pre>
-        </EsmCard>
+        </DomainSectionCard>
       )}
 
       <DomainDnsRecords row={row} />
@@ -723,13 +752,13 @@ export function DomainsEsmView({
   if (rows.length === 0) return null
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm"
+        className={cn(DOMAIN_PANEL_CLASS, "p-4")}
       >
-        <h6 className="mb-4 text-sm font-semibold text-foreground">Select Domain</h6>
+        <h3 className="mb-3 text-sm font-semibold text-foreground">Domains</h3>
         <div className="flex flex-wrap gap-2">
           {rows.map((row) => {
             const isSelected = selectedDomainId === row.id
@@ -739,10 +768,10 @@ export function DomainsEsmView({
                 type="button"
                 onClick={() => setUserSelectedDomainId(row.id)}
                 className={cn(
-                  "rounded-lg px-4 py-2 text-sm font-medium transition",
+                  "rounded-xl border px-3 py-2 text-sm font-medium transition",
                   isSelected
-                    ? "border-2 border-primary bg-primary text-primary-foreground"
-                    : "border border-border/70 bg-muted/30 text-muted-foreground hover:bg-muted/50",
+                    ? "border-primary/60 bg-primary/10 text-foreground ring-2 ring-primary/40"
+                    : "border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-muted/30",
                 )}
               >
                 {row.name}

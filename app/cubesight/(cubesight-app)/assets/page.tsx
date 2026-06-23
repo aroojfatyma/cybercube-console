@@ -1938,6 +1938,136 @@ export default function AssetsPage() {
             </div>
           </div>
 
+          <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
+            {activeType === "domains" && (
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-semibold text-foreground">Domains</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Registered domain assets and DNS footprint.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border/70 bg-card/50 px-5 py-2.5 text-center">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Total Domains
+                  </p>
+                  <p className="text-2xl font-bold tabular-nums text-foreground">
+                    {loadingByType.domains ? "—" : totalFromApi.toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-[min(100%,220px)] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder={searchPlaceholder}
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  className={cn(ASSET_SEARCH_CLASS, "w-full")}
+                />
+              </div>
+              <SearchableFilterSelect
+                value={tagFilter}
+                onChange={setTagFilter}
+                options={inventoryTagOptions}
+                allLabel="All tags"
+                searchPlaceholder="Search tags..."
+                emptyMessage={isLoadingTagInventory ? "Loading CubeSight tags..." : "No CubeSight tags found."}
+                className={cn("h-9 w-[180px]", ASSET_FILTER_BUTTON_CLASS)}
+              />
+              {contextFiltersForType.map((filter) => (
+                <FilterMultiSelect
+                  key={filter.key}
+                  label={filter.label}
+                  options={filter.options}
+                  selectedValues={contextFilters[filter.key] ?? []}
+                  onChange={(nextValues) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [filter.key]: nextValues,
+                    }))
+                  }
+                  buttonClassName={ASSET_FILTER_BUTTON_CLASS}
+                />
+              ))}
+            </div>
+            {activeType === "domains" && (
+              <p className="mt-4 text-sm font-medium text-primary">
+                Showing {filteredRows.length.toLocaleString()} of {totalFromApi.toLocaleString()} domains
+                {(pageLoading || isSwitching || apiLoading) && (
+                  <span className="ml-2 text-muted-foreground">(Updating...)</span>
+                )}
+              </p>
+            )}
+          </div>
+
+          {canManageAssetTags && selectedAssetIds.length > 0 && (
+            <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
+              <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
+              {selectedAssignedTags.length > 0 && (
+                <div className="flex max-w-[420px] flex-wrap items-center gap-1.5">
+                  {selectedAssignedTags.map((tag) => {
+                    const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
+                    return (
+                      <button
+                        key={`assets-selected-tag-${tag}`}
+                        type="button"
+                        onClick={() =>
+                          setBulkTagsToRemove((prev) =>
+                            prev.some((value) => value.toLowerCase() === tag.toLowerCase())
+                              ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
+                              : [...prev, tag],
+                          )
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] transition",
+                          markedForRemoval
+                            ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                            : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50",
+                        )}
+                      >
+                        <span
+                          className={cn("h-2 w-2 rounded-full", markedForRemoval && "opacity-60")}
+                          style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
+                        />
+                        <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="w-[220px]">
+                <StringMultiSelect
+                  selectedValues={bulkTags}
+                  onChange={(values) => {
+                    setBulkTags(values)
+                    const selectedLookup = new Set(values.map((tag) => tag.toLowerCase()))
+                    setBulkTagsToRemove((prev) => prev.filter((tag) => !selectedLookup.has(tag.toLowerCase())))
+                  }}
+                  options={inventoryTagOptions}
+                  getColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
+                  selectionDisplay="first-or-count"
+                  selectedCountLabel="selected"
+                  placeholder="Tags"
+                  searchPlaceholder="Search CubeSight tags..."
+                  emptyMessage="No active CubeSight tags found."
+                  loading={isLoadingTagInventory}
+                  loadingMessage="Loading CubeSight tags..."
+                  disabled={isBulkTagging}
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={handleBulkAssignTags}
+                disabled={isBulkTagging || (bulkTags.length === 0 && bulkTagsToRemove.length === 0)}
+              >
+                {isBulkTagging ? "Updating..." : "Assign Tag"}
+              </Button>
+            </div>
+          )}
+
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
             <AttackSurfaceMetricSidebar
               items={sidebarItems}
@@ -1983,138 +2113,8 @@ export default function AssetsPage() {
                 </div>
               </div>
 
-              <div className={cn(ASSET_PANEL_CLASS, "p-4")}>
-                <div className="flex flex-col gap-4">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder={searchPlaceholder}
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      className={ASSET_SEARCH_CLASS}
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <SearchableFilterSelect
-                      value={tagFilter}
-                      onChange={setTagFilter}
-                      options={inventoryTagOptions}
-                      allLabel="All tags"
-                      searchPlaceholder="Search tags..."
-                      emptyMessage={isLoadingTagInventory ? "Loading CubeSight tags..." : "No CubeSight tags found."}
-                      className={cn("h-9 w-[180px]", ASSET_FILTER_BUTTON_CLASS)}
-                    />
-                    {contextFiltersForType.map((filter) => (
-                      <FilterMultiSelect
-                        key={filter.key}
-                        label={filter.label}
-                        options={filter.options}
-                        selectedValues={contextFilters[filter.key] ?? []}
-                        onChange={(nextValues) =>
-                          setContextFilters((prev) => ({
-                            ...prev,
-                            [filter.key]: nextValues,
-                          }))
-                        }
-                        buttonClassName={ASSET_FILTER_BUTTON_CLASS}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {canManageAssetTags && selectedAssetIds.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
-                  <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
-                  {selectedAssignedTags.length > 0 && (
-                    <div className="flex max-w-[420px] flex-wrap items-center gap-1.5">
-                      {selectedAssignedTags.map((tag) => {
-                        const markedForRemoval = bulkTagsToRemove.some((value) => value.toLowerCase() === tag.toLowerCase())
-                        return (
-                          <button
-                            key={`assets-selected-tag-${tag}`}
-                            type="button"
-                            onClick={() =>
-                              setBulkTagsToRemove((prev) =>
-                                prev.some((value) => value.toLowerCase() === tag.toLowerCase())
-                                  ? prev.filter((value) => value.toLowerCase() !== tag.toLowerCase())
-                                  : [...prev, tag],
-                              )
-                            }
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] transition",
-                              markedForRemoval
-                                ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
-                                : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50",
-                            )}
-                          >
-                            <span
-                              className={cn("h-2 w-2 rounded-full", markedForRemoval && "opacity-60")}
-                              style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
-                            />
-                            <span className={markedForRemoval ? "line-through opacity-90" : ""}>{tag}</span>
-                            <X className="h-3 w-3" />
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                  <div className="w-[220px]">
-                    <StringMultiSelect
-                      selectedValues={bulkTags}
-                      onChange={(values) => {
-                        setBulkTags(values)
-                        const selectedLookup = new Set(values.map((tag) => tag.toLowerCase()))
-                        setBulkTagsToRemove((prev) => prev.filter((tag) => !selectedLookup.has(tag.toLowerCase())))
-                      }}
-                      options={inventoryTagOptions}
-                      getColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
-                      selectionDisplay="first-or-count"
-                      selectedCountLabel="selected"
-                      placeholder="Tags"
-                      searchPlaceholder="Search CubeSight tags..."
-                      emptyMessage="No active CubeSight tags found."
-                      loading={isLoadingTagInventory}
-                      loadingMessage="Loading CubeSight tags..."
-                      disabled={isBulkTagging}
-                    />
-                  </div>
-                  <Button
-                    size="sm"
-                    onClick={handleBulkAssignTags}
-                    disabled={isBulkTagging || (bulkTags.length === 0 && bulkTagsToRemove.length === 0)}
-                  >
-                    {isBulkTagging ? "Updating..." : "Assign Tag"}
-                  </Button>
-                </div>
-              )}
-
               {activeType === "domains" ? (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-xl font-semibold text-foreground">Domains</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Registered domain assets and DNS footprint.
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/70 bg-muted/20 px-5 py-2.5 text-center">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Total Domains
-                    </p>
-                    <p className="text-2xl font-bold tabular-nums text-foreground">
-                      {loadingByType.domains ? "—" : totalFromApi.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-
-                <p className="text-sm font-medium text-primary">
-                  Showing {filteredRows.length.toLocaleString()} of {totalFromApi.toLocaleString()} domains
-                  {(pageLoading || isSwitching || apiLoading) && (
-                    <span className="ml-2 text-muted-foreground">(Updating...)</span>
-                  )}
-                </p>
-
                 <TooltipProvider>
                   <div className="space-y-4">
                     {(pageLoading || isSwitching || apiLoading) && (
