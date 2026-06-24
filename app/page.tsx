@@ -30,6 +30,7 @@ import { NotificationInboxPopover } from "@/components/notification-inbox-popove
 import { OrganizationSwitchDialog, toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -362,9 +363,64 @@ function HeroOrganizationSelector() {
   )
 }
 
+function ProductMetricCardBodySkeleton({ includeButton = true }: { includeButton?: boolean }) {
+  return (
+    <>
+      <div className="mt-6" aria-hidden>
+        <Skeleton className="h-3 w-36 rounded-md" />
+        <Skeleton className="mt-3 h-10 w-32 rounded-lg 2xl:h-12" />
+      </div>
+
+      <div className="mt-6 grid grid-cols-2 gap-2.5" aria-hidden>
+        {Array.from({ length: 4 }, (_, index) => (
+          <div
+            key={index}
+            className="landing-product-stat flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/35 px-3 py-2.5"
+          >
+            <Skeleton className="h-3 w-[4.5rem] rounded-full" />
+            <Skeleton className="h-5 w-10 rounded-md" />
+          </div>
+        ))}
+      </div>
+
+      {includeButton ? (
+        <span className="mt-auto pt-5" aria-hidden>
+          <span className="flex w-full items-center justify-center gap-2 rounded-2xl border border-primary/25 bg-primary/70 px-4 py-3 text-sm font-semibold text-primary-foreground">
+            Open Product
+            <ArrowRight className="h-4 w-4 opacity-70" />
+          </span>
+        </span>
+      ) : null}
+    </>
+  )
+}
+
+function CheckingStatusBadge({
+  checking,
+  className,
+}: {
+  checking: boolean
+  className?: string
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary",
+        className,
+      )}
+    >
+      {checking ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+      {checking ? "Checking" : "Locked"}
+    </span>
+  )
+}
+
 function ProductMetricCard({ card }: { card: ProductCard }) {
   const Icon = card.icon
   const isLocked = Boolean(card.locked || card.comingSoon)
+  const isDataLoading = !isLocked && card.status === "loading"
+  const isChecking = Boolean(card.accessLoading || isDataLoading)
+  const showBodySkeleton = isChecking
   const cardClassName = cn(
     "landing-product-card group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
     isLocked
@@ -387,31 +443,37 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
               <p className="mt-1 text-xs text-muted-foreground">{card.subtitle}</p>
             </div>
           </div>
-          {isLocked ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary">
-              {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
-              {card.accessLoading ? "Checking" : "Locked"}
-            </span>
+          {isChecking || isLocked ? (
+            <CheckingStatusBadge checking={isChecking} />
           ) : null}
         </div>
 
-        {isLocked ? (
+        {showBodySkeleton ? (
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col",
+              isLocked && !card.accessLoading && "pointer-events-none opacity-55 blur-[2px]",
+            )}
+            aria-busy="true"
+            aria-label="Loading product metrics"
+          >
+            <ProductMetricCardBodySkeleton includeButton={!isLocked || Boolean(card.accessLoading)} />
+          </div>
+        ) : isLocked ? (
           <>
-            <div className="mt-6 flex-1" />
+            <div className="mt-6 flex-1 pointer-events-none opacity-55 blur-[2px]" aria-hidden>
+              <ProductMetricCardBodySkeleton includeButton={false} />
+            </div>
             <span
               className="group/locked-button relative mt-5 flex w-full cursor-not-allowed items-center justify-center rounded-2xl border border-primary/15 bg-primary/20 px-4 py-3 text-primary/70"
-              title={card.accessLoading ? "Checking access" : "Not included in your assigned access"}
+              title="Not included in your assigned access"
             >
-              {card.accessLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
-              {!card.accessLoading ? (
-                <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-primary/20 bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition group-hover/locked-button:opacity-100">
-                  Not included in your assigned access
-                </span>
-              ) : null}
+              <Lock className="h-4 w-4" />
+              <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-primary/20 bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition group-hover/locked-button:opacity-100">
+                Not included in your assigned access
+              </span>
             </span>
           </>
-        ) : card.status === "loading" ? (
-          <BoxLoader className="min-h-[210px]" />
         ) : (
           <>
             <div className="mt-6">
@@ -439,20 +501,25 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
             </span>
           </>
         )}
+
       </div>
     </>
   )
 
   if (isLocked || !card.href) {
     return (
-      <div className={cardClassName} aria-disabled="true">
+      <div className={cardClassName} aria-disabled="true" aria-busy={showBodySkeleton}>
         {content}
       </div>
     )
   }
 
   return (
-    <Link href={card.href} className={cardClassName}>
+    <Link
+      href={card.href}
+      className={cn(cardClassName, isDataLoading && "pointer-events-none")}
+      aria-busy={isDataLoading}
+    >
       {content}
     </Link>
   )
@@ -646,6 +713,7 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const Icon = card.icon
   const isLocked = Boolean(card.locked)
   const isLoading = card.status === "loading" && !isLocked
+  const isChecking = Boolean(card.accessLoading || isLoading)
   const showPlaceholder = isLocked || isLoading
 
   const iconClassName = cn(
@@ -656,36 +724,34 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const cardBody = (
     <div className="flex min-h-[76px] flex-1 items-start gap-3">
       <span className={iconClassName}>
-        {isLoading ? (
-          <Loader2 className="h-5 w-5 animate-spin text-primary" role="status" aria-label="Loading" />
-        ) : (
-          <Icon className="h-5 w-5" />
-        )}
+        <Icon className="h-5 w-5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className="text-sm font-semibold text-foreground">{card.title}</h3>
         <div className="mt-1 flex h-8 items-center">
           {showPlaceholder ? (
-            <div
-              className={cn("h-8 w-20 rounded-lg bg-primary/10", isLoading && "animate-pulse")}
-            />
+            <Skeleton className="h-8 w-20 rounded-lg" />
           ) : (
             <p className="text-3xl font-semibold leading-none text-current">{card.value}</p>
           )}
         </div>
         <div className="mt-2 min-h-10">
           {showPlaceholder ? (
-            <div
-              className={cn(
-                "h-3 w-full max-w-[180px] rounded-full bg-muted/70",
-                isLoading && "animate-pulse",
-              )}
-            />
+            <Skeleton className="h-3 w-full max-w-[180px] rounded-full" />
           ) : (
             <p className="text-xs leading-5 text-muted-foreground">{card.description}</p>
           )}
         </div>
-        {!showPlaceholder && card.details && card.details.length > 0 ? (
+        {isLoading ? (
+          <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2" aria-hidden>
+            {Array.from({ length: 3 }, (_, index) => (
+              <div key={index} className="min-w-0 space-y-1">
+                <Skeleton className="h-2.5 w-12 rounded-full" />
+                <Skeleton className="h-4 w-8 rounded-md" />
+              </div>
+            ))}
+          </div>
+        ) : !showPlaceholder && card.details && card.details.length > 0 ? (
           <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2">
             {card.details.map((detail) => (
               <div key={detail.label} className="min-w-0">
@@ -703,8 +769,8 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
     <div className="mt-4 flex shrink-0 items-center justify-between border-t border-border pt-3 text-xs text-primary">
       {showPlaceholder ? (
         <>
-          <span className={cn("h-3 w-16 rounded-full bg-primary/20", isLoading && "animate-pulse")} />
-          <span className={cn("h-4 w-4 rounded-full bg-primary/20", isLoading && "animate-pulse")} />
+          <Skeleton className="h-3 w-16 rounded-full" />
+          <Skeleton className="h-4 w-4 rounded-full" />
         </>
       ) : (
         <>
@@ -717,25 +783,25 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
 
   const content = (
     <>
-      {isLocked ? (
-        <span className="absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-          {card.accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
-          {card.accessLoading ? "Checking" : "Locked"}
-        </span>
+      {isChecking || isLocked ? (
+        <CheckingStatusBadge
+          checking={isChecking}
+          className="absolute right-3 top-3 z-20 px-2 py-0.5 font-medium"
+        />
       ) : null}
       <div
         className={cn(
           "flex flex-1 flex-col",
-          isLocked && "pointer-events-none opacity-60 blur-[3px]",
+          isLocked && !card.accessLoading && "pointer-events-none opacity-60 blur-[3px]",
         )}
       >
         {cardBody}
         {cardFooter}
       </div>
-      {isLocked ? (
+      {isLocked && !card.accessLoading ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
-            {card.accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+            <Lock className="h-5 w-5" />
           </span>
         </div>
       ) : null}
@@ -748,14 +814,14 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
 
   if (isLocked) {
     return (
-      <div className={cn(className, "cursor-not-allowed")} aria-disabled="true">
+      <div className={cn(className, "cursor-not-allowed")} aria-disabled="true" aria-busy={isChecking}>
         {content}
       </div>
     )
   }
 
   return (
-    <Link href={card.href} className={className}>
+    <Link href={card.href} className={cn(className, isLoading && "pointer-events-none")} aria-busy={isLoading}>
       {content}
     </Link>
   )
@@ -774,10 +840,113 @@ function chartTotal(rows: ChartRow[]) {
   return rows.reduce((sum, row) => sum + row.value, 0)
 }
 
-function BoxLoader({ className }: { className?: string }) {
+function HorizontalBarsSkeleton({ rows = 4 }: { rows?: number }) {
+  const widths = ["w-[88%]", "w-[72%]", "w-[58%]", "w-[44%]", "w-[36%]"]
+
   return (
-    <div className={cn("flex min-h-40 flex-1 items-center justify-center", className)}>
-      <Loader2 className="h-8 w-8 animate-spin text-primary" role="status" aria-label="Loading" />
+    <div className="flex flex-1 flex-col justify-center gap-2.5 py-1" aria-hidden>
+      {Array.from({ length: rows }, (_, index) => (
+        <div key={index} className="grid grid-cols-[110px_1fr_44px] items-center gap-2">
+          <Skeleton className="h-3 w-full rounded-full" />
+          <Skeleton className={cn("h-2 rounded-full", widths[index % widths.length])} />
+          <Skeleton className="ml-auto h-3 w-8 rounded-full" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function SeverityOverviewSkeleton() {
+  return (
+    <div className="space-y-2" aria-hidden>
+      <Skeleton className="h-3 w-32 rounded-full" />
+      <div className="grid grid-cols-5 gap-1.5">
+        {Array.from({ length: 5 }, (_, index) => (
+          <Skeleton key={index} className="h-20 rounded-lg" />
+        ))}
+      </div>
+      <Skeleton className="h-3 w-36 rounded-full" />
+      <Skeleton className="h-4 w-full rounded-md" />
+      <div className="flex items-center justify-between border-t border-border pt-1.5">
+        <Skeleton className="h-3 w-20 rounded-full" />
+        <Skeleton className="h-4 w-10 rounded-md" />
+      </div>
+    </div>
+  )
+}
+
+function DonutChartSkeleton() {
+  return (
+    <div className="flex flex-col gap-2" aria-hidden>
+      <div className="grid items-center gap-3 sm:grid-cols-[104px_1fr]">
+        <Skeleton className="mx-auto h-24 w-24 rounded-full" />
+        <div className="space-y-2">
+          {Array.from({ length: 4 }, (_, index) => (
+            <div key={index} className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2">
+              <Skeleton className="h-2.5 w-2.5 rounded-full" />
+              <Skeleton className="h-3 w-full rounded-full" />
+              <Skeleton className="h-3 w-8 rounded-full" />
+              <Skeleton className="h-3 w-8 rounded-full" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-t border-border/50 pt-1.5">
+        <Skeleton className="h-3 w-20 rounded-full" />
+        <Skeleton className="h-3 w-10 rounded-full" />
+        <Skeleton className="h-3 w-10 rounded-full" />
+      </div>
+    </div>
+  )
+}
+
+function LeakExposureSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      {Array.from({ length: 3 }, (_, index) => (
+        <div key={index} className="space-y-1.5">
+          <div className="flex items-center justify-between gap-3">
+            <Skeleton className="h-4 w-28 rounded-full" />
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-4 w-10 rounded-md" />
+              <Skeleton className="h-3 w-8 rounded-full" />
+            </div>
+          </div>
+          <Skeleton className="h-2 w-full rounded-full" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function IntelMetricSkeleton() {
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-background/35 p-3" aria-hidden>
+      <Skeleton className="h-9 w-9 shrink-0 rounded-lg" />
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <Skeleton className="h-6 w-12 rounded-md" />
+        <Skeleton className="h-3 w-20 rounded-full" />
+      </div>
+      <Skeleton className="ml-auto hidden h-4 w-4 rounded-full 2xl:block" />
+    </div>
+  )
+}
+
+function SectorExposureSkeleton() {
+  return (
+    <div className="mt-3 space-y-2.5" aria-hidden>
+      <div className="grid grid-cols-[160px_1fr_70px] gap-3">
+        <Skeleton className="h-3 w-12 rounded-full" />
+        <span />
+        <Skeleton className="ml-auto h-3 w-16 rounded-full" />
+      </div>
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="grid grid-cols-[160px_1fr_70px] items-center gap-3">
+          <Skeleton className="h-3 w-full rounded-full" />
+          <Skeleton className="h-1.5 w-full rounded-full" />
+          <Skeleton className="ml-auto h-3 w-8 rounded-full" />
+        </div>
+      ))}
     </div>
   )
 }
@@ -845,6 +1014,7 @@ function ChartPanel({
   href,
   loading = false,
   contentClassName,
+  skeleton,
   children,
 }: {
   label: string
@@ -852,6 +1022,7 @@ function ChartPanel({
   href?: string
   loading?: boolean
   contentClassName?: string
+  skeleton?: ReactNode
   children: ReactNode
 }) {
   const className =
@@ -863,7 +1034,9 @@ function ChartPanel({
         <h4 className="truncate text-sm font-semibold text-foreground">{title}</h4>
         {href ? <ArrowRight className="ml-auto h-4 w-4 text-muted-foreground transition group-hover/chart:translate-x-0.5 group-hover/chart:text-primary" /> : null}
       </div>
-      <div className={cn("flex flex-1 flex-col justify-start", contentClassName)}>{loading ? <BoxLoader /> : children}</div>
+      <div className={cn("flex flex-1 flex-col justify-start", contentClassName)} aria-busy={loading}>
+        {loading ? skeleton ?? <HorizontalBarsSkeleton /> : children}
+      </div>
     </>
   )
 
@@ -1173,11 +1346,9 @@ type IntelMetric = {
 function IntelMetricStack({ rows, loading = false }: { rows: IntelMetric[]; loading?: boolean }) {
   if (loading) {
     return (
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2" aria-busy="true">
         {rows.map((row) => (
-          <div key={row.label} className="rounded-xl border border-border bg-background/35 p-3">
-            <BoxLoader className="min-h-16" />
-          </div>
+          <IntelMetricSkeleton key={row.label} />
         ))}
       </div>
     )
@@ -1213,11 +1384,11 @@ function SectorExposureTable({ rows, href, loading = false }: { rows: ChartRow[]
 
   if (loading) {
     return (
-      <div className="h-full rounded-xl border border-border bg-background/35 p-3">
+      <div className="h-full rounded-xl border border-border bg-background/35 p-3" aria-busy="true">
         <div className="flex items-center gap-2">
           <h4 className="text-sm font-semibold text-foreground">Sector Exposure</h4>
         </div>
-        <BoxLoader className="min-h-40" />
+        <SectorExposureSkeleton />
       </div>
     )
   }
@@ -1659,6 +1830,7 @@ function DashboardContent() {
                   href="/cubesight/findings"
                   loading={dashboardLoading}
                   contentClassName="pb-2"
+                  skeleton={<SeverityOverviewSkeleton />}
                 >
                   <SeverityOverviewChart rows={severityChartRows} />
                 </ChartPanel>
@@ -1668,6 +1840,7 @@ function DashboardContent() {
                   href="/cubesight/findings"
                   loading={dashboardLoading}
                   contentClassName="justify-center"
+                  skeleton={<DonutChartSkeleton />}
                 >
                   <IssueMixChart rows={issueTypeChartRows} />
                 </ChartPanel>
@@ -1695,6 +1868,7 @@ function DashboardContent() {
                   title="Leak Breakdown"
                   href="/cubex/leaks"
                   loading={leakCounts.isLoading}
+                  skeleton={<LeakExposureSkeleton />}
                 >
                   <LeakExposureChart rows={leakExposureRows} />
                 </ChartPanel>
@@ -1719,8 +1893,12 @@ function DashboardContent() {
                       <h4 className="text-sm font-semibold text-foreground">Attack Type Distribution</h4>
                       <ArrowRight className="ml-auto h-4 w-4 text-muted-foreground transition group-hover/leak-chart:translate-x-0.5 group-hover/leak-chart:text-primary" />
                     </div>
-                    <div className="mt-3">
-                      {landscapeLoading ? <BoxLoader className="min-h-40" /> : <HorizontalSignalChart rows={attackTypeRows} emptyLabel="No attack data available" />}
+                    <div className="mt-3" aria-busy={landscapeLoading}>
+                      {landscapeLoading ? (
+                        <HorizontalBarsSkeleton rows={4} />
+                      ) : (
+                        <HorizontalSignalChart rows={attackTypeRows} emptyLabel="No attack data available" />
+                      )}
                     </div>
                   </Link>
                   <SectorExposureTable rows={targetedIndustryRows} href="/cubeintel/threat-landscape" loading={landscapeLoading} />
