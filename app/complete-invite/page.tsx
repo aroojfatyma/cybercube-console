@@ -17,14 +17,25 @@ import { PhoneNumberField } from '@/components/phone-country-code-input'
 import { buildPhoneFieldsFromParts, getPhoneCountryOptions } from '@/lib/phone-utils'
 import {
   DEFAULT_PHONE_COUNTRY_CODE,
+  parseFullName,
   phoneFieldsFromUser,
 } from '@/lib/user-management-utils'
+import { joinUserNameParts } from '@/lib/user-display'
+
+function getNameFieldsFromFullName(fullName: string): { firstname: string; lastname?: string } {
+  const trimmed = fullName.trim()
+  const { firstname, lastname } = parseFullName(trimmed)
+  const last = lastname.trim()
+  return {
+    firstname: firstname.trim() || trimmed,
+    ...(last ? { lastname: last } : {}),
+  }
+}
 
 function buildCompleteInvitePayload(
   token: string,
   userInfo: {
-    firstname: string
-    lastname: string
+    fullName: string
     phoneCountryCode: string
     phoneNumber: string
     position: string
@@ -35,14 +46,15 @@ function buildCompleteInvitePayload(
   const phoneFields = buildPhoneFieldsFromParts(phoneCountryCode, phoneNumber)
   if (!phoneFields) return null
 
+  const { firstname, lastname } = getNameFieldsFromFullName(userInfo.fullName)
   const payload: Record<string, string> = {
     token,
-    firstname: userInfo.firstname.trim(),
-    lastname: userInfo.lastname.trim(),
+    firstname,
     phone: phoneFields.phone,
     phoneCountryCode: phoneFields.phoneCountryCode,
     phoneNumber: phoneFields.phoneNumber,
   }
+  if (lastname) payload.lastname = lastname
   if (userInfo.position.trim()) payload.position = userInfo.position.trim()
   const frontendBaseUrl = getFrontendBaseUrl()
   if (frontendBaseUrl) payload.frontendBaseUrl = frontendBaseUrl
@@ -55,8 +67,7 @@ function CompleteInviteContent() {
   const token = searchParams?.get('token') || null
   
   const [userInfo, setUserInfo] = useState({
-    firstname: '',
-    lastname: '',
+    fullName: '',
     phoneCountryCode: DEFAULT_PHONE_COUNTRY_CODE,
     phoneNumber: '',
     position: '',
@@ -148,10 +159,10 @@ function CompleteInviteContent() {
             phoneCountryCode: user.phoneCountryCode,
             phoneNumber: user.phoneNumber,
           })
+          const prefilledFullName = joinUserNameParts(user.firstname, user.lastname)
           setUserInfo((prev) => ({
             ...prev,
-            firstname: user.firstname?.trim() || prev.firstname,
-            lastname: user.lastname?.trim() || prev.lastname,
+            fullName: prefilledFullName || prev.fullName,
             phoneCountryCode: phoneFields.phoneNumber ? phoneFields.phoneCountryCode : prev.phoneCountryCode,
             phoneNumber: phoneFields.phoneNumber || prev.phoneNumber,
           }))
@@ -172,35 +183,20 @@ function CompleteInviteContent() {
   const handleSubmitUserInfo = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const firstname = userInfo.firstname.trim()
-    const lastname = userInfo.lastname.trim()
+    const fullName = userInfo.fullName.trim()
     const phoneNumber = userInfo.phoneNumber.trim()
 
-    // Validate firstname
-    if (!firstname) {
-      toast.error('Please enter your first name')
+    if (!fullName) {
+      toast.error('Full name is required')
       return
     }
-    if (firstname.length < 2) {
-      toast.error('First name must be at least 2 characters')
-      return
-    }
+    const { firstname, lastname } = getNameFieldsFromFullName(fullName)
     if (firstname.length > 100) {
-      toast.error('First name must be 100 characters or less')
+      toast.error('Name is too long (first part must be 100 characters or less)')
       return
     }
-
-    // Validate lastname
-    if (!lastname) {
-      toast.error('Please enter your last name')
-      return
-    }
-    if (lastname.length < 2) {
-      toast.error('Last name must be at least 2 characters')
-      return
-    }
-    if (lastname.length > 100) {
-      toast.error('Last name must be 100 characters or less')
+    if (lastname && lastname.length > 100) {
+      toast.error('Name is too long (last part must be 100 characters or less)')
       return
     }
 
@@ -557,9 +553,9 @@ function CompleteInviteContent() {
               }
             }
             
-            // Get firstname and lastname from form (userInfo)
-            userPostPayload.firstname = userInfo.firstname.trim()
-            userPostPayload.lastname = userInfo.lastname.trim()
+            const { firstname, lastname } = getNameFieldsFromFullName(userInfo.fullName)
+            userPostPayload.firstname = firstname
+            if (lastname) userPostPayload.lastname = lastname
             
             // Use access token from verify response if available, otherwise try to get from storage
             const userPostResponse = await apiClient.post('/users', userPostPayload)
@@ -887,30 +883,17 @@ function CompleteInviteContent() {
                 ) : step === 'user-info' ? (
                   <form onSubmit={handleSubmitUserInfo} className="flex min-h-0 flex-1 flex-col space-y-4 overflow-auto">
                     <div className="space-y-2">
-                      <Label htmlFor="firstname">First Name *</Label>
+                      <Label htmlFor="fullName">Full Name *</Label>
                       <Input
-                        id="firstname"
+                        id="fullName"
                         type="text"
-                        placeholder="Enter your first name"
-                        value={userInfo.firstname}
-                        onChange={(e) => setUserInfo({ ...userInfo, firstname: e.target.value })}
+                        placeholder="Full name"
+                        value={userInfo.fullName}
+                        onChange={(e) => setUserInfo({ ...userInfo, fullName: e.target.value })}
                         disabled={isLoading}
                         className="h-11 bg-background/50 border-border/50"
                         required
                         autoFocus
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="lastname">Last Name *</Label>
-                      <Input
-                        id="lastname"
-                        type="text"
-                        placeholder="Enter your last name"
-                        value={userInfo.lastname}
-                        onChange={(e) => setUserInfo({ ...userInfo, lastname: e.target.value })}
-                        disabled={isLoading}
-                        className="h-11 bg-background/50 border-border/50"
-                        required
                       />
                     </div>
                     <div className="space-y-2">

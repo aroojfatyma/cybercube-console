@@ -16,7 +16,6 @@ import { Calendar, Globe, Loader2, RefreshCw, Search, X } from "lucide-react"
 import ArticlePanel from "@/components/news/article-panel"
 import { CubeIntelPageHeader } from "@/components/cubeintel-page-header"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
-import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
 import { fetchWithAuth } from "@/lib/utils"
 import {
@@ -463,14 +462,13 @@ export default function NewsIntelligencePage() {
 
   const prefetchArticleContent = useCallback((link: string) => {
     try {
-      fetch(`/api/news/article?url=${encodeURIComponent(link)}`).catch(() => {})
+      fetchWithAuth(`/api/news/article?url=${encodeURIComponent(link)}`).catch(() => {})
     } catch {
       // ignore
     }
   }, [])
 
   return (
-    <CubeIntelEditorialGuard>
     <div className="space-y-6">
       <CubeIntelPageHeader
         title="News Intelligence"
@@ -801,6 +799,5 @@ export default function NewsIntelligencePage() {
         <ArticlePanel article={selectedArticle} onClose={() => setSelectedArticle(null)} />
       )}
     </div>
-    </CubeIntelEditorialGuard>
   )
 }

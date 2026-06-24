@@ -4,6 +4,10 @@ import { useMemo } from "react"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { usePermissions } from "@/hooks/use-permissions"
+import {
+  internalCanManageAdversaryClaims,
+  internalCanSyncNews,
+} from "@/lib/cubeintel-rbac"
 
 export function useCubeIntelRbac() {
   const {
@@ -22,11 +26,9 @@ export function useCubeIntelRbac() {
       isInternalActor: isInternalUser,
       isClientActor: isClientUser,
       canViewCubeIntel: canAccessPlatform("CUBEINTEL"),
-      /** Editorial modules (claims, news) — internal only. */
-      canViewEditorial: isInternalUser && canAccessPlatform("CUBEINTEL"),
       canManageAdversaryClaims:
-        isInternalUser && can("CubeIntel", "Adversary Claims", "Manage claims"),
-      canSyncNews: isInternalUser && can("CubeIntel", "News", "Sync news"),
+        isInternalUser && internalCanManageAdversaryClaims(internalPermissions),
+      canSyncNews: isInternalUser && internalCanSyncNews(internalPermissions),
       canManageIntegrations:
         (isInternalUser && can("CubeIntel", "Integrations", "Manage integrations")) ||
         (isClientUser && clientPermissions.has("manage_integrations_keys")),

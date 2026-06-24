@@ -139,52 +139,51 @@ function domainSelectionKeys(domain: ScopeDomainRow): { id: number | null; hostn
   return { id, hostname }
 }
 
-/** When an org is selected, select all of its domains (at least one when any exist). */
-function syncDomainSelectionForOrg(
+/** Derive domain selection from selected organizations (domains are not toggled independently). */
+function syncDomainsWithSelectedOrgs(
   domains: ScopeDomainRow[],
-  orgId: number,
-  orgSelected: boolean,
-  domainIds: number[],
-  domainHostnames: string[],
+  selectedOrgIds: number[],
+  allOrgIds: number[] = [],
 ): { domainIds: number[]; domainHostnames: string[] } {
-  const orgDomains = getDomainsForOrganization(domains, orgId)
-  if (!orgSelected) {
-    const removeIds = new Set<number>()
-    const removeHostnames = new Set<string>()
-    for (const d of orgDomains) {
+  const domainIds: number[] = []
+  const domainHostnames: string[] = []
+  const seenIds = new Set<number>()
+  const seenHostnames = new Set<string>()
+  const selectedOrgSet = new Set(selectedOrgIds)
+
+  for (const orgId of selectedOrgIds) {
+    for (const d of getDomainsForOrganization(domains, orgId)) {
       const { id, hostname } = domainSelectionKeys(d)
-      if (id != null) removeIds.add(id)
-      if (hostname) removeHostnames.add(hostname)
-    }
-    return {
-      domainIds: domainIds.filter((id) => !removeIds.has(id)),
-      domainHostnames: domainHostnames.filter((h) => !removeHostnames.has(h)),
-    }
-  }
-
-  const ids = [...domainIds]
-  const hostnames = [...domainHostnames]
-  for (const d of orgDomains) {
-    const { id, hostname } = domainSelectionKeys(d)
-    if (id != null) {
-      if (!ids.includes(id)) ids.push(id)
-    } else if (hostname && !hostnames.includes(hostname)) {
-      hostnames.push(hostname)
+      if (id != null && !seenIds.has(id)) {
+        seenIds.add(id)
+        domainIds.push(id)
+      } else if (hostname && !seenHostnames.has(hostname)) {
+        seenHostnames.add(hostname)
+        domainHostnames.push(hostname)
+      }
     }
   }
 
-  const hasSelectedForOrg = orgDomains.some((d) => {
-    const { id, hostname } = domainSelectionKeys(d)
-    return (id != null && ids.includes(id)) || (hostname.length > 0 && hostnames.includes(hostname))
-  })
-  if (orgDomains.length > 0 && !hasSelectedForOrg) {
-    const first = orgDomains[0]
-    const { id, hostname } = domainSelectionKeys(first)
-    if (id != null) ids.push(id)
-    else if (hostname) hostnames.push(hostname)
+  const allOrgsSelected =
+    allOrgIds.length > 0 &&
+    selectedOrgIds.length === allOrgIds.length &&
+    allOrgIds.every((id) => selectedOrgSet.has(id))
+
+  if (allOrgsSelected || (selectedOrgIds.length > 0 && allOrgIds.length === 0)) {
+    for (const d of domains) {
+      if (resolveDomainOrgNumericId(d) != null) continue
+      const { id, hostname } = domainSelectionKeys(d)
+      if (id != null && !seenIds.has(id)) {
+        seenIds.add(id)
+        domainIds.push(id)
+      } else if (hostname && !seenHostnames.has(hostname)) {
+        seenHostnames.add(hostname)
+        domainHostnames.push(hostname)
+      }
+    }
   }
 
-  return { domainIds: ids, domainHostnames: hostnames }
+  return { domainIds, domainHostnames }
 }
 
 function normalizeOrganizationIdsList(values: Iterable<unknown>): number[] {
@@ -536,14 +535,13 @@ export default function GlobalUsersPage() {
   ])
   const [scopeOrgSearch, setScopeOrgSearch] = useState("")
   const [selectedOrgIds, setSelectedOrgIds] = useState<number[]>([])
-  const [selectedDomainIds, setSelectedDomainIds] = useState<number[]>([])
-  const [selectedDomainHostnames, setSelectedDomainHostnames] = useState<string[]>([])
   const [subscriptionDetails, setSubscriptionDetails] = useState<any>(null)
   const [subscriptionOrgs, setSubscriptionOrgs] = useState<any[]>([])
   const [subscriptionDomains, setSubscriptionDomains] = useState<any[]>([])
   const [isLoadingSubscriptionDetails, setIsLoadingSubscriptionDetails] = useState(false)
   const latestSubscriptionDetailsIdRef = useRef<string | null>(null)
   const preserveScopeSelectionOnNextFetchRef = useRef(false)
+  const editPrefillUserRef = useRef<User | null>(null)
   const pendingAssignedModuleAccessRef = useRef<Array<{ product: string; subModules: string[] }> | null>(null)
   const [userSeatsBalance, setUserSeatsBalance] = useState<number | null>(null)
   const [isLoadingSeatsBalance, setIsLoadingSeatsBalance] = useState(false)
@@ -588,6 +586,11 @@ export default function GlobalUsersPage() {
   const selectedVisibleOrgIds = useMemo(
     () => selectedOrgIds.filter((id) => subscriptionOrgNumericIds.includes(id)),
     [selectedOrgIds, subscriptionOrgNumericIds],
+  )
+
+  const { domainIds: selectedDomainIds, domainHostnames: selectedDomainHostnames } = useMemo(
+    () => syncDomainsWithSelectedOrgs(subscriptionDomains, selectedOrgIds, subscriptionOrgNumericIds),
+    [subscriptionDomains, selectedOrgIds, subscriptionOrgNumericIds],
   )
 
   useEffect(() => {
@@ -706,6 +709,7 @@ export default function GlobalUsersPage() {
   }, [isEditMode, clientRole, clientDrafts])
 
   const resetWizard = () => {
+    editPrefillUserRef.current = null
     setUserType("")
     setStepIndex(0)
     // Reset client subscription to first active or POC (both allow invite), or any subscription
@@ -720,8 +724,6 @@ export default function GlobalUsersPage() {
     setInternalSubscriptionId("")
     // Reset scope selections and module access
     setSelectedOrgIds([])
-    setSelectedDomainIds([])
-    setSelectedDomainHostnames([])
     setSubscriptionDetails(null)
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
@@ -866,22 +868,10 @@ export default function GlobalUsersPage() {
           if (flatDomains.length > 0) {
             setSubscriptionDomains(flatDomains)
             if (!preserveScopeSelection) {
-              setSelectedOrgIds(
-                normalizeOrganizationIdsList(
-                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-                ),
+              const allOrgIds = normalizeOrganizationIdsList(
+                orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
               )
-              setSelectedDomainIds(
-                flatDomains
-                  .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
-                  .filter((n): n is number => n != null),
-              )
-              setSelectedDomainHostnames(
-                flatDomains
-                  .filter((d) => resolveDomainNumericId(d as Record<string, unknown>) == null)
-                  .map((d) => d.domain.trim().toLowerCase())
-                  .filter(Boolean),
-              )
+              setSelectedOrgIds(allOrgIds)
             }
             domainsHydratedFromSubscriptionOrgs = true
           } else {
@@ -892,8 +882,6 @@ export default function GlobalUsersPage() {
                   orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
                 ),
               )
-              setSelectedDomainIds([])
-              setSelectedDomainHostnames([])
             }
           }
 
@@ -906,15 +894,10 @@ export default function GlobalUsersPage() {
               }))
               setSubscriptionDomains(domains)
               if (!preserveScopeSelection) {
-                setSelectedOrgIds(
-                  normalizeOrganizationIdsList(
-                    orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-                  ),
+                const allOrgIds = normalizeOrganizationIdsList(
+                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
                 )
-                setSelectedDomainIds([])
-                setSelectedDomainHostnames(
-                  domains.map((d) => d.domain.trim().toLowerCase()).filter(Boolean),
-                )
+                setSelectedOrgIds(allOrgIds)
               }
             }
           }
@@ -997,6 +980,7 @@ export default function GlobalUsersPage() {
 
   // Load subscription payload (includes linked organizations); used for org/domain scope for client and internal invites
   useEffect(() => {
+    if (isEditMode && isLoadingEditPrefill) return
     const subscriptionId =
       userType === "client" ? clientSubscriptionId : userType === "internal" ? internalSubscriptionId : null
     if (subscriptionId) {
@@ -1005,21 +989,29 @@ export default function GlobalUsersPage() {
       setSubscriptionDetails(null)
       setSubscriptionOrgs([])
       setSubscriptionDomains([])
-      setSelectedOrgIds([])
-      setSelectedDomainIds([])
-      setSelectedDomainHostnames([])
-      setModuleBindings({})
+      if (!isEditMode || !isLoadingEditPrefill) {
+        setSelectedOrgIds([])
+        setModuleBindings({})
+      }
     }
-  }, [userType, clientSubscriptionId, internalSubscriptionId, fetchSubscriptionDetails])
+  }, [
+    userType,
+    clientSubscriptionId,
+    internalSubscriptionId,
+    fetchSubscriptionDetails,
+    isEditMode,
+    isLoadingEditPrefill,
+  ])
 
   // Fetch user seats balance when subscription changes
   useEffect(() => {
+    if (isEditMode && isLoadingEditPrefill) return
     if (userType === "client" && clientSubscriptionId) {
       fetchUserSeatsBalance(clientSubscriptionId)
     } else {
       setUserSeatsBalance(null)
     }
-  }, [clientSubscriptionId, userType, fetchUserSeatsBalance])
+  }, [clientSubscriptionId, userType, fetchUserSeatsBalance, isEditMode, isLoadingEditPrefill])
 
   // Trim invite drafts when seat balance drops (e.g. after subscription change).
   useEffect(() => {
@@ -1059,6 +1051,7 @@ export default function GlobalUsersPage() {
         const user = userRes.error ? null : (userRes.data as Record<string, unknown>)
         const bindings = bindingsRes.error || !Array.isArray(bindingsRes.data) ? [] : (bindingsRes.data as Array<{ scopeType: string; scopeId: number; roleClient?: string }>)
         if (!user) return
+        const listUser = editPrefillUserRef.current
         const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
         const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
         if (isInternal) {
@@ -1109,7 +1102,11 @@ export default function GlobalUsersPage() {
           setClientDesignation((user.position as string) ?? '')
           const subBinding = bindings.find((b) => b.scopeType === 'subscription')
           const roleClient = subBinding?.roleClient as string | undefined
-          const resolvedClientRole = roleClientToDisplay[roleClient ?? ''] ?? 'View-Only'
+          const resolvedClientRole =
+            roleClientToDisplay[roleClient ?? ''] ??
+            (listUser?.role === 'View-Only' || listUser?.role === 'Custom' || listUser?.role === 'Admin'
+              ? listUser.role
+              : 'View-Only')
           setClientRole(resolvedClientRole)
           const rawClientOverrides = user.clientPermissionOverrides as ClientPermissionOverrides | null | undefined
           setClientPermissionOverrides(sanitizeClientPermissionOverrides(resolvedClientRole, rawClientOverrides))
@@ -1120,23 +1117,31 @@ export default function GlobalUsersPage() {
           pendingAssignedModuleAccessRef.current = Array.isArray(assignedModuleAccess)
             ? assignedModuleAccess
             : null
-          if (subBinding) {
-            const subId = subBinding.scopeId
+          // Invited users may not have a subscription binding until they complete registration;
+          // fall back to scopeId from the user list (sourced from pending invite).
+          const subscriptionScopeId = subBinding?.scopeId ?? listUser?.scopeId ?? null
+          const orgIdsFromBindings = normalizeOrganizationIdsList(
+            bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId),
+          )
+          const hasExplicitScopeBindings = orgIdsFromBindings.length > 0
+          if (subscriptionScopeId != null) {
+            const subId = subscriptionScopeId
             const sub = subscriptions.find((s) => String(s.id) === String(subId))
-            preserveScopeSelectionOnNextFetchRef.current = true
+            preserveScopeSelectionOnNextFetchRef.current = hasExplicitScopeBindings
             setEditOriginalClientSubscriptionId(subId)
             setClientSubscriptionId(subId)
-            setClientSubscription(sub?.name ?? '')
-            setSelectedOrgIds(
-              normalizeOrganizationIdsList(bindings.filter((b) => b.scopeType === 'organization').map((b) => b.scopeId)),
-            )
-            setSelectedDomainIds(bindings.filter((b) => b.scopeType === 'domain').map((b) => b.scopeId))
+            setClientSubscription(sub?.name ?? listUser?.subscription ?? '')
+            if (hasExplicitScopeBindings) {
+              setSelectedOrgIds(orgIdsFromBindings)
+            } else {
+              setSelectedOrgIds([])
+            }
           } else {
+            preserveScopeSelectionOnNextFetchRef.current = false
             setEditOriginalClientSubscriptionId('')
             setClientSubscriptionId('')
             setClientSubscription('')
             setSelectedOrgIds([])
-            setSelectedDomainIds([])
           }
           const apiProfiles = Array.isArray(user.socialProfiles)
             ? (user.socialProfiles as SocialProfile[])
@@ -1547,11 +1552,18 @@ export default function GlobalUsersPage() {
   }, [userToResendInvite, fetchUsers, invalidateUsersCache, resendInvitationFallback])
 
   const openEditUser = useCallback((user: User) => {
+    editPrefillUserRef.current = user
     latestSubscriptionDetailsIdRef.current = null
+    preserveScopeSelectionOnNextFetchRef.current = false
     setSubscriptionOrgs([])
     setSubscriptionDomains([])
     setSubscriptionDetails(null)
     setIsLoadingSubscriptionDetails(true)
+    setIsLoadingEditPrefill(true)
+    setClientSubscription('')
+    setClientSubscriptionId('')
+    setSelectedOrgIds([])
+    setEditOriginalClientSubscriptionId('')
     setEditingUser(user)
     setUserType((user.type ?? "").toString().toLowerCase().includes("internal") ? "internal" : "client")
     setStepIndex(0)
@@ -1691,7 +1703,7 @@ export default function GlobalUsersPage() {
     }
     const orgIdsForDomains =
       selectedOrgIdsForScope.length > 0 ? selectedOrgIdsForScope : allOrgIds
-    let domainIdsForBindings = [...selectedDomainIds]
+    const domainIdsForBindings = [...selectedDomainIds]
     if (domainIdsForBindings.length === 0 && orgIdsForDomains.length > 0) {
       const seen = new Set<number>()
       for (const orgId of orgIdsForDomains) {
@@ -1717,25 +1729,11 @@ export default function GlobalUsersPage() {
     subscriptionDomains,
   ])
 
-  const handleOrganizationScopeToggle = useCallback(
-    (orgId: number, checked: boolean) => {
-      setSelectedOrgIds((prev) =>
-        checked ? (prev.includes(orgId) ? prev : [...prev, orgId]) : prev.filter((id) => id !== orgId),
-      )
-      setSelectedDomainIds((prevIds) => {
-        const next = syncDomainSelectionForOrg(
-          subscriptionDomains,
-          orgId,
-          checked,
-          prevIds,
-          selectedDomainHostnames,
-        )
-        setSelectedDomainHostnames(next.domainHostnames)
-        return next.domainIds
-      })
-    },
-    [subscriptionDomains, selectedDomainHostnames],
-  )
+  const handleOrganizationScopeToggle = useCallback((orgId: number, checked: boolean) => {
+    setSelectedOrgIds((prev) =>
+      checked ? (prev.includes(orgId) ? prev : [...prev, orgId]) : prev.filter((id) => id !== orgId),
+    )
+  }, [])
 
   const buildRequestedModules = useCallback(() => {
     return subscriptionModuleOptions
@@ -2829,8 +2827,6 @@ export default function GlobalUsersPage() {
                           const selected = subscriptions.find((sub) => sub.name === value)
                           setClientSubscriptionId(selected?.id ?? "")
                           setSelectedOrgIds([])
-                          setSelectedDomainIds([])
-                          setSelectedDomainHostnames([])
                         }}
                         subscriptions={subscriptions}
                         isLoading={isLoadingSubscriptions}
@@ -2906,8 +2902,11 @@ export default function GlobalUsersPage() {
                             </AccordionContent>
                           </AccordionItem>
                           <AccordionItem value="domains" className="min-w-0">
-                            <AccordionTrigger className="min-w-0 text-left [&>span]:break-words">Domains</AccordionTrigger>
+                            <AccordionTrigger className="min-w-0 text-left [&>span]:wrap-break-word">Domains</AccordionTrigger>
                             <AccordionContent>
+                              <p className="mb-2 text-xs text-muted-foreground">
+                                Domains are selected automatically when you select an organization.
+                              </p>
                               {isLoadingSubscriptionDetails ? (
                                 <div className="flex items-center justify-center p-4">
                                   <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -2927,37 +2926,13 @@ export default function GlobalUsersPage() {
                                         ? selectedDomainIds.includes(domainIdNum)
                                         : selectedDomainHostnames.includes(hostnameKey)
                                     return (
-                                      <label
+                                      <div
                                         key={domainKey}
-                                        className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug cursor-pointer hover:bg-muted/20"
+                                        className="flex items-start gap-3 rounded-md border border-border/60 bg-muted/10 px-3 py-2 text-sm leading-snug"
                                       >
-                                        <Checkbox
-                                          checked={isSelected}
-                                          onCheckedChange={(checked) => {
-                                            if (domainIdNum != null) {
-                                              if (checked) {
-                                                setSelectedDomainIds((prev) =>
-                                                  prev.includes(domainIdNum) ? prev : [...prev, domainIdNum],
-                                                )
-                                              } else {
-                                                setSelectedDomainIds((prev) => prev.filter((id) => id !== domainIdNum))
-                                              }
-                                              return
-                                            }
-                                            if (!hostnameKey) return
-                                            if (checked) {
-                                              setSelectedDomainHostnames((prev) =>
-                                                prev.includes(hostnameKey) ? prev : [...prev, hostnameKey],
-                                              )
-                                            } else {
-                                              setSelectedDomainHostnames((prev) =>
-                                                prev.filter((h) => h !== hostnameKey),
-                                              )
-                                            }
-                                          }}
-                                        />
-                                        <span className="min-w-0 break-words">{domainName}</span>
-                                      </label>
+                                        <Checkbox checked={isSelected} disabled aria-readonly />
+                                        <span className="min-w-0 wrap-break-word text-muted-foreground">{domainName}</span>
+                                      </div>
                                     )
                                   })}
                                 </div>

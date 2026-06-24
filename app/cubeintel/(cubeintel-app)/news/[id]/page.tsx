@@ -17,7 +17,6 @@ import { fetchWithAuth } from "@/lib/utils"
 import { NEWS_PLACEHOLDER_IMAGE_ROUTE } from "@/lib/news-placeholder-image"
 import { NewsAiTagsPanel, type NewsAiTags } from "@/components/news/news-ai-tags"
 import { sanitizeArticleHtml } from "@/lib/news-html-sanitizer"
-import { CubeIntelEditorialGuard } from "@/components/cubeintel/cubeintel-permission-guard"
 
 interface NewsItem {
   id: string
@@ -84,7 +83,7 @@ function NewsArticlePageContent() {
       }
 
       try {
-        const response = await fetch(`/api/news/item?id=${encodeURIComponent(id)}`)
+        const response = await fetchWithAuth(`/api/news/item?id=${encodeURIComponent(id)}`)
         if (!response.ok) {
           setLoading(false)
           return
@@ -103,7 +102,7 @@ function NewsArticlePageContent() {
         if (currentTextLength < 500) {
           setLoadingContent(true)
           try {
-            const contentResponse = await fetch(
+            const contentResponse = await fetchWithAuth(
               `/api/news/article?url=${encodeURIComponent(foundArticle.link)}`
             )
             if (contentResponse.ok) {
@@ -383,9 +382,5 @@ function NewsArticlePageContent() {
 }
 
 export default function NewsArticlePage() {
-  return (
-    <CubeIntelEditorialGuard>
-      <NewsArticlePageContent />
-    </CubeIntelEditorialGuard>
-  )
+  return <NewsArticlePageContent />
 }

@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useToast } from "@/components/ui/use-toast"
+import { toast, useToast } from "@/components/ui/use-toast"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { cn, getAuthToken } from "@/lib/utils"
@@ -60,6 +60,7 @@ import {
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { isValidEmail } from "@/app/cubex/(cubex-app)/workspace/utils/finding-validators"
 import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
+import { WhitelistingPanel } from "./components/WhitelistingPanel"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
 
@@ -716,6 +717,12 @@ const identifierSections: IdentifierSection[] = [
     description: "Manage brand logos for detection.",
     subsections: ["Logo Variants"],
   },
+  {
+    label: "Whitelisting",
+    icon: CheckCircle,
+    description: "Trusted profiles, domains, and keywords excluded from detection.",
+    subsections: [],
+  },
 ]
 
 const IDENTIFIER_INCIDENT_TYPE_KEYS = [
@@ -1174,6 +1181,7 @@ export default function IdentifiersPage() {
     return out
   }, [])
 
+  const isWhitelisting = activeSection === "Whitelisting"
   const isVvip = activeType === "vvip-impersonation"
   const isBrandImpersonation = activeType === "brand-impersonation"
   const isSentimentAnalysis = activeType === "sentiment-analysis"
@@ -2599,6 +2607,15 @@ export default function IdentifiersPage() {
           sectionStatusByLabel={sectionStatusByLabel}
         />
 
+        {isWhitelisting ? (
+          <WhitelistingPanel
+            organizations={organizations}
+            availableOrganizations={availableOrganizations}
+            selectedOrganizations={selectedOrganizations}
+            isInternalUser={isInternalUser}
+            isProfileResolved={isProfileResolved}
+          />
+        ) : (
         <Card className="border-border/70 bg-card/70 h-full flex flex-col">
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -3668,6 +3685,7 @@ export default function IdentifiersPage() {
             )}
           </CardContent>
         </Card>
+        )}
       </div>
 
       <Dialog
