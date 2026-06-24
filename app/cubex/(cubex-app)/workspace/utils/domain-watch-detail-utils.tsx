@@ -60,7 +60,13 @@ export function getDomainWatchDetailContext(finding: RecordLike | null, domainDe
     domainWords: pickArray(domainDetails?.domainWords, domainDetails?.domain_words, snippet?.domainWords, snippet?.domain_words, snippet?.rawJson && typeof snippet.rawJson === "object" ? (snippet.rawJson as RecordLike).domain_words : undefined),
     tags: pickArray(
       (finding?.metadata as RecordLike | undefined)?.tags,
+      finding?.tags,
       domainDetails?.tags,
+    ).map(String),
+    sourceTags: pickArray(
+      finding?.sourceTags,
+      domainDetails?.sourceTags,
+      domainDetails?.source_tags,
       snippet?.tags,
     ).map(String),
     firstSeen: pickString(finding?.firstSeen, domainDetails?.firstSeen, domainDetails?.first_seen, snippet?.firstSeen),
