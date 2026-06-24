@@ -336,23 +336,45 @@ export function FindingDetailPanel({
                 </>
               )}
 
+              {isDomainWatch && domainContext && domainContext.sourceTags.length > 0 && (
+                <Card className="border border-border bg-card/60">
+                  <CardHeader className="space-y-1">
+                    <CardTitle className="text-base">Domain Tags</CardTitle>
+                    <p className="text-xs text-muted-foreground">Imported from domain discovery</p>
+                  </CardHeader>
+                  <CardContent className="flex flex-wrap gap-2">
+                    {domainContext.sourceTags.map((tag) => (
+                      <Badge key={tag} variant="secondary" className="font-mono text-[11px]">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+
               <Card className="border border-border bg-card/60">
                 <CardHeader className="space-y-1">
-                  <CardTitle className="text-base">Tags</CardTitle>
+                  <CardTitle className="text-base">{isDomainWatch ? "CubeX Tags" : "Tags"}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex flex-wrap gap-2">
                   {(() => {
                     const tags = (
-                      Array.isArray(finding.metadata?.tags)
-                        ? finding.metadata.tags
-                        : Array.isArray(finding.tags)
-                          ? finding.tags
-                          : []
+                      isDomainWatch && domainContext
+                        ? domainContext.tags
+                        : Array.isArray(finding.metadata?.tags)
+                          ? finding.metadata.tags
+                          : Array.isArray(finding.tags)
+                            ? finding.tags
+                            : []
                     )
                       .map((tag: unknown) => String(tag || "").trim())
                       .filter((tag: string) => tag.length > 0)
                     if (tags.length === 0) {
-                      return <span className="text-xs text-muted-foreground">No tags</span>
+                      return (
+                        <span className="text-xs text-muted-foreground">
+                          {isDomainWatch ? "No CubeX tags" : "No tags"}
+                        </span>
+                      )
                     }
                     return tags.map((tag: string) => (
                       <Badge key={tag} variant="outline" className="gap-1">

@@ -12,6 +12,13 @@ import { getOrgIdsToFetch, getNumericOrgId } from "@/lib/cubex-org-ids"
 import { getSafeDate, formatDate, normalizeStatus, normalizeSeverity } from "@/lib/finding-utils"
 import { normalizeReportedBy } from "@/app/cubex/(cubex-app)/workspace/utils/reported-by"
 
+function normalizeStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((value) => String(value ?? "").trim())
+    .filter((value) => value.length > 0)
+}
+
 function parseDomainSnippet(domain: Record<string, unknown>): Record<string, unknown> {
   const raw = domain.snippet
   if (raw == null || raw === "") return {}
@@ -176,8 +183,9 @@ function transformDomainWatchRecord(
   const domainName = String(domain.domain || domain.hostname || domainUrl.replace(/^https?:\/\//, "").split("/")[0] || "")
   const domainTitle = String(domain.title || domain.type || domainName || "Impersonated Domain")
   const evidenceText = String(domain.description || domain.summary || domain.evidence || "No description available")
-  const tags = (domain.tags as unknown[]) || (domain.metadata as Record<string, unknown> | undefined)?.tags || []
   const snippet = parseDomainSnippet(domain)
+  const platformTags = normalizeStringArray(domain.tags ?? (domain.metadata as Record<string, unknown> | undefined)?.tags)
+  const sourceTags = normalizeStringArray(domain.sourceTags ?? domain.source_tags ?? snippet.tags)
   const riskScore = resolveRiskScore(domain, snippet)
   const scoreBreakdown = resolveScoreBreakdown(domain, snippet, riskScore)
 
@@ -211,8 +219,9 @@ function transformDomainWatchRecord(
     metadata: {
       platform: String(domain.platform || "Web"),
       type: String(domain.type || "Impersonated Domain"),
-      tags: Array.isArray(tags) ? tags.map(String) : [],
+      tags: platformTags,
     },
+    sourceTags,
     notes: String(domain.notes || domain.analystNotes || ""),
     reportedBy: normalizeReportedBy(domain.reportedBy),
     organization: org ? { id: org.id, name: org.name } : undefined,
@@ -251,6 +260,7 @@ export type DomainWatchFinding = {
     type: string
     tags: string[]
   }
+  sourceTags: string[]
   notes: string
   reportedBy: string
   organization?: {
