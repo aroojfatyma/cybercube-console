@@ -161,7 +161,7 @@ export function HostnameQueryFormDialog({
               id="query-name"
               value={queryName}
               onChange={(event) => setQueryName(event.target.value)}
-              placeholder="e.g. Khaleeji Brand Watch"
+              placeholder="e.g. Brand Watch Query"
             />
           </div>
 
