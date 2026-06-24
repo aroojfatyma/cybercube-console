@@ -2625,7 +2625,7 @@ export default function IdentifiersPage() {
                 <CardTitle className="text-2xl">{isHostnameQueriesTab ? "Hostname Queries" : activeConfig.label}</CardTitle>
                 <p className="text-sm text-muted-foreground">
                   {isHostnameQueriesTab
-                    ? "Create and manage urlscan discovery queries. Results flow to Workspace → Domain Watch for review."
+                    ? "Create and manage hostname discovery queries. Results flow to Workspace → Domain Watch for review."
                     : activeConfig.description}
                 </p>
                 {isSentimentAnalysis && (isInternalUser || isClientUser) ? (
@@ -2717,7 +2717,7 @@ export default function IdentifiersPage() {
                 </TooltipTrigger>
                 <TooltipContent side="right" align="center" sideOffset={8} className="max-w-[280px]">
                   {isHostnameQueriesTab
-                    ? "Scan frequency defines how often hostname discovery queries run on urlscan. Use every hour for critical coverage, daily or weekly for routine monitoring, and monthly for lighter checks."
+                    ? "Scan frequency defines how often hostname discovery queries run. Use every hour for critical coverage, daily or weekly for routine monitoring, and monthly for lighter checks."
                     : "Scan frequency defines how often identifiers are checked. Use every hour for critical coverage, daily or weekly for routine monitoring, monthly for lighter checks, and custom for precision timing."}
                 </TooltipContent>
               </Tooltip>

@@ -220,12 +220,12 @@ export function buildDomainDiscoveryRunToast(
   if (total === 0 && pending === 0) {
     return {
       title: "No results",
-      description: `"${label}" finished with no matching domains on urlscan.`,
+      description: `"${label}" finished with no matching domains.`,
     }
   }
 
   if (pending > 0) {
-    const detailParts = [`${total} found on urlscan`, `${pending} sent to Domain Watch`]
+    const detailParts = [`${total} domain${total === 1 ? "" : "s"} found`, `${pending} sent to Domain Watch`]
     if (duplicates > 0) {
       detailParts.push(`${duplicates} duplicate${duplicates === 1 ? "" : "s"}`)
     } else if (newResults > pending) {
