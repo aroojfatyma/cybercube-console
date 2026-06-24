@@ -264,12 +264,15 @@ export function HostnameQueryFormDialog({
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-lg border border-border/70 px-3 py-2">
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-border/70 px-3 py-3">
             <div>
               <p className="text-sm font-medium">Only apex domains</p>
-              <p className="text-xs text-muted-foreground">Adds tags:apexdomain to the urlscan query</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Restricts results to apex domains using the{" "}
+                <span className="font-mono text-[11px] text-foreground/80">tags:apexdomain</span> filter.
+              </p>
             </div>
-            <Switch checked={apexDomainsOnly} onCheckedChange={setApexDomainsOnly} />
+            <Switch checked={apexDomainsOnly} onCheckedChange={setApexDomainsOnly} className="shrink-0" />
           </div>
 
           <Button className="w-full" onClick={handleSave} disabled={!canSave || isSubmitting}>
