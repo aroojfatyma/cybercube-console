@@ -71,6 +71,19 @@ type IntegrationCardId = "google-soar" | "generic-webhook"
 type IntegrationCatalogCardId = IntegrationCardId | "taxii" | "servicenow" | "splunk-soar"
 type IntegrationPanelId = "webhooks" | "taxii"
 type IntegrationPageView = "all" | "my" | "detail"
+type MyIntegrationTabId = "webhooks" | "taxii"
+type WebhookOrganizationFilter = "all" | string
+type WebhookTypeFilter = "all" | IntegrationCardId
+type WebhookStatusFilter = "all" | "enabled" | "disabled"
+
+type TaxiiSubscriptionFilter = "all" | string
+type TaxiiStatusFilter = "all" | string
+type TaxiiCollectionFilter = "all" | string
+
+type FilterOption = {
+  value: string
+  label: string
+}
 type WebhookDetailIntent = "create" | "view" | "edit"
 type DestinationFormMode = "create" | "view" | "edit"
 type IntegrationFilterId = "all" | IntegrationCardId
@@ -165,14 +178,14 @@ const integrationCards = [
     icon: Webhook,
   },
   {
-    id: "servicenow",
+    id: "servicenow" as IntegrationCatalogCardId,
     name: "ServiceNow",
     description: "Forward selected events or alerts to an external platform.",
     enabled: false,
     icon: Settings2,
   },
   {
-    id: "splunk-soar",
+    id: "splunk-soar" as IntegrationCatalogCardId,
     name: "Splunk SOAR",
     description: "Forward selected events or alerts to an external platform.",
     enabled: false,
@@ -371,6 +384,130 @@ function getAuthHelperText(authType: WebhookAuthType, hasExistingToken: boolean)
   return "No auth token will be sent."
 }
 
+type IntegrationTablePaginationProps = {
+  totalItems: number
+  itemLabel: string
+  currentPage: number
+  pageSize: number
+  pageSizeOptions?: number[]
+  onPageChange: (page: number) => void
+  onPageSizeChange: (pageSize: number) => void
+}
+
+function IntegrationTablePagination({
+  totalItems,
+  itemLabel,
+  currentPage,
+  pageSize,
+  pageSizeOptions = [10, 25, 50],
+  onPageChange,
+  onPageSizeChange,
+}: IntegrationTablePaginationProps) {
+  if (totalItems === 0) return null
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+  const safePage = Math.min(Math.max(currentPage, 1), totalPages)
+  const startItem = (safePage - 1) * pageSize + 1
+  const endItem = Math.min(safePage * pageSize, totalItems)
+
+  const goToPage = (page: number) => {
+    if (!Number.isFinite(page)) return
+    onPageChange(Math.min(Math.max(Math.trunc(page), 1), totalPages))
+  }
+
+  return (
+    <div className="flex flex-col gap-3 border-t border-border px-3 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-center gap-2">
+        <Select
+          value={String(pageSize)}
+          onValueChange={(value) => {
+            onPageSizeChange(Number(value))
+            onPageChange(1)
+          }}
+        >
+          <SelectTrigger className="h-8 w-[76px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {pageSizeOptions.map((option) => (
+              <SelectItem key={option} value={String(option)}>
+                {option}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span>{itemLabel} per page</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+        <span>
+          Showing {startItem}-{endItem} of {totalItems} {itemLabel}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 w-8 bg-transparent p-0"
+          disabled={safePage <= 1}
+          onClick={() => goToPage(safePage - 1)}
+        >
+          ‹
+        </Button>
+        <div className="flex items-center gap-2">
+          <span>Page</span>
+          <Input
+            type="number"
+            min={1}
+            max={totalPages}
+            value={safePage}
+            onChange={(event) => goToPage(Number(event.target.value))}
+            className="h-8 w-16 text-center"
+          />
+          <span>of {totalPages}</span>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 w-8 bg-transparent p-0"
+          disabled={safePage >= totalPages}
+          onClick={() => goToPage(safePage + 1)}
+        >
+          ›
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function IntegrationFilterSelect({
+  label,
+  value,
+  options,
+  onValueChange,
+}: {
+  label: string
+  value: string
+  options: FilterOption[]
+  onValueChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Select value={value} onValueChange={onValueChange}>
+        <SelectTrigger className="h-9 min-w-[180px] bg-transparent">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 export default function GlobalIntegrationsPage() {
   const searchParams = useSearchParams()
   const initialIntegrationPanel: IntegrationPanelId = searchParams.get("integration") === "taxii" ? "taxii" : "webhooks"
@@ -380,6 +517,7 @@ export default function GlobalIntegrationsPage() {
   const { canSeeIntegrations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
   const [pageView, setPageView] = useState<IntegrationPageView>(initialPageView)
+  const [myIntegrationTab, setMyIntegrationTab] = useState<MyIntegrationTabId>("webhooks")
   const [activeIntegrationPanel, setActiveIntegrationPanel] = useState<IntegrationPanelId>(initialIntegrationPanel)
   const [webhookDetailIntent, setWebhookDetailIntent] = useState<WebhookDetailIntent>("create")
   const [selectedIntegration, setSelectedIntegration] = useState<IntegrationCardId>("google-soar")
@@ -420,6 +558,19 @@ export default function GlobalIntegrationsPage() {
   const [hasLoadedTaxiiSummary, setHasLoadedTaxiiSummary] = useState(false)
   const [taxiiSummaryError, setTaxiiSummaryError] = useState<string | null>(null)
 
+  const [webhookPage, setWebhookPage] = useState(1)
+  const [webhookPageSize, setWebhookPageSize] = useState(10)
+  const [taxiiPage, setTaxiiPage] = useState(1)
+  const [taxiiPageSize, setTaxiiPageSize] = useState(10)
+  
+  const [webhookOrganizationFilter, setWebhookOrganizationFilter] = useState<WebhookOrganizationFilter>("all")
+  const [webhookTypeFilter, setWebhookTypeFilter] = useState<WebhookTypeFilter>("all")
+  const [webhookStatusFilter, setWebhookStatusFilter] = useState<WebhookStatusFilter>("all")
+
+  const [taxiiSubscriptionFilter, setTaxiiSubscriptionFilter] = useState<TaxiiSubscriptionFilter>("all")
+  const [taxiiStatusFilter, setTaxiiStatusFilter] = useState<TaxiiStatusFilter>("all")
+  const [taxiiCollectionFilter, setTaxiiCollectionFilter] = useState<TaxiiCollectionFilter>("all")
+  
   const organizationOptions = useMemo(
     () =>
       organizations
@@ -462,6 +613,99 @@ export default function GlobalIntegrationsPage() {
     selectedIntegration === "google-soar" ? "GOOGLE_SECOPS_SOAR_V1" : "GENERIC_V1"
   const isLoadingWebhookSummary = isInternal ? !hasLoadedAllDestinations : !hasLoadedWebhookSummary
   const isLoadingTaxiiSummaryTable = profileLoading || !hasLoadedTaxiiSummary
+  const webhookOrganizationFilterOptions = useMemo<FilterOption[]>(() => {
+    const options = savedDestinations
+      .map((destination) => ({
+        value: String(destination.organizationId),
+        label: organizationNameById.get(destination.organizationId) ?? `Org ${destination.organizationId}`,
+      }))
+      .filter((option, index, list) => list.findIndex((item) => item.value === option.value) === index)
+      .sort((left, right) => left.label.localeCompare(right.label))
+  
+    return [{ value: "all", label: "All organizations" }, ...options]
+  }, [organizationNameById, savedDestinations])
+  
+  const webhookTypeFilterOptions: FilterOption[] = [
+    { value: "all", label: "All types" },
+    { value: "google-soar", label: "Google SecOps SOAR" },
+    { value: "generic-webhook", label: "Generic Webhook" },
+  ]
+  
+  const webhookStatusFilterOptions: FilterOption[] = [
+    { value: "all", label: "All statuses" },
+    { value: "enabled", label: "Enabled" },
+    { value: "disabled", label: "Disabled" },
+  ]
+  
+  const filteredWebhookDestinations = useMemo(() => {
+    return savedDestinations.filter((destination) => {
+      const matchesOrganization =
+        webhookOrganizationFilter === "all" || String(destination.organizationId) === webhookOrganizationFilter
+      const matchesType =
+        webhookTypeFilter === "all" || getIntegrationIdFromPayloadFormat(destination.payloadFormat) === webhookTypeFilter
+      const matchesStatus =
+        webhookStatusFilter === "all" ||
+        (webhookStatusFilter === "enabled" ? destination.enabled : !destination.enabled)
+  
+      return matchesOrganization && matchesType && matchesStatus
+    })
+  }, [savedDestinations, webhookOrganizationFilter, webhookStatusFilter, webhookTypeFilter])
+  
+  const webhookTotalPages = Math.max(1, Math.ceil(filteredWebhookDestinations.length / webhookPageSize))
+  const safeWebhookPage = Math.min(webhookPage, webhookTotalPages)
+  const paginatedWebhookDestinations = useMemo(() => {
+    const startIndex = (safeWebhookPage - 1) * webhookPageSize
+    return filteredWebhookDestinations.slice(startIndex, startIndex + webhookPageSize)
+  }, [filteredWebhookDestinations, safeWebhookPage, webhookPageSize])
+  
+  const taxiiSubscriptionFilterOptions = useMemo<FilterOption[]>(() => {
+    const options = taxiiSummaryRows
+      .map((row) => ({
+        value: String(row.subscriptionId),
+        label: row.subscriptionName,
+      }))
+      .filter((option, index, list) => list.findIndex((item) => item.value === option.value) === index)
+      .sort((left, right) => left.label.localeCompare(right.label))
+  
+    return [{ value: "all", label: "All subscriptions" }, ...options]
+  }, [taxiiSummaryRows])
+  
+  const taxiiStatusFilterOptions = useMemo<FilterOption[]>(() => {
+    const options = Array.from(new Set(taxiiSummaryRows.map((row) => row.status).filter(Boolean)))
+      .sort((left, right) => left.localeCompare(right))
+      .map((status) => ({ value: status, label: status }))
+  
+    return [{ value: "all", label: "All statuses" }, ...options]
+  }, [taxiiSummaryRows])
+  
+  const taxiiCollectionFilterOptions = useMemo<FilterOption[]>(() => {
+    const options = taxiiSummaryRows
+      .flatMap((row) => row.collections.map((collection) => collection.collectionId))
+      .filter((collectionId, index, list) => list.indexOf(collectionId) === index)
+      .sort((left, right) => left.localeCompare(right))
+      .map((collectionId) => ({ value: collectionId, label: collectionId }))
+  
+    return [{ value: "all", label: "All collections" }, ...options]
+  }, [taxiiSummaryRows])
+  
+  const filteredTaxiiRows = useMemo(() => {
+    return taxiiSummaryRows.filter((row) => {
+      const matchesSubscription = taxiiSubscriptionFilter === "all" || String(row.subscriptionId) === taxiiSubscriptionFilter
+      const matchesStatus = taxiiStatusFilter === "all" || row.status === taxiiStatusFilter
+      const matchesCollection =
+        taxiiCollectionFilter === "all" ||
+        row.collections.some((collection) => collection.collectionId === taxiiCollectionFilter)
+  
+      return matchesSubscription && matchesStatus && matchesCollection
+    })
+  }, [taxiiCollectionFilter, taxiiStatusFilter, taxiiSubscriptionFilter, taxiiSummaryRows])
+  
+  const taxiiTotalPages = Math.max(1, Math.ceil(filteredTaxiiRows.length / taxiiPageSize))
+  const safeTaxiiPage = Math.min(taxiiPage, taxiiTotalPages)
+  const paginatedTaxiiRows = useMemo(() => {
+    const startIndex = (safeTaxiiPage - 1) * taxiiPageSize
+    return filteredTaxiiRows.slice(startIndex, startIndex + taxiiPageSize)
+  }, [filteredTaxiiRows, safeTaxiiPage, taxiiPageSize])
   const wizardStepIndex = wizardSteps.findIndex((step) => step.id === wizardStep)
 
   const handleIntegrationChange = (integrationId: IntegrationCardId) => {
@@ -1140,10 +1384,7 @@ export default function GlobalIntegrationsPage() {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {integrationCards.map((integration) => {
           const Icon = integration.icon
-          const isSelected =
-            integration.id === "taxii"
-              ? pageView === "detail" && activeIntegrationPanel === "taxii"
-              : pageView === "detail" && activeIntegrationPanel === "webhooks" && integrationFilter === integration.id
+          const isSelected = false
           return (
             <Card
               key={integration.id}
@@ -1187,6 +1428,31 @@ export default function GlobalIntegrationsPage() {
 
       {pageView === "my" ? (
         <div className="space-y-6">
+          <div className="flex flex-wrap gap-2 border-b border-border">
+            <Button
+              variant="ghost"
+              className={`rounded-none border-b-2 px-3 ${
+                myIntegrationTab === "webhooks"
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground"
+              }`}
+              onClick={() => setMyIntegrationTab("webhooks")}
+            >
+              Webhook Destinations
+            </Button>
+            <Button
+              variant="ghost"
+              className={`rounded-none border-b-2 px-3 ${
+                myIntegrationTab === "taxii"
+                  ? "border-primary text-primary"
+                  : "border-transparent text-muted-foreground"
+              }`}
+              onClick={() => setMyIntegrationTab("taxii")}
+            >
+              TAXII API Keys
+            </Button>
+          </div>
+          {myIntegrationTab === "webhooks" ? (
           <Card className="border border-border bg-card/70">
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1204,6 +1470,49 @@ export default function GlobalIntegrationsPage() {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="mb-4 flex flex-col gap-3 rounded-lg border border-border bg-background/40 p-3 lg:flex-row lg:items-end lg:justify-between">
+                <div className="flex flex-wrap gap-3">
+                  <IntegrationFilterSelect
+                    label="Organization"
+                    value={webhookOrganizationFilter}
+                    options={webhookOrganizationFilterOptions}
+                    onValueChange={(value) => {
+                      setWebhookOrganizationFilter(value)
+                      setWebhookPage(1)
+                    }}
+                  />
+                  <IntegrationFilterSelect
+                    label="Type"
+                    value={webhookTypeFilter}
+                    options={webhookTypeFilterOptions}
+                    onValueChange={(value) => {
+                      setWebhookTypeFilter(value as WebhookTypeFilter)
+                      setWebhookPage(1)
+                    }}
+                  />
+                  <IntegrationFilterSelect
+                    label="Status"
+                    value={webhookStatusFilter}
+                    options={webhookStatusFilterOptions}
+                    onValueChange={(value) => {
+                      setWebhookStatusFilter(value as WebhookStatusFilter)
+                      setWebhookPage(1)
+                    }}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-fit bg-transparent"
+                  onClick={() => {
+                    setWebhookOrganizationFilter("all")
+                    setWebhookTypeFilter("all")
+                    setWebhookStatusFilter("all")
+                    setWebhookPage(1)
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
               <div className="rounded-lg border border-border bg-card/60">
                 <Table>
                   <TableHeader>
@@ -1229,14 +1538,14 @@ export default function GlobalIntegrationsPage() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ) : savedDestinations.length === 0 ? (
+                    ) : filteredWebhookDestinations.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
-                          No webhook destinations have been configured yet.
+                          No webhook destinations match the selected filters.
                         </TableCell>
                       </TableRow>
                     ) : (
-                      savedDestinations.map((destination) => (
+                      paginatedWebhookDestinations.map((destination) => (
                         <TableRow key={destination.id} className="text-sm">
                           <TableCell className="max-w-[180px] truncate font-medium">{destination.name}</TableCell>
                           <TableCell>
@@ -1302,10 +1611,21 @@ export default function GlobalIntegrationsPage() {
                     )}
                   </TableBody>
                 </Table>
+                {!isLoadingWebhookSummary && filteredWebhookDestinations.length > 0 ? (
+                  <IntegrationTablePagination
+                    totalItems={filteredWebhookDestinations.length}
+                    itemLabel="destinations"
+                    currentPage={safeWebhookPage}
+                    pageSize={webhookPageSize}
+                    onPageChange={setWebhookPage}
+                    onPageSizeChange={setWebhookPageSize}
+                  />
+                ) : null}
               </div>
             </CardContent>
           </Card>
-
+          ) : null}
+          {myIntegrationTab === "taxii" ? (
           <Card className="border border-border bg-card/70">
             <CardHeader>
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -1331,6 +1651,51 @@ export default function GlobalIntegrationsPage() {
                   {taxiiSummaryError}
                 </div>
               ) : null}
+              <div className="mb-4 flex flex-col gap-3 rounded-lg border border-border bg-background/40 p-3 lg:flex-row lg:items-end lg:justify-between">
+                <div className="flex flex-wrap gap-3">
+                  {isInternal ? (
+                    <IntegrationFilterSelect
+                      label="Subscription"
+                      value={taxiiSubscriptionFilter}
+                      options={taxiiSubscriptionFilterOptions}
+                      onValueChange={(value) => {
+                        setTaxiiSubscriptionFilter(value)
+                        setTaxiiPage(1)
+                      }}
+                    />
+                  ) : null}
+                  <IntegrationFilterSelect
+                    label="Status"
+                    value={taxiiStatusFilter}
+                    options={taxiiStatusFilterOptions}
+                    onValueChange={(value) => {
+                      setTaxiiStatusFilter(value)
+                      setTaxiiPage(1)
+                    }}
+                  />
+                  <IntegrationFilterSelect
+                    label="Collection"
+                    value={taxiiCollectionFilter}
+                    options={taxiiCollectionFilterOptions}
+                    onValueChange={(value) => {
+                      setTaxiiCollectionFilter(value)
+                      setTaxiiPage(1)
+                    }}
+                  />
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-fit bg-transparent"
+                  onClick={() => {
+                    setTaxiiSubscriptionFilter("all")
+                    setTaxiiStatusFilter("all")
+                    setTaxiiCollectionFilter("all")
+                    setTaxiiPage(1)
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
               <div className="rounded-lg border border-border bg-card/60">
                 <Table>
                   <TableHeader>
@@ -1354,14 +1719,14 @@ export default function GlobalIntegrationsPage() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ) : taxiiSummaryRows.length === 0 ? (
+                    ) : filteredTaxiiRows.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={7} className="py-6 text-center text-sm text-muted-foreground">
-                          No TAXII API keys found for this scope.
+                          No TAXII API keys match the selected filters.
                         </TableCell>
                       </TableRow>
                     ) : (
-                      taxiiSummaryRows.map((key) => (
+                      paginatedTaxiiRows.map((key) => (
                         <TableRow key={key.id} className="text-sm">
                           <TableCell>
                             <div className="space-y-1">
@@ -1371,9 +1736,15 @@ export default function GlobalIntegrationsPage() {
                               </p>
                             </div>
                           </TableCell>
-                          <TableCell className="max-w-[200px] truncate text-muted-foreground">
-                            {key.subscriptionName}
-                            {key.subscriptionPublicId ? ` (${key.subscriptionPublicId})` : ""}
+                          <TableCell className="min-w-[260px] max-w-[340px]">
+                            <div className="space-y-1">
+                              <p className="truncate text-sm font-medium text-foreground">{key.subscriptionName}</p>
+                              {key.subscriptionPublicId ? (
+                                <p className="truncate font-mono text-xs text-muted-foreground">{key.subscriptionPublicId}</p>
+                              ) : (
+                                <p className="text-xs text-muted-foreground">No public ID</p>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell>
                             <Badge variant={key.status === "active" ? "default" : "secondary"}>{key.status}</Badge>
@@ -1405,9 +1776,20 @@ export default function GlobalIntegrationsPage() {
                     )}
                   </TableBody>
                 </Table>
+                {!isLoadingTaxiiSummaryTable && filteredTaxiiRows.length > 0 ? (
+                  <IntegrationTablePagination
+                    totalItems={filteredTaxiiRows.length}
+                    itemLabel="keys"
+                    currentPage={safeTaxiiPage}
+                    pageSize={taxiiPageSize}
+                    onPageChange={setTaxiiPage}
+                    onPageSizeChange={setTaxiiPageSize}
+                  />
+                ) : null}
               </div>
             </CardContent>
           </Card>
+          ) : null}
         </div>
       ) : null}
 
