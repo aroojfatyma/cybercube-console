@@ -1,12 +1,14 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
 import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
@@ -14,7 +16,43 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useRiskProfileData } from "@/hooks/use-risk-profile-data"
 import { apiClient } from "@/lib/api-client"
-import { BarChart3, Building2, Globe, TimerReset } from "lucide-react"
+import {
+  buildAssetsInventoryReportPayload,
+  type CubeSightReportLanguage,
+} from "@/lib/reports/cubesight-assets-inventory-payload"
+import {
+  CUBESIGHT_SCHEDULE_SUBJECT,
+  filterCubeSightScheduledReports,
+  formatCubeSightScheduledReportTypeLabel,
+  isCubeSightScheduledReport,
+  mapCubeSightApiReportTypeToUi,
+  mapCubeSightUiReportTypeToApi,
+  type CubeSightScheduleReportType,
+} from "@/lib/reports/cubesight-scheduled-reports"
+import {
+  buildTimezoneOptions,
+  formatApiDateTime,
+  isSameJsonValue,
+  mapApiFormatToUi,
+  mapApiLanguageToUi,
+  mapUiFormatToApi,
+  mapUiLanguageToApi,
+  normalizeScheduledReportsList,
+  parseRecipients,
+  parseScheduleTime,
+  toTimeValue,
+  type ScheduleFrequency,
+  type ScheduledReport,
+} from "@/lib/reports/scheduled-report-helpers"
+import { fetchWithAuth } from "@/lib/utils"
+import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, Pencil, TimerReset, Trash2 } from "lucide-react"
+
+type ReportType = "executive-summary" | "assets-inventory"
+
+const REPORT_TYPE_LABELS: Record<ReportType, string> = {
+  "executive-summary": "Executive Summary (EASM)",
+  "assets-inventory": "Assets Inventory Report",
+}
 
 type SeverityCounts = {
   critical: number
@@ -225,14 +263,32 @@ export default function CubeSightReportingPage() {
     highestSeverity: riskProfileHighestSeverity,
   } = useRiskProfileData()
   const { toast } = useToast()
+  const toastRef = useRef(toast)
+  toastRef.current = toast
 
-  const [language, setLanguage] = useState<"English" | "Arabic">("English")
+  const [reportType, setReportType] = useState<ReportType>("executive-summary")
+  const [language, setLanguage] = useState<CubeSightReportLanguage>("English")
   const [timeRange, setTimeRange] = useState("Last 30 days")
   const [customRange, setCustomRange] = useState({ from: "", to: "" })
   const [selectedReportOrgId, setSelectedReportOrgId] = useState<string>("")
   const [metrics, setMetrics] = useState<ReportMetrics>(defaultMetrics)
   const [isLoadingMetrics, setIsLoadingMetrics] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [format, setFormat] = useState("PDF Document")
+  const [scheduledEnabled, setScheduledEnabled] = useState(false)
+  const [scheduleReportType, setScheduleReportType] = useState<CubeSightScheduleReportType>("executive-summary")
+  const [scheduleLanguage, setScheduleLanguage] = useState<CubeSightReportLanguage>("English")
+  const [scheduleFrequency, setScheduleFrequency] = useState<ScheduleFrequency>("WEEKLY")
+  const [scheduleTime, setScheduleTime] = useState("09:00")
+  const [scheduleTimezone, setScheduleTimezone] = useState("UTC")
+  const [scheduleDayOfWeek, setScheduleDayOfWeek] = useState<number>(1)
+  const [scheduleDayOfMonth, setScheduleDayOfMonth] = useState<number>(1)
+  const [scheduleRecipients, setScheduleRecipients] = useState("")
+  const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false)
+  const [isSavingSchedule, setIsSavingSchedule] = useState(false)
+  const [isLoadingSchedules, setIsLoadingSchedules] = useState(false)
+  const [scheduledReports, setScheduledReports] = useState<ScheduledReport[]>([])
+  const [activeScheduleId, setActiveScheduleId] = useState<string | null>(null)
 
   useEffect(() => {
     document.documentElement.classList.add("asset-stable-scroll")
@@ -295,14 +351,32 @@ export default function CubeSightReportingPage() {
     )
   }, [riskProfileCriticalCount, riskProfileHighestSeverity, riskProfilePostureScore])
 
+  const activeSchedule = useMemo(
+    () => (activeScheduleId ? scheduledReports.find((schedule) => String(schedule.id) === activeScheduleId) ?? null : null),
+    [activeScheduleId, scheduledReports],
+  )
+
+  const timezoneOptions = useMemo(() => buildTimezoneOptions(scheduleTimezone), [scheduleTimezone])
+
   useEffect(() => {
+    if (typeof Intl !== "undefined") {
+      const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (browserTimezone) {
+        setScheduleTimezone(browserTimezone)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
     const fetchMetrics = async () => {
       if (!selectedReportOrgId || !selectedReportOrg) {
-        setMetrics(defaultMetrics)
+        if (!cancelled) setMetrics(defaultMetrics)
         return
       }
 
-      setIsLoadingMetrics(true)
+      if (!cancelled) setIsLoadingMetrics(true)
       try {
         const token =
           typeof window !== "undefined"
@@ -325,6 +399,8 @@ export default function CubeSightReportingPage() {
           fetch(`/api/dashboard/assets?${issueParams.toString()}`, { method: "GET", headers }),
           fetchOrganizationAssetMetrics(orgIdForMetrics),
         ])
+
+        if (cancelled) return
 
         const issuesJson = await issuesRes.json().catch(() => ({}))
         const assetsJson = await assetsRes.json().catch(() => ({}))
@@ -405,11 +481,20 @@ export default function CubeSightReportingPage() {
         const computedScore = postureScoreFromCounts(severity, totalFindings)
         const highestSeverity = highestSeverityFromCounts(severity)
         const display = getDisplayScoreAndLabel(computedScore, severity.critical, highestSeverity)
-        const securityScore = riskProfileDisplay?.score ?? display.score
+        const riskDisplay =
+          riskProfilePostureScore == null
+            ? null
+            : getDisplayScoreAndLabel(
+                riskProfilePostureScore,
+                riskProfileCriticalCount,
+                riskProfileHighestSeverity?.toLowerCase() ?? null,
+              )
+        const securityScore = riskDisplay?.score ?? display.score
 
-        setMetrics({
-          securityScore,
-          riskLevel: riskProfileDisplay?.label ?? display.label,
+        if (!cancelled) {
+          setMetrics({
+            securityScore,
+            riskLevel: riskDisplay?.label ?? display.label,
           totalAssets: assetMetrics.totalAssets || getTotalAssetsFromCounts(assetsJson?.assetCounts),
           totalFindings,
           severity,
@@ -427,21 +512,344 @@ export default function CubeSightReportingPage() {
             other,
           },
         })
+        }
       } catch (error) {
+        if (cancelled) return
         const message = error instanceof Error ? error.message : "Failed to load report metrics"
         setMetrics(defaultMetrics)
-        toast({
+        toastRef.current({
           title: "Metrics load failed",
           description: message,
           variant: "destructive",
         })
       } finally {
-        setIsLoadingMetrics(false)
+        if (!cancelled) setIsLoadingMetrics(false)
       }
     }
 
     void fetchMetrics()
-  }, [riskProfileDisplay, selectedReportOrg, selectedReportOrgId, toast])
+    return () => {
+      cancelled = true
+    }
+  }, [
+    riskProfileCriticalCount,
+    riskProfileHighestSeverity,
+    riskProfilePostureScore,
+    selectedReportOrg,
+    selectedReportOrgId,
+  ])
+
+  const includedSectionLabel = useMemo(() => {
+    if (reportType === "assets-inventory") {
+      return "Attack surface asset inventory for the selected organization."
+    }
+    return "EASM dashboard summary with AI insights."
+  }, [reportType])
+
+  const buildReportConfiguration = () => ({
+    reportName: CUBESIGHT_SCHEDULE_SUBJECT,
+    platform: "cubesight",
+    sections: [scheduleReportType === "assets-inventory" ? "assetsInventory" : "easm"],
+    format: mapUiFormatToApi(format),
+    language: mapUiLanguageToApi(scheduleLanguage),
+    organizationId: selectedReportOrg?.id,
+    organizationName: selectedReportOrg?.name ?? "",
+  })
+
+  const fetchScheduledReports = async (orgId: string, options?: { bustCache?: boolean }) => {
+    setIsLoadingSchedules(true)
+    try {
+      const cacheBustSuffix = options?.bustCache ? `?_=${Date.now()}` : ""
+      const endpoint = `/organizations/${encodeURIComponent(orgId)}/scheduled-reports${cacheBustSuffix}`
+      const response = await apiClient.get<ScheduledReport[]>(endpoint, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      const list = filterCubeSightScheduledReports(normalizeScheduledReportsList(response.data))
+      setScheduledReports(list)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to load scheduled reports"
+      setScheduledReports([])
+      toastRef.current({
+        title: "Failed to load schedules",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoadingSchedules(false)
+    }
+  }
+
+  useEffect(() => {
+    setScheduledReports([])
+    setActiveScheduleId(null)
+    if (!selectedReportOrgId) return
+    void fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+  }, [selectedReportOrgId])
+
+  const resetScheduleForm = () => {
+    setActiveScheduleId(null)
+    setScheduledEnabled(false)
+    setScheduleReportType("executive-summary")
+    setScheduleLanguage("English")
+    setScheduleFrequency("WEEKLY")
+    setScheduleTime("09:00")
+    setScheduleDayOfWeek(1)
+    setScheduleDayOfMonth(1)
+    setScheduleRecipients("")
+  }
+
+  const applyScheduleToForm = (schedule: ScheduledReport) => {
+    const configuration = schedule.reportConfiguration ?? {}
+    setActiveScheduleId(String(schedule.id))
+    setScheduledEnabled(true)
+    setScheduleFrequency(schedule.frequency)
+    setScheduleTime(toTimeValue(schedule.scheduleHour ?? 9, schedule.scheduleMinute ?? 0))
+    setScheduleTimezone(schedule.timezone || "UTC")
+    setScheduleDayOfWeek(Number(schedule.dayOfWeek ?? 1))
+    setScheduleDayOfMonth(Number(schedule.dayOfMonth ?? 1))
+    setScheduleRecipients((schedule.recipientEmails ?? []).join(", "))
+    setScheduleReportType(mapCubeSightApiReportTypeToUi(schedule.reportType ?? configuration.reportType))
+    setScheduleLanguage(mapApiLanguageToUi(configuration.language))
+    setFormat(mapApiFormatToUi(configuration.format))
+    const configOrgId = configuration.organizationId || (schedule.organizationId != null ? String(schedule.organizationId) : "")
+    if (configOrgId && reportOrgs.some((org) => org.id === configOrgId)) {
+      setSelectedReportOrgId(configOrgId)
+    }
+  }
+
+  const validateScheduleInput = () => {
+    if (!selectedReportOrgId) {
+      toastRef.current({
+        title: "Select organization",
+        description: "Choose an organization before scheduling.",
+        variant: "destructive",
+      })
+      return null
+    }
+    const recipients = parseRecipients(scheduleRecipients)
+    if (recipients.length === 0) {
+      toastRef.current({
+        title: "Recipients required",
+        description: "Add at least one recipient email.",
+        variant: "destructive",
+      })
+      return null
+    }
+    const parsedTime = parseScheduleTime(scheduleTime)
+    if (!parsedTime) {
+      toastRef.current({
+        title: "Invalid time",
+        description: "Please provide a valid schedule time.",
+        variant: "destructive",
+      })
+      return null
+    }
+    if (scheduleFrequency === "WEEKLY" && (scheduleDayOfWeek < 0 || scheduleDayOfWeek > 6)) {
+      toastRef.current({
+        title: "Invalid weekday",
+        description: "Select a weekday value from 0 to 6.",
+        variant: "destructive",
+      })
+      return null
+    }
+    if (
+      (scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") &&
+      (scheduleDayOfMonth < 1 || scheduleDayOfMonth > 31)
+    ) {
+      toastRef.current({
+        title: "Invalid day of month",
+        description: "Select a day value from 1 to 31.",
+        variant: "destructive",
+      })
+      return null
+    }
+    return { recipients, parsedTime }
+  }
+
+  const handleSaveSchedule = async () => {
+    const validated = validateScheduleInput()
+    if (!validated || !selectedReportOrgId) return false
+
+    const isEditing = Boolean(activeScheduleId)
+    const { recipients, parsedTime } = validated
+    const payload: Record<string, unknown> = {
+      reportConfiguration: buildReportConfiguration(),
+      reportType: mapCubeSightUiReportTypeToApi(scheduleReportType),
+      recipientEmails: recipients,
+      frequency: scheduleFrequency,
+      timezone: scheduleTimezone || "UTC",
+      scheduleHour: parsedTime.hour,
+      scheduleMinute: parsedTime.minute,
+      enabled: scheduledEnabled,
+    }
+
+    if (scheduleFrequency === "WEEKLY") {
+      payload.dayOfWeek = scheduleDayOfWeek
+    }
+    if (scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") {
+      payload.dayOfMonth = scheduleDayOfMonth
+    }
+
+    let patchPayload: Record<string, unknown> | null = null
+    if (activeScheduleId && activeSchedule) {
+      patchPayload = {}
+      const previousReportConfiguration = activeSchedule.reportConfiguration ?? {}
+      if (!isSameJsonValue(payload.reportConfiguration, previousReportConfiguration)) {
+        patchPayload.reportConfiguration = payload.reportConfiguration
+      }
+      const previousReportType = activeSchedule.reportType ?? previousReportConfiguration.reportType
+      if (payload.reportType !== previousReportType) {
+        patchPayload.reportType = payload.reportType
+      }
+      if (!isSameJsonValue(payload.recipientEmails, activeSchedule.recipientEmails ?? [])) {
+        patchPayload.recipientEmails = payload.recipientEmails
+      }
+      if (payload.frequency !== activeSchedule.frequency) {
+        patchPayload.frequency = payload.frequency
+      }
+      if (payload.timezone !== (activeSchedule.timezone || "UTC")) {
+        patchPayload.timezone = payload.timezone
+      }
+      if (payload.scheduleHour !== (activeSchedule.scheduleHour ?? 0)) {
+        patchPayload.scheduleHour = payload.scheduleHour
+      }
+      if (payload.scheduleMinute !== (activeSchedule.scheduleMinute ?? 0)) {
+        patchPayload.scheduleMinute = payload.scheduleMinute
+      }
+      if (payload.enabled !== Boolean(activeSchedule.enabled)) {
+        patchPayload.enabled = payload.enabled
+      }
+      if (payload.frequency === "WEEKLY" && payload.dayOfWeek !== activeSchedule.dayOfWeek) {
+        patchPayload.dayOfWeek = payload.dayOfWeek
+      }
+      if (
+        (payload.frequency === "MONTHLY" || payload.frequency === "QUARTERLY") &&
+        payload.dayOfMonth !== activeSchedule.dayOfMonth
+      ) {
+        patchPayload.dayOfMonth = payload.dayOfMonth
+      }
+
+      if (Object.keys(patchPayload).length === 0) {
+        toastRef.current({
+          title: "No changes detected",
+          description: "Update at least one field before saving.",
+        })
+        return true
+      }
+    }
+
+    setIsSavingSchedule(true)
+    try {
+      const base = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports`
+      const response = activeScheduleId
+        ? await apiClient.patch<ScheduledReport>(
+            `${base}/${encodeURIComponent(activeScheduleId)}`,
+            patchPayload ?? payload,
+            undefined,
+            true,
+          )
+        : await apiClient.post<ScheduledReport>(base, payload, undefined, true)
+
+      if (response.error) {
+        throw new Error(response.error)
+      }
+
+      toastRef.current({
+        title: isEditing ? "Schedule updated" : "Schedule activated",
+        description: "Scheduled report delivery has been saved.",
+      })
+
+      const savedRow = response.data && typeof response.data === "object" ? (response.data as ScheduledReport) : null
+      if (savedRow?.id !== undefined && savedRow?.id !== null && isCubeSightScheduledReport(savedRow)) {
+        setScheduledReports((prev) => {
+          const id = String(savedRow.id)
+          const next = prev.filter((row) => String(row.id) !== id)
+          return [savedRow, ...next]
+        })
+      } else {
+        await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+      }
+      resetScheduleForm()
+      return true
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to save schedule"
+      toastRef.current({
+        title: "Unable to save schedule",
+        description: message,
+        variant: "destructive",
+      })
+      return false
+    } finally {
+      setIsSavingSchedule(false)
+    }
+  }
+
+  const handleDeleteSchedule = async (scheduleId: string | number) => {
+    if (!selectedReportOrgId) return
+    try {
+      const endpoint = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports/${encodeURIComponent(String(scheduleId))}`
+      const response = await apiClient.delete(endpoint, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      toastRef.current({ title: "Schedule deleted", description: "Scheduled report has been removed." })
+      if (activeScheduleId === String(scheduleId)) {
+        resetScheduleForm()
+      }
+      await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Failed to delete schedule"
+      toastRef.current({ title: "Delete failed", description: message, variant: "destructive" })
+    }
+  }
+
+  const handleToggleScheduledReport = async (schedule: ScheduledReport, enabled: boolean) => {
+    if (!selectedReportOrgId) return
+    setScheduledReports((prev) =>
+      prev.map((row) => (String(row.id) === String(schedule.id) ? { ...row, enabled } : row)),
+    )
+    if (activeScheduleId === String(schedule.id)) {
+      setScheduledEnabled(enabled)
+    }
+    try {
+      const endpoint = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports/${encodeURIComponent(String(schedule.id))}`
+      const response = await apiClient.patch(endpoint, { enabled }, undefined, true)
+      if (response.error) {
+        throw new Error(response.error)
+      }
+      toastRef.current({
+        title: enabled ? "Schedule enabled" : "Schedule paused",
+        description: enabled
+          ? "Scheduled report delivery has been re-enabled."
+          : "Scheduled report delivery has been paused.",
+      })
+      await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+    } catch (error) {
+      setScheduledReports((prev) =>
+        prev.map((row) => (String(row.id) === String(schedule.id) ? { ...row, enabled: !enabled } : row)),
+      )
+      if (activeScheduleId === String(schedule.id)) {
+        setScheduledEnabled(!enabled)
+      }
+      const message = error instanceof Error ? error.message : "Failed to update schedule status"
+      toastRef.current({ title: "Update failed", description: message, variant: "destructive" })
+    }
+  }
+
+  const downloadPdfBlob = (response: Response, fallbackFilename: string) => {
+    return response.blob().then((blob) => {
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download =
+        response.headers.get("Content-Disposition")?.match(/filename="?([^";]+)"?/)?.[1] ?? fallbackFilename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    })
+  }
 
   const handleGenerateReport = async () => {
     if (!selectedReportOrg) {
@@ -455,6 +863,32 @@ export default function CubeSightReportingPage() {
 
     setIsGenerating(true)
     try {
+      if (reportType === "assets-inventory") {
+        const payload = await buildAssetsInventoryReportPayload({
+          orgId: String(selectedReportOrg.numericId),
+          orgName: selectedReportOrg.name,
+          period: timeRange,
+          language,
+          format: "pdf",
+        })
+        const response = await fetchWithAuth("/api/cubex/reports/cubesight-assets-inventory", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}))
+          throw new Error((err as { error?: string }).error || "Failed to generate report")
+        }
+        const safeOrg = selectedReportOrg.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()
+        const langSuffix = language === "Arabic" ? "-ar" : ""
+        await downloadPdfBlob(response, `cubesight-assets-inventory-${safeOrg}${langSuffix}.pdf`)
+        toast({
+          title: "Report ready",
+          description: "Your Assets Inventory report has been downloaded.",
+        })
+        return
+      }
+
       const periodStart = dateRange.from !== "--" ? dateRange.from : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
       const periodEnd = dateRange.to !== "--" ? dateRange.to : new Date().toISOString().slice(0, 10)
       if (!riskProfileDisplay) {
@@ -532,16 +966,24 @@ export default function CubeSightReportingPage() {
                 <Card className="border border-border/70 bg-card/70">
                   <CardHeader>
                     <CardTitle>Report Configuration</CardTitle>
-                    <CardDescription>Generate EASM Executive Summary report.</CardDescription>
+                    <CardDescription>Configure your report settings and content</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report type</p>
-                    <Input value="Executive Summary (EASM)" readOnly disabled className="h-9" />
+                    <Select value={reportType} onValueChange={(value) => setReportType(value as ReportType)}>
+                      <SelectTrigger className="h-9 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="executive-summary">{REPORT_TYPE_LABELS["executive-summary"]}</SelectItem>
+                        <SelectItem value="assets-inventory">{REPORT_TYPE_LABELS["assets-inventory"]}</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Language</p>
-                    <Select value={language} onValueChange={(value) => setLanguage(value as "English" | "Arabic")}>
+                    <Select value={language} onValueChange={(value) => setLanguage(value as CubeSightReportLanguage)}>
                       <SelectTrigger className="h-9 w-full">
                         <SelectValue />
                       </SelectTrigger>
@@ -553,10 +995,17 @@ export default function CubeSightReportingPage() {
                   </div>
                   <div className="space-y-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Format</p>
-                    <Input value="PDF Document" readOnly disabled className="h-9" />
+                    <Select value={format} onValueChange={setFormat}>
+                      <SelectTrigger className="h-9 w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PDF Document">PDF Document</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Time range</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Time Range</p>
                     <Select value={timeRange} onValueChange={setTimeRange}>
                       <SelectTrigger className="h-9 w-full">
                         <SelectValue />
@@ -615,7 +1064,15 @@ export default function CubeSightReportingPage() {
                     </Select>
                   </div>
 
-                    <Button className="w-full" onClick={handleGenerateReport} disabled={isGenerating || isLoadingMetrics || !selectedReportOrg}>
+                    <Button
+                      className="w-full"
+                      onClick={handleGenerateReport}
+                      disabled={
+                        isGenerating ||
+                        (reportType === "executive-summary" && (isLoadingMetrics || !riskProfileDisplay)) ||
+                        !selectedReportOrg
+                      }
+                    >
                       {isGenerating ? "Generating..." : "Generate Report"}
                     </Button>
                   </CardContent>
@@ -623,27 +1080,223 @@ export default function CubeSightReportingPage() {
 
                 <Card className="border border-border/70 bg-card/70">
                   <CardHeader>
-                    <div className="flex items-center gap-2">
-                      <CardTitle>Report Delivery</CardTitle>
-                    </div>
+                    <CardTitle>Report Delivery</CardTitle>
                     <CardDescription>Configure one-time or scheduled delivery.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                       <div className="flex items-center gap-2">
                         <div>
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-sm font-semibold text-foreground">Scheduled report</p>
-                            <Badge variant="secondary" className="h-4 rounded-sm px-1 text-[9px] font-semibold uppercase tracking-wide leading-none">
-                              soon
-                            </Badge>
-                          </div>
-                        <p className="text-xs text-muted-foreground">Send this report automatically.</p>
+                          <p className="text-sm font-semibold text-foreground">Scheduled report</p>
+                          <p className="text-xs text-muted-foreground">Send this report automatically.</p>
                         </div>
                       </div>
-                      <Switch checked={false} disabled />
+                      <Switch checked={scheduledEnabled} onCheckedChange={setScheduledEnabled} />
                     </div>
-                    <p className="text-xs text-muted-foreground">One-time report will be generated on demand.</p>
+                    {!scheduledEnabled && (
+                      <p className="text-xs text-muted-foreground">One-time report will be generated on demand.</p>
+                    )}
+                    {scheduledEnabled && (
+                      <div className="space-y-4">
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Report Type</p>
+                            <Select
+                              value={scheduleReportType}
+                              onValueChange={(value) => setScheduleReportType(value as CubeSightScheduleReportType)}
+                            >
+                              <SelectTrigger className="h-9 w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="executive-summary">Executive Summary (EASM)</SelectItem>
+                                <SelectItem value="assets-inventory">Assets Inventory Report</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Language</p>
+                            <Select
+                              value={scheduleLanguage}
+                              onValueChange={(value) => setScheduleLanguage(value as CubeSightReportLanguage)}
+                            >
+                              <SelectTrigger className="h-9 w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="English">English</SelectItem>
+                                <SelectItem value="Arabic">Arabic</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Frequency</p>
+                            <Select
+                              value={scheduleFrequency}
+                              onValueChange={(value) => setScheduleFrequency(value as ScheduleFrequency)}
+                            >
+                              <SelectTrigger className="h-9 w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="DAILY">Last 24 hours</SelectItem>
+                                <SelectItem value="WEEKLY">Last 7 days</SelectItem>
+                                <SelectItem value="MONTHLY">Last 30 days</SelectItem>
+                                <SelectItem value="QUARTERLY">Quarterly</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Time</p>
+                            <Input
+                              type="time"
+                              value={scheduleTime}
+                              onChange={(event) => setScheduleTime(event.target.value)}
+                              className="h-9"
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Timezone</p>
+                            <Select value={scheduleTimezone} onValueChange={setScheduleTimezone}>
+                              <SelectTrigger className="h-9 w-full">
+                                <SelectValue placeholder="Select timezone" />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-64">
+                                {timezoneOptions.map((timezone) => (
+                                  <SelectItem key={timezone} value={timezone}>
+                                    {timezone}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {scheduleFrequency === "WEEKLY" && (
+                            <div className="space-y-2">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Weekday</p>
+                              <Select value={String(scheduleDayOfWeek)} onValueChange={(value) => setScheduleDayOfWeek(Number(value))}>
+                                <SelectTrigger className="h-9 w-full">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="0">Sunday</SelectItem>
+                                  <SelectItem value="1">Monday</SelectItem>
+                                  <SelectItem value="2">Tuesday</SelectItem>
+                                  <SelectItem value="3">Wednesday</SelectItem>
+                                  <SelectItem value="4">Thursday</SelectItem>
+                                  <SelectItem value="5">Friday</SelectItem>
+                                  <SelectItem value="6">Saturday</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          )}
+                          {(scheduleFrequency === "MONTHLY" || scheduleFrequency === "QUARTERLY") && (
+                            <div className="space-y-2">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Day of Month</p>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={31}
+                                value={scheduleDayOfMonth}
+                                onChange={(event) => setScheduleDayOfMonth(Number(event.target.value))}
+                                className="h-9"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email Recipients</p>
+                          <Textarea
+                            value={scheduleRecipients}
+                            onChange={(event) => setScheduleRecipients(event.target.value)}
+                            className="min-h-[84px]"
+                            placeholder="security@company.com, soc@company.com"
+                          />
+                          <p className="text-[11px] text-muted-foreground">
+                            Add multiple emails separated by comma, semicolon, or new line.
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subject Line</p>
+                          <Input value={CUBESIGHT_SCHEDULE_SUBJECT} readOnly disabled className="h-9" />
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Button className="w-full" onClick={() => setConfirmScheduleOpen(true)} disabled={isSavingSchedule}>
+                            {activeScheduleId ? "Update Schedule" : "Activate Schedule"}
+                          </Button>
+                          <Button className="w-full" variant="secondary" onClick={resetScheduleForm} disabled={isSavingSchedule}>
+                            Reset
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedReportOrgId && (
+                      <div className="space-y-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Saved Schedules</p>
+                        {isLoadingSchedules ? (
+                          <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
+                            Loading schedules...
+                          </div>
+                        ) : scheduledReports.length === 0 ? (
+                          <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
+                            No saved schedules for this organization.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {scheduledReports.map((schedule) => {
+                              const config = schedule.reportConfiguration ?? {}
+                              const reportTypeLabel = formatCubeSightScheduledReportTypeLabel(
+                                schedule.reportType ?? config.reportType,
+                              )
+                              const languageLabel = mapApiLanguageToUi(config.language) === "Arabic" ? "Arabic" : "English"
+                              const formatLabel = mapApiFormatToUi(config.format)
+                              const orgLabel = config.organizationName || selectedReportOrg?.name || "—"
+                              return (
+                                <div key={String(schedule.id)} className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                                  <p className="mb-1 text-[11px] text-muted-foreground">
+                                    {reportTypeLabel} • {languageLabel} • {formatLabel} • {orgLabel}
+                                  </p>
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                      <p className="text-sm font-semibold text-foreground">
+                                        {schedule.reportConfiguration?.reportName || schedule.name || "Scheduled report"}
+                                      </p>
+                                      <p className="text-xs text-muted-foreground">
+                                        {schedule.frequency} at {toTimeValue(schedule.scheduleHour, schedule.scheduleMinute)} ({schedule.timezone || "UTC"})
+                                      </p>
+                                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                        <Mail className="h-3.5 w-3.5" />
+                                        <span>{(schedule.recipientEmails ?? []).join(", ") || "No recipients"}</span>
+                                      </p>
+                                      <p className="text-xs text-muted-foreground">Next run: {formatApiDateTime(schedule.nextRunAt)}</p>
+                                      <p className="text-xs text-muted-foreground">Last run: {formatApiDateTime(schedule.lastRunAt)}</p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <Switch
+                                        checked={Boolean(schedule.enabled)}
+                                        onCheckedChange={(checked) => void handleToggleScheduledReport(schedule, checked)}
+                                      />
+                                      <Button variant="ghost" size="icon" onClick={() => applyScheduleToForm(schedule)} aria-label="Edit schedule">
+                                        <Pencil className="h-4 w-4" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => void handleDeleteSchedule(schedule.id)}
+                                        aria-label="Delete schedule"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    </div>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               </div>
@@ -651,7 +1304,7 @@ export default function CubeSightReportingPage() {
               <Card className="border border-border/70 bg-card/70">
                 <CardHeader>
                   <CardTitle>Report Preview</CardTitle>
-                  <CardDescription>Snapshot of data that will be included in the generated report.</CardDescription>
+                  <CardDescription>Preview of your configured report settings</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm">
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
@@ -659,7 +1312,7 @@ export default function CubeSightReportingPage() {
                       <BarChart3 className="h-4 w-4 text-muted-foreground" />
                       <span className="text-xs uppercase tracking-wide text-muted-foreground">Report type</span>
                     </div>
-                    <span className="font-semibold text-foreground">Executive Summary (EASM)</span>
+                    <span className="font-semibold text-foreground">{REPORT_TYPE_LABELS[reportType]}</span>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <div className="flex items-center gap-2">
@@ -667,6 +1320,13 @@ export default function CubeSightReportingPage() {
                       <span className="text-xs uppercase tracking-wide text-muted-foreground">Language</span>
                     </div>
                     <span className="font-semibold text-foreground">{language}</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-xs uppercase tracking-wide text-muted-foreground">Format</span>
+                    </div>
+                    <span className="font-semibold text-foreground">{format}</span>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <div className="flex items-center gap-2">
@@ -678,24 +1338,43 @@ export default function CubeSightReportingPage() {
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <div className="flex items-center gap-2">
                       <TimerReset className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-xs uppercase tracking-wide text-muted-foreground">Time range</span>
+                      <span className="text-xs uppercase tracking-wide text-muted-foreground">Time Range</span>
                     </div>
                     <span className="font-semibold text-foreground">{timeRange}</span>
                   </div>
                   <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
-                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Date range</p>
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Date Range</p>
                     <p className="mt-1 font-semibold text-foreground">
                       {dateRange.from} → {dateRange.to}
                     </p>
                   </div>
-                  {isLoadingMetrics && (
+                  <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                    <p className="text-xs uppercase tracking-wide text-muted-foreground">Included section</p>
+                    <p className="mt-1 font-semibold text-foreground">{includedSectionLabel}</p>
+                  </div>
+                  {reportType === "executive-summary" && isLoadingMetrics && (
                     <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
                       Loading organization metrics...
                     </div>
                   )}
-                  {!isLoadingMetrics && (
-                    <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2 text-xs text-muted-foreground">
-                      AI insights section will be generated using the approved EASM prompt.
+                  {reportType === "assets-inventory" && !isLoadingMetrics && metrics.totalAssets > 0 && (
+                    <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">Asset count</p>
+                      <p className="mt-1 font-semibold text-foreground">{metrics.totalAssets}</p>
+                    </div>
+                  )}
+                  {scheduledEnabled && (
+                    <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">Scheduled Delivery</p>
+                      <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
+                        <CalendarClock className="h-4 w-4 text-muted-foreground" />
+                        {scheduleFrequency} at {scheduleTime}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">Timezone: {scheduleTimezone || "UTC"}</p>
+                      <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                        <Mail className="h-3.5 w-3.5" />
+                        {scheduleRecipients || "No recipients set"}
+                      </p>
                     </div>
                   )}
                 </CardContent>
@@ -704,6 +1383,33 @@ export default function CubeSightReportingPage() {
           </div>
         </main>
       </div>
+
+      <Dialog open={confirmScheduleOpen} onOpenChange={setConfirmScheduleOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{activeScheduleId ? "Update scheduled report?" : "Activate scheduled report?"}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This schedule will deliver CubeSight reports to the selected recipients automatically.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setConfirmScheduleOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={isSavingSchedule}
+              onClick={async () => {
+                const saved = await handleSaveSchedule()
+                if (saved) {
+                  setConfirmScheduleOpen(false)
+                }
+              }}
+            >
+              {isSavingSchedule ? "Saving..." : "Confirm"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -55,7 +55,7 @@
     "date-fns": "4.1.0",
     "embla-carousel-react": "8.5.1",
     "force-graph": "^1.51.0",
-    "framer-motion": "^12.40.0",
+    "framer-motion": "^12.41.0",
     "input-otp": "1.4.1",
     "jsdom": "^27.4.0",
     "libphonenumber-js": "^1.12.36",
