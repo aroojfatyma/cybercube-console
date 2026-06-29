@@ -1677,6 +1677,51 @@ class ApiClient {
     }
     return res
   }
+
+  // Domain Discovery (urlscan Hostname Search)
+  async listDomainDiscoveryQueries(orgId: string | number): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries`, undefined, true)
+  }
+
+  async getDomainDiscoveryQuery(orgId: string | number, queryId: string): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async createDomainDiscoveryQuery(
+    orgId: string | number,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries`, body, undefined, true)
+  }
+
+  async updateDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, body, undefined, true)
+  }
+
+  async deleteDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.delete(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async runDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries/${queryId}/run`, {}, undefined, true)
+  }
+
+  async listDomainDiscoveryQueryRuns(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}/runs`, undefined, true)
+  }
 }
 
 // Export singleton instance

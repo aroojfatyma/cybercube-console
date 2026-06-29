@@ -1,7 +1,7 @@
 // Generic finding service that uses configuration for all CRUD operations
 import { apiClient } from "@/lib/api-client"
 import { getFindingConfig } from "../config/finding-config"
-import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl } from "../utils/finding-transformers"
+import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, extractDomainWatchHostname, normalizeUrl, resolveDomainWatchUpdateValue } from "../utils/finding-transformers"
 import { statusToApiMap, severityToApiMap } from "../utils/finding-helpers"
 import { toApiReportedBy } from "../utils/reported-by"
 import { store } from "@/store"
@@ -244,7 +244,25 @@ export async function updateFinding(
   }
 
   // Process form fields
-  if (formData.url) {
+  if (section === "Domain Watch") {
+    let domainValue =
+      (formData.url?.trim() ? extractDomainWatchHostname(formData.url) : null) ||
+      resolveDomainWatchUpdateValue(finding) ||
+      null
+
+    const needsDomain =
+      Boolean(formData.url?.trim()) ||
+      formData.tags !== undefined ||
+      Boolean(formData.severity) ||
+      Boolean(formData.status)
+
+    if (needsDomain) {
+      if (!domainValue) {
+        return { success: false, error: "Could not determine domain for this finding" }
+      }
+      requestBody.domain = domainValue
+    }
+  } else if (formData.url) {
     const urlField = configWithRefetch.fields.url
     if (urlField) {
       // Validate
@@ -258,26 +276,15 @@ export async function updateFinding(
         transformedValue = urlField.transform(formData.url)
       }
 
-      // Special handling for Domain Watch - use transformed domain directly
-      if (section === "Domain Watch") {
-        // Transform already extracts and validates the domain
-        if (!transformedValue) {
-          return { success: false, error: "Please enter a valid domain" }
-        }
-        requestBody.domain = transformedValue
-      } else {
-        // Use correct API field name
-        const apiFieldName = urlField.apiField || "url"
-        requestBody[apiFieldName] = transformedValue
-      }
-
-      // Handle domain extraction for phishing/bogus
       if (section === "Malicious Sites" && (subsection === "Phishing" || subsection === "Bogus Site")) {
         const domain = extractDomainFromUrl(transformedValue)
         if (!domain) {
           return { success: false, error: "Could not extract domain from URL" }
         }
         requestBody.domain = domain
+      } else {
+        const apiFieldName = urlField.apiField || "url"
+        requestBody[apiFieldName] = transformedValue
       }
     }
   }

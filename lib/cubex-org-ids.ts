@@ -58,3 +58,26 @@ export function getOrgIdsToFetch(
   }
   return organizations[0] ? [organizations[0].id] : []
 }
+
+/** Match org by UUID or numeric id (API may return organizationId: 67). */
+export function findOrganizationByEntityId<T extends OrgWithNumericId>(
+  organizations: T[],
+  entityId?: string | number | null,
+): T | undefined {
+  if (entityId == null || entityId === "") return undefined
+  const normalized = String(entityId).trim()
+  if (!normalized) return undefined
+
+  return organizations.find((org) => {
+    if (org.id === normalized) return true
+    const numericId = getResolvedNumericOrgId(org)
+    return numericId != null && String(numericId) === normalized
+  })
+}
+
+export function resolveOrganizationUuid(
+  organizations: OrgWithNumericId[],
+  entityId?: string | number | null,
+): string | null {
+  return findOrganizationByEntityId(organizations, entityId)?.id ?? null
+}
