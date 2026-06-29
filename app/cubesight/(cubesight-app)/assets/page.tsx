@@ -35,7 +35,11 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { AttackSurfaceMetricSidebar } from "@/components/cubesight/attack-surface/attack-surface-metric-sidebar"
-import { DomainsEsmView } from "@/components/cubesight/attack-surface/domains-esm-view"
+import {
+  DomainsEsmMainPanel,
+  DomainsEsmSwitchPanel,
+  DomainsEsmViewProvider,
+} from "@/components/cubesight/attack-surface/domains-esm-view"
 import {
   Dialog,
   DialogContent,
@@ -175,7 +179,7 @@ const assetTypes: { id: AssetTypeId; label: string }[] = [
   { id: "dns", label: "DNS" },
   { id: "bins", label: "Card BINs" },
   { id: "executives", label: "Executives" },
-  { id: "thirdPartyWebsites", label: "ThirdParty Websites" },
+  { id: "thirdPartyWebsites", label: "ThirdParty" },
   { id: "social", label: "Social Media" },
 ]
 
@@ -562,18 +566,18 @@ const assetTypeMeta: Record<AssetTypeId, AssetTypeMeta> = {
 }
 
 const assetTypeAccentClasses: Record<AssetTypeId, { accentClass: string; accentBgClass: string }> = {
-  domains: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
-  hosts: { accentClass: "text-chart-3", accentBgClass: "border-chart-3/25 bg-chart-3/15" },
-  ips: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
-  portsServices: { accentClass: "text-primary", accentBgClass: "border-primary/25 bg-primary/15" },
-  certificates: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
-  webAssets: { accentClass: "text-chart-3", accentBgClass: "border-chart-3/25 bg-chart-3/15" },
-  technologies: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
-  dns: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
-  bins: { accentClass: "text-destructive", accentBgClass: "border-destructive/25 bg-destructive/15" },
-  executives: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
-  thirdPartyWebsites: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
-  social: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
+  domains: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
+  hosts: { accentClass: "text-[#00c853]", accentBgClass: "bg-[#00c853]/20" },
+  ips: { accentClass: "text-[#00bcd4]", accentBgClass: "bg-[#00bcd4]/20" },
+  portsServices: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
+  certificates: { accentClass: "text-[#ffb300]", accentBgClass: "bg-[#ffb300]/20" },
+  webAssets: { accentClass: "text-[#00bcd4]", accentBgClass: "bg-[#00bcd4]/20" },
+  technologies: { accentClass: "text-[#f97316]", accentBgClass: "bg-[#f97316]/20" },
+  dns: { accentClass: "text-[#e91e63]", accentBgClass: "bg-[#e91e63]/20" },
+  bins: { accentClass: "text-destructive", accentBgClass: "bg-destructive/20" },
+  executives: { accentClass: "text-[#06b6d4]", accentBgClass: "bg-[#06b6d4]/20" },
+  thirdPartyWebsites: { accentClass: "text-[#e91e63]", accentBgClass: "bg-[#e91e63]/20" },
+  social: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
 }
 
 const ASSET_PANEL_CLASS = "rounded-2xl border border-border/70 bg-card/70 shadow-sm"
@@ -1900,8 +1904,9 @@ export default function AssetsPage() {
         icon: assetTypeMeta[type.id].icon,
         accentClass: assetTypeAccentClasses[type.id].accentClass,
         accentBgClass: assetTypeAccentClasses[type.id].accentBgClass,
+        selectedCount: type.id === "domains" && selectedAssetIds.length > 0 ? selectedAssetIds.length : undefined,
       })),
-    [countsByType, loadingByType],
+    [countsByType, loadingByType, selectedAssetIds.length],
   )
 
   return (
@@ -1909,7 +1914,8 @@ export default function AssetsPage() {
       <NavSidebar />
       <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
+        <main className={cn("min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6", activeType === "domains" && "assets-domains-page")}>
+          {activeType !== "domains" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -1937,26 +1943,10 @@ export default function AssetsPage() {
               )}
             </div>
           </div>
+          )}
 
+          {activeType !== "domains" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
-            {activeType === "domains" && (
-              <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-semibold text-foreground">Domains</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Registered domain assets and DNS footprint.
-                  </p>
-                </div>
-                <div className="rounded-xl border border-border/70 bg-card/50 px-5 py-2.5 text-center">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Total Domains
-                  </p>
-                  <p className="text-2xl font-bold tabular-nums text-foreground">
-                    {loadingByType.domains ? "—" : totalFromApi.toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            )}
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -1992,17 +1982,10 @@ export default function AssetsPage() {
                 />
               ))}
             </div>
-            {activeType === "domains" && (
-              <p className="mt-4 text-sm font-medium text-primary">
-                Showing {filteredRows.length.toLocaleString()} of {totalFromApi.toLocaleString()} domains
-                {(pageLoading || isSwitching || apiLoading) && (
-                  <span className="ml-2 text-muted-foreground">(Updating...)</span>
-                )}
-              </p>
-            )}
           </div>
+          )}
 
-          {canManageAssetTags && selectedAssetIds.length > 0 && (
+          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2068,7 +2051,7 @@ export default function AssetsPage() {
             </div>
           )}
 
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <div className="flex w-full min-w-0 flex-col flex-nowrap gap-6 lg:flex-row lg:items-start">
             <AttackSurfaceMetricSidebar
               items={sidebarItems}
               activeId={activeType}
@@ -2076,7 +2059,134 @@ export default function AssetsPage() {
               className="hidden lg:flex"
             />
 
-            <div className="min-w-0 flex-1 space-y-5">
+            {activeType === "domains" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-[#121421]/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-[#7b61ff]/60 bg-[#7b61ff]/8 ring-1 ring-[#7b61ff]/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "domains" && (pageLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0 space-y-4">
+                <Skeleton className="h-24 w-full rounded-2xl" />
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <Skeleton className="h-80 rounded-2xl" />
+                  <Skeleton className="h-80 rounded-2xl" />
+                  <Skeleton className="h-80 rounded-2xl" />
+                </div>
+                <Skeleton className="h-64 w-full rounded-2xl" />
+              </div>
+            )}
+
+            {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading domains</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch domains. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <FileSearch className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No domains found</p>
+                    <p className="text-xs text-muted-foreground">
+                      No domain assets available.{" "}
+                      <Link href="/cubesight/assets/new" className="text-primary hover:underline">
+                        Add your first asset
+                      </Link>
+                      {" "}to get started.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <FileSearch className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No domains match this view</p>
+                    <p className="text-xs text-muted-foreground">
+                      Adjust filters or search to continue.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
+              <div className="min-w-0 flex-1 basis-0">
+                <DomainsEsmViewProvider
+                  rows={paginatedRows}
+                  allRows={filteredRows}
+                  onDeleteClick={handleDeleteClick}
+                  onRequestRemovalClick={handleRequestRemovalClick}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  canEdit={canEditAsset}
+                  canDelete={canRemoveAsset}
+                  canRequestRemoval={canRequestAssetAddition}
+                  canSelect={canManageAssetTags}
+                  selectedAssetIds={selectedAssetIds}
+                  onToggleSelection={toggleAssetSelection}
+                  router={router}
+                >
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
+                    <DomainsEsmMainPanel />
+                    <DomainsEsmSwitchPanel />
+                  </div>
+                </DomainsEsmViewProvider>
+              </div>
+            )}
+
+            {activeType !== "domains" && (
+            <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
                   {sidebarItems.map((item) => {
@@ -2089,8 +2199,8 @@ export default function AssetsPage() {
                         onClick={() => setActiveType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
-                          "border-border/60 bg-card/50 hover:border-border hover:bg-muted/30",
-                          isActive && "border-primary/60 bg-primary/10 ring-2 ring-primary/40",
+                          "border-border/60 bg-[#121421]/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-[#7b61ff]/60 bg-[#7b61ff]/8 ring-1 ring-[#7b61ff]/30",
                         )}
                       >
                         <div className="flex items-center justify-between gap-1">
@@ -2113,145 +2223,6 @@ export default function AssetsPage() {
                 </div>
               </div>
 
-              {activeType === "domains" ? (
-              <div className="space-y-4">
-                <TooltipProvider>
-                  <div className="space-y-4">
-                    {(pageLoading || isSwitching || apiLoading) && (
-                      <div className="space-y-4">
-                        <Skeleton className="h-24 w-full rounded-2xl" />
-                        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                          <Skeleton className="h-80 rounded-2xl" />
-                          <Skeleton className="h-80 rounded-2xl" />
-                          <Skeleton className="h-80 rounded-2xl" />
-                        </div>
-                        <Skeleton className="h-64 w-full rounded-2xl" />
-                      </div>
-                    )}
-                    {!pageLoading && !isSwitching && !apiLoading && apiError && (
-                      <div className="rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
-                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                            <AlertCircle className="h-5 w-5 text-destructive" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-medium text-foreground">Error loading domains</p>
-                            <p className="text-xs text-muted-foreground">
-                              {apiError || "Failed to fetch domains. Please try again."}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    {!isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
-                      <div className="rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
-                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
-                            <FileSearch className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-medium text-foreground">No domains found</p>
-                            <p className="text-xs text-muted-foreground">
-                              No domain assets available.{" "}
-                              <Link href="/cubesight/assets/new" className="text-primary hover:underline">
-                                Add your first asset
-                              </Link>
-                              {" "}to get started.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    {!pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
-                      <div className="rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
-                        <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
-                            <FileSearch className="h-5 w-5" />
-                          </div>
-                          <div>
-                            <p className="text-sm font-medium text-foreground">No domains match this view</p>
-                            <p className="text-xs text-muted-foreground">
-                              Adjust filters or search to continue.
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                    {!pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
-                      <DomainsEsmView
-                        rows={paginatedRows}
-                        onDeleteClick={handleDeleteClick}
-                        onRequestRemovalClick={handleRequestRemovalClick}
-                        onQuickFilterNavigate={handleQuickFilterNavigate}
-                        canEdit={canEditAsset}
-                        canDelete={canRemoveAsset}
-                        canRequestRemoval={canRequestAssetAddition}
-                        canSelect={canManageAssetTags}
-                        selectedAssetIds={selectedAssetIds}
-                        onToggleSelection={toggleAssetSelection}
-                        router={router}
-                        getTagColor={(tag) => tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0]}
-                      />
-                    )}
-                  </div>
-                </TooltipProvider>
-
-                <div className="flex flex-col items-center gap-3 border-t border-border/70 pt-4 sm:flex-row sm:justify-between">
-                  <div className="text-xs text-muted-foreground">
-                    Showing {hasFilteredRows && totalFromApi > 0 ? startIndex + 1 : 0} to {hasFilteredRows ? endIndex : 0} of {totalFromApi.toLocaleString()} results
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                      disabled={paginationLocked || currentPage === 1 || totalPages === 0}
-                      className={cn("h-8", paginationLocked && "opacity-50 pointer-events-none")}
-                    >
-                      <ChevronLeft className="mr-1 h-4 w-4" />
-                      Previous
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      {Array.from({ length: Math.min(5, Math.max(1, totalPages)) }, (_, i) => {
-                        const pagesToShow = Math.max(1, totalPages)
-                        let pageNum: number
-                        if (pagesToShow <= 5) {
-                          pageNum = i + 1
-                        } else if (currentPage <= 3) {
-                          pageNum = i + 1
-                        } else if (currentPage >= pagesToShow - 2) {
-                          pageNum = pagesToShow - 4 + i
-                        } else {
-                          pageNum = currentPage - 2 + i
-                        }
-                        return (
-                          <Button
-                            key={pageNum}
-                            variant={currentPage === pageNum ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => setCurrentPage(pageNum)}
-                            disabled={paginationLocked || totalPages === 0}
-                            className={cn("h-8 w-8 p-0", paginationLocked && "opacity-50 pointer-events-none")}
-                          >
-                            {pageNum}
-                          </Button>
-                        )
-                      })}
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setCurrentPage(prev => Math.min(Math.max(1, totalPages), prev + 1))}
-                      disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
-                      className={cn("h-8", paginationLocked && "opacity-50 pointer-events-none")}
-                    >
-                      Next
-                      <ChevronRight className="ml-1 h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-              ) : (
               <Card className={cn("overflow-hidden", ASSET_PANEL_CLASS)}>
               <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 py-4">
                 <div>
@@ -2467,8 +2438,8 @@ export default function AssetsPage() {
                 </div>
               </CardContent>
             </Card>
-              )}
             </div>
+            )}
           </div>
         </main>
       </div>

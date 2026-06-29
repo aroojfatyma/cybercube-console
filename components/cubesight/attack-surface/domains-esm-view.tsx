@@ -1,26 +1,17 @@
 "use client"
 
-import React, { useMemo, useState } from "react"
+import React, { createContext, useContext, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
-import { motion } from "framer-motion"
-import {
-  AlertTriangle,
-  Edit,
-  MoreHorizontal,
-  Trash2,
-} from "lucide-react"
-import { Bar, BarChart, Cell, XAxis, YAxis } from "recharts"
+import { ArrowRight, ChartPie, FileSearch, Globe, Share2, User } from "lucide-react"
+import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+  DOMAINS_CARD,
+  DomainHeroCard,
+  DomainsSwitchSidebar,
+  DomainsTopBar,
+} from "@/components/cubesight/attack-surface/domains-assets-layout"
 import { cn } from "@/lib/utils"
 
 type AssetTypeId =
@@ -37,18 +28,12 @@ type AssetTypeId =
   | "thirdPartyWebsites"
   | "social"
 
-const DOMAIN_PANEL_CLASS = "rounded-2xl border border-border/70 bg-card/70 shadow-sm"
-
-const THEME_CHART_COLORS = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-] as const
-
-function themeChartColor(index: number): string {
-  return THEME_CHART_COLORS[index % THEME_CHART_COLORS.length]
+const DNS_TYPE_COLORS: Record<string, string> = {
+  NS: "#7C3AED",
+  TXT: "#00c853",
+  MX: "#00bcd4",
+  A: "#e91e63",
+  CNAME: "#2979ff",
 }
 
 function str(value: unknown): string {
@@ -86,57 +71,6 @@ const formatDate = (dateString: string | null | undefined): string => {
   }
 }
 
-function DomainSectionCard({
-  title,
-  children,
-  className,
-  headerRight,
-  delay = 0,
-}: {
-  title?: string
-  children: React.ReactNode
-  className?: string
-  headerRight?: React.ReactNode
-  delay?: number
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay }}
-      className={cn(DOMAIN_PANEL_CLASS, "relative overflow-hidden p-4 sm:p-5", className)}
-    >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_55%_at_100%_0%,color-mix(in_oklch,var(--primary)_11%,transparent),transparent_52%)]"
-      />
-      <div className="relative">
-        {(title || headerRight) && (
-          <div className={cn("flex items-center justify-between gap-2", title || headerRight ? "mb-4" : "")}>
-            {title ? <h3 className="text-sm font-semibold text-foreground">{title}</h3> : <span />}
-            {headerRight}
-          </div>
-        )}
-        {children}
-      </div>
-    </motion.div>
-  )
-}
-
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok") || normalized === "valid") {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  }
-  if (normalized.includes("expired") || normalized.includes("expire") || normalized === "high") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  if (normalized.includes("monitor") || normalized.includes("medium") || normalized.includes("pending")) {
-    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
 function getDomainStatusDisplay(row: AssetRow): string | null {
   const domainStatus = displayOrNull((row as { domainStatus?: string }).domainStatus)
   if (domainStatus) {
@@ -152,123 +86,200 @@ function getDomainStatusDisplay(row: AssetRow): string | null {
   return displayOrNull(row.status)
 }
 
-type OverviewFact = { label: string; value: string; mono?: boolean }
-
-function FactGrid({ facts }: { facts: OverviewFact[] }) {
-  if (facts.length === 0) return null
+function SectionCard({
+  title,
+  subtitle,
+  icon: Icon,
+  children,
+  className,
+  headerRight,
+}: {
+  title: string
+  subtitle?: string
+  icon?: React.ComponentType<{ className?: string }>
+  children: React.ReactNode
+  className?: string
+  headerRight?: React.ReactNode
+}) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {facts.map((fact) => (
-        <div key={fact.label} className="rounded-xl border border-border/60 bg-card/50 px-3 py-2.5">
-          <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{fact.label}</p>
-          <p className={cn("mt-1 text-sm font-medium text-foreground", fact.mono && "break-all font-mono text-xs")}>{fact.value}</p>
+    <div className={cn(DOMAINS_CARD, "flex min-h-[200px] flex-col p-4 sm:p-5", className)}>
+      <div className="mb-4 flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2">
+          {Icon && (
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#7C3AED]/15">
+              <Icon className="h-3.5 w-3.5 text-[#7C3AED]" />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-white">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-[11px] text-[#8b8fa3]">{subtitle}</p>}
+          </div>
         </div>
-      ))}
+        {headerRight}
+      </div>
+      <div className="flex-1">{children}</div>
     </div>
   )
 }
 
-function RelatedEntitiesPanel({
-  subdomains,
-  allIps,
-  certificates,
-  relatedCount,
-  onQuickFilterNavigate,
-}: {
-  subdomains: string[]
-  allIps: string[]
-  certificates: string[]
-  relatedCount: number
-  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
-}) {
-  const sectionAccents: Record<string, string> = {
-    subdomains: "border-chart-1/25 bg-chart-1/10",
-    ips: "border-chart-2/25 bg-chart-2/10",
-    certs: "border-chart-3/25 bg-chart-3/10",
-  }
-
-  const sections = [
-    { key: "subdomains", label: "Subdomains", count: subdomains.length },
-    { key: "ips", label: "IP addresses", count: allIps.length },
-    { key: "certs", label: "Certificates", count: certificates.length },
-  ].filter((section) => section.count > 0)
-
-  if (relatedCount === 0) return null
-
+function IpChip({ ip, isPrimary, onClick }: { ip: string; isPrimary?: boolean; onClick?: () => void }) {
+  const Tag = onClick ? "button" : "span"
   return (
-    <DomainSectionCard
-      title="Related assets"
-      delay={0.15}
-      headerRight={
-        <span className="text-xs font-medium text-muted-foreground">
-          {relatedCount} linked
-        </span>
-      }
-    >
-      {sections.length > 1 && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {sections.map((section) => (
-            <div
-              key={section.key}
-              className={cn(
-                "flex min-w-28 items-baseline gap-2 rounded-xl border px-3 py-2",
-                sectionAccents[section.key] ?? "border-border/60 bg-card/50",
-              )}
-            >
-              <span className="text-lg font-semibold tabular-nums text-foreground">{section.count}</span>
-              <span className="text-xs text-muted-foreground">{section.label}</span>
-            </div>
-          ))}
-        </div>
+    <Tag
+      {...(onClick ? { type: "button" as const, onClick } : {})}
+      className={cn(
+        "inline-flex items-center rounded-lg px-3 py-1.5 font-mono text-xs transition",
+        isPrimary
+          ? "border border-[#7C3AED]/50 bg-[#7C3AED]/20 text-white shadow-[0_0_12px_rgba(124,58,237,0.25)]"
+          : "border border-[#1e1e2e] bg-[#0D0D15] text-white/90",
+        onClick && "hover:opacity-90",
       )}
-
-      <div className="space-y-4">
-        {subdomains.length > 0 && (
-          <div>
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Subdomains {subdomains.length > 1 ? `(${subdomains.length})` : ""}
-            </p>
-            <RecordList
-              items={subdomains}
-              onItemClick={(hostname) => onQuickFilterNavigate("hosts", "hostname", hostname)}
-            />
-          </div>
-        )}
-        {allIps.length > 0 && (
-          <div>
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Linked IPs {allIps.length > 1 ? `(${allIps.length})` : ""}
-            </p>
-            <RecordList items={allIps} onItemClick={(ip) => onQuickFilterNavigate("portsServices", "ip", ip)} />
-          </div>
-        )}
-        {certificates.length > 0 && (
-          <div>
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Certificates {certificates.length > 1 ? `(${certificates.length})` : ""}
-            </p>
-            <RecordList items={certificates} />
-          </div>
-        )}
-      </div>
-    </DomainSectionCard>
+    >
+      {ip}
+    </Tag>
   )
 }
 
-function normalizeTxtRecords(row: AssetRow): string[] {
-  return arr(row.dnsTxtRecords)
-    .map((item) =>
-      typeof item === "string" ? item : String((item as { value?: string }).value || item),
-    )
-    .filter(isMeaningfulValue)
+function RelatedAssetsCard({
+  allIps,
+  primaryIp,
+  onQuickFilterNavigate,
+}: {
+  allIps: string[]
+  primaryIp?: string | null
+  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
+}) {
+  return (
+    <SectionCard
+      title="Related Assets"
+      icon={Share2}
+      headerRight={
+        allIps.length > 0 ? (
+          <span className="shrink-0 rounded-md bg-[#1e1e2e] px-2 py-0.5 text-[10px] font-medium text-[#8b8fa3]">
+            {allIps.length} linked
+          </span>
+        ) : null
+      }
+    >
+      <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">
+        Linked IPs ({allIps.length})
+      </p>
+      {allIps.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {allIps.map((ip) => (
+            <IpChip
+              key={ip}
+              ip={ip}
+              isPrimary={primaryIp != null && ip === primaryIp}
+              onClick={() => onQuickFilterNavigate("ips", "ip", ip)}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-[#8b8fa3]">No linked IPs recorded.</p>
+      )}
+    </SectionCard>
+  )
+}
+
+function RegistrationDetailsCard({ row }: { row: AssetRow }) {
+  const registrantName = displayOrNull((row as { registrantName?: string }).registrantName)
+  const nameservers = arr(row.nameservers).map(String).filter(isMeaningfulValue)
+
+  return (
+    <SectionCard title="Registration Details" icon={User}>
+      <div className="mb-4">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">Registrant</p>
+        <p className={cn("mt-1.5 text-sm leading-relaxed", registrantName ? "text-white" : "text-[#8b8fa3]")}>
+          {registrantName ?? "—"}
+        </p>
+      </div>
+      <div>
+        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">Nameservers</p>
+        {nameservers.length > 0 ? (
+          <p className="text-xs leading-relaxed text-white/90">
+            {nameservers.join(", ")}
+          </p>
+        ) : (
+          <p className="text-xs text-[#8b8fa3]">—</p>
+        )}
+      </div>
+    </SectionCard>
+  )
+}
+
+function whoisStatusTextClass(status: string) {
+  const normalized = status.toLowerCase()
+  if (normalized.includes("active") || normalized.includes("ok")) return "text-[#00c853]"
+  if (normalized.includes("expired") || normalized === "high") return "text-destructive"
+  if (normalized.includes("medium") || normalized.includes("pending")) return "text-[#ffb300]"
+  return "text-white/90"
+}
+
+function WhoisSnapshotCard({ row }: { row: AssetRow }) {
+  const registrantName = displayOrNull((row as { registrantName?: string }).registrantName)
+  const lastSeen = displayOrNull(row.lastSeen)
+  const nameservers = arr(row.nameservers).map(String).filter(isMeaningfulValue)
+  const statusDisplay = getDomainStatusDisplay(row)
+
+  type WhoisLine =
+    | { label: string; value: string }
+    | { label: string; value: string[]; multiline: true }
+    | { label: string; value: string; statusText: true }
+
+  const lines: WhoisLine[] = [
+    { label: "Domain", value: row.name },
+    { label: "Registrant", value: registrantName ?? "—" },
+    { label: "Updated", value: lastSeen ? formatDate(lastSeen) : "—" },
+    ...(nameservers.length > 0
+      ? [{ label: "NS", value: nameservers, multiline: true as const }]
+      : [{ label: "NS", value: "—" }]),
+    ...(statusDisplay
+      ? [{ label: "Status", value: statusDisplay, statusText: true as const }]
+      : [{ label: "Status", value: "—" }]),
+  ]
+
+  return (
+    <SectionCard title="WHOIS Snapshot" icon={FileSearch}>
+      <div>
+        {lines.map((line) => (
+          <div
+            key={line.label}
+            className="flex items-start justify-between gap-4 border-b border-[#1e1e2e] py-2.5 last:border-0"
+          >
+            <span className="shrink-0 text-xs font-medium text-[#7C3AED]/90">{line.label}</span>
+            {"statusText" in line && line.statusText ? (
+              <span className={cn("text-xs font-medium", whoisStatusTextClass(line.value))}>
+                {line.value}
+              </span>
+            ) : "multiline" in line && line.multiline ? (
+              <div className="max-w-[65%] space-y-0.5 text-right font-mono text-xs text-white/90">
+                {line.value.map((ns) => (
+                  <p key={ns}>{ns}</p>
+                ))}
+              </div>
+            ) : (
+              <span className="max-w-[65%] text-right text-xs text-white/90">{line.value}</span>
+            )}
+          </div>
+        ))}
+      </div>
+    </SectionCard>
+  )
 }
 
 type DnsTab = "NS" | "MX" | "TXT" | "CNAME" | "A"
 
+const ALL_DNS_TABS: DnsTab[] = ["NS", "MX", "TXT", "A"]
+
+const CHART_DNS_ORDER: DnsTab[] = ["NS", "TXT", "MX", "A"]
+
 function buildDnsData(row: AssetRow) {
   const nameservers = arr(row.nameservers).map(String).filter(isMeaningfulValue)
   const mx = arr(row.dnsMxRecords).map(String).filter(isMeaningfulValue)
-  const txt = normalizeTxtRecords(row)
+  const txt = arr(row.dnsTxtRecords)
+    .map((item) => (typeof item === "string" ? item : String((item as { value?: string }).value || item)))
+    .filter(isMeaningfulValue)
   const cname = arr(row.dnsCnameRecords).map(String).filter(isMeaningfulValue)
   const ips = arr(row.associatedIps).map((ip) =>
     typeof ip === "string" ? ip : String((ip as { ip_address?: string }).ip_address || ip),
@@ -276,168 +287,163 @@ function buildDnsData(row: AssetRow) {
   const primaryIp = str(row.ipAddress)
   const aRecords = [...new Set([...(primaryIp ? [primaryIp] : []), ...ips])]
 
-  return {
-    NS: nameservers,
-    MX: mx,
-    TXT: txt,
-    CNAME: cname,
-    A: aRecords,
-  }
+  return { NS: nameservers, MX: mx, TXT: txt, CNAME: cname, A: aRecords }
 }
 
-function dnsHasRecords(row: AssetRow): boolean {
-  const data = buildDnsData(row)
-  return Object.values(data).some((values) => values.length > 0)
+function DnsRecordsCard({ row }: { row: AssetRow }) {
+  const dnsData = useMemo(() => buildDnsData(row), [row])
+  const [activeTab, setActiveTab] = useState<DnsTab>("NS")
+  const activeRecords = dnsData[activeTab] ?? []
+
+  return (
+    <SectionCard title="DNS Records" icon={Globe}>
+      <div className="mb-4 flex flex-wrap gap-2">
+        {ALL_DNS_TABS.map((type) => (
+          <button
+            key={type}
+            type="button"
+            onClick={() => setActiveTab(type)}
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-xs font-medium transition",
+              activeTab === type
+                ? "border border-[#7C3AED]/60 bg-[#7C3AED]/15 text-white"
+                : "border border-transparent text-[#8b8fa3] hover:text-white",
+            )}
+          >
+            {type}
+          </button>
+        ))}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full">
+          <thead>
+            <tr className="border-b border-[#1e1e2e]">
+              <th className="pb-2 pr-3 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">#</th>
+              <th className="pb-2 pr-3 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">Domain</th>
+              <th className="pb-2 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">Value</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activeRecords.length > 0 ? (
+              activeRecords.map((value, index) => (
+                <tr key={`${activeTab}-${index}`} className="border-b border-[#1e1e2e]/80 last:border-0">
+                  <td className="py-2.5 pr-3 text-xs text-[#8b8fa3]">{index + 1}</td>
+                  <td className="py-2.5 pr-3 text-xs text-white">{row.name}</td>
+                  <td className="break-all py-2.5 font-mono text-xs text-white/90">{value}</td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={3} className="py-8 text-center text-sm text-[#8b8fa3]">
+                  No {activeTab} records for this domain.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {activeRecords.length > 0 && (
+        <button
+          type="button"
+          className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[#7C3AED] transition hover:underline"
+        >
+          View all DNS records
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </SectionCard>
+  )
 }
 
-function DnsRecordDistribution({ row }: { row: AssetRow }) {
+function DnsDistributionCard({ row }: { row: AssetRow }) {
   const dnsData = useMemo(() => buildDnsData(row), [row])
   const chartData = useMemo(
     () =>
-      (Object.entries(dnsData) as [DnsTab, string[]][])
-        .map(([type, values], index) => ({
-          type,
-          count: values.length,
-          fill: themeChartColor(index),
-        }))
-        .filter((item) => item.count > 0)
-        .sort((a, b) => b.count - a.count),
+      CHART_DNS_ORDER.map((type) => ({
+        type,
+        count: dnsData[type]?.length ?? 0,
+        fill: DNS_TYPE_COLORS[type] ?? "#7C3AED",
+      })),
     [dnsData],
   )
 
+  const totalRecords = chartData.reduce((sum, item) => sum + item.count, 0)
+  const typesWithRecords = chartData.filter((item) => item.count > 0).length
+  const legendItems = chartData.filter((item) => item.count > 0)
+  const yMax = Math.max(4, ...chartData.map((item) => item.count))
+
   const chartConfig = useMemo(() => {
-    const config: ChartConfig = {
-      count: { label: "Records", color: "var(--chart-1)" },
-    }
+    const config: ChartConfig = { count: { label: "Records", color: DNS_TYPE_COLORS.NS } }
     chartData.forEach((item) => {
       config[item.type] = { label: item.type, color: item.fill }
     })
     return config
   }, [chartData])
 
-  const totalRecords = chartData.reduce((sum, item) => sum + item.count, 0)
-
-  if (chartData.length === 0) return null
-
-  return (
-    <DomainSectionCard title="DNS record distribution" delay={0.5}>
-      <p className="mb-3 text-xs text-muted-foreground">
-        {totalRecords} record{totalRecords === 1 ? "" : "s"} across {chartData.length} type{chartData.length === 1 ? "" : "s"}
-      </p>
-      <ChartContainer config={chartConfig} className="h-56 w-full">
-        <BarChart data={chartData} margin={{ top: 4, right: 8, left: -8, bottom: 0 }}>
-          <XAxis dataKey="type" tickLine={false} axisLine={false} />
-          <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={28} />
-          <ChartTooltip
-            cursor={{ fill: "color-mix(in oklch, var(--muted) 35%, transparent)" }}
-            content={<ChartTooltipContent formatter={(value) => [`${value ?? 0} record${value === 1 ? "" : "s"}`, "Count"]} />}
-          />
-          <Bar dataKey="count" radius={[6, 6, 0, 0]} maxBarSize={40}>
-            {chartData.map((entry) => (
-              <Cell key={entry.type} fill={entry.fill} />
-            ))}
-          </Bar>
-        </BarChart>
-      </ChartContainer>
-      <div className="mt-4 flex flex-wrap gap-2">
-        {chartData.map((item) => (
-          <Badge key={item.type} variant="outline" className="gap-1.5 text-xs font-normal">
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.fill }} />
-            {item.type}: {item.count}
-          </Badge>
-        ))}
-      </div>
-    </DomainSectionCard>
-  )
-}
-
-function RecordList({
-  items,
-  emptyLabel = "—",
-  onItemClick,
-}: {
-  items: string[]
-  emptyLabel?: string
-  onItemClick?: (item: string) => void
-}) {
-  if (items.length === 0) return <span className="text-sm text-muted-foreground">{emptyLabel}</span>
-  return (
-    <div className="space-y-1.5">
-      {items.map((item, idx) =>
-        onItemClick ? (
-          <button
-            key={`${item}-${idx}`}
-            type="button"
-            onClick={() => onItemClick(item)}
-            className="block w-full rounded-lg border border-border/60 bg-card/50 px-3 py-1.5 text-left font-mono text-xs text-primary transition hover:border-primary/30 hover:bg-muted/30 hover:underline"
-          >
-            {item}
-          </button>
-        ) : (
-          <div key={`${item}-${idx}`} className="rounded-lg border border-border/60 bg-card/50 px-3 py-1.5 font-mono text-xs text-foreground">
-            {item}
-          </div>
-        ),
-      )}
-    </div>
-  )
-}
-
-function DomainDnsRecords({ row }: { row: AssetRow }) {
-  const dnsData = useMemo(() => buildDnsData(row), [row])
-  const availableTabs = useMemo(
-    () => (Object.keys(dnsData) as DnsTab[]).filter((key) => dnsData[key].length > 0),
-    [dnsData],
-  )
-  const [activeTab, setActiveTab] = useState<DnsTab>("NS")
-  const effectiveTab = availableTabs.includes(activeTab) ? activeTab : (availableTabs[0] ?? "NS")
-
-  if (availableTabs.length === 0) return null
+  if (totalRecords === 0) {
+    return (
+      <SectionCard title="DNS Record Distribution" icon={ChartPie}>
+        <p className="flex h-48 items-center justify-center text-sm text-[#8b8fa3]">
+          No DNS records to chart yet.
+        </p>
+      </SectionCard>
+    )
+  }
 
   return (
-    <DomainSectionCard title="DNS Records" delay={0.45}>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {availableTabs.map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => setActiveTab(type)}
-              className={cn(
-                "rounded-lg px-4 py-2 text-xs font-medium transition",
-                effectiveTab === type
-                  ? "border border-primary/60 bg-primary/10 text-primary ring-2 ring-primary/30"
-                  : "border border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-muted/30",
-              )}
-            >
-              {type}
-            </button>
-          ))}
-      </div>
-      <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border/70">
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">#</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Domain</th>
-                <th className="px-3 py-2 text-left text-xs font-medium text-muted-foreground">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {dnsData[effectiveTab].map((value, index) => (
-                <tr key={`${effectiveTab}-${index}`} className="border-b border-border/40 hover:bg-muted/15">
-                  <td className="px-3 py-2 text-xs">{index + 1}</td>
-                  <td className="px-3 py-2 text-xs">{row.name}</td>
-                  <td className="break-all px-3 py-2 font-mono text-xs">{value}</td>
-                </tr>
+    <SectionCard
+      title="DNS Record Distribution"
+      icon={ChartPie}
+      subtitle={`${totalRecords} record${totalRecords === 1 ? "" : "s"} across ${typesWithRecords} type${typesWithRecords === 1 ? "" : "s"}`}
+    >
+      <div className="flex gap-4">
+        <ChartContainer config={chartConfig} className="h-52 min-w-0 flex-1">
+          <BarChart data={chartData} margin={{ top: 24, right: 4, left: -18, bottom: 0 }}>
+            <XAxis
+              dataKey="type"
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 11, fill: "#8b8fa3" }}
+            />
+            <YAxis
+              allowDecimals={false}
+              domain={[0, yMax]}
+              tickLine={false}
+              axisLine={false}
+              tick={{ fontSize: 11, fill: "#8b8fa3" }}
+              width={28}
+            />
+            <ChartTooltip
+              cursor={{ fill: "rgba(124, 58, 237, 0.08)" }}
+              content={<ChartTooltipContent formatter={(value) => [`${value ?? 0}`, "Count"]} />}
+            />
+            <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={40}>
+              {chartData.map((entry) => (
+                <Cell key={entry.type} fill={entry.fill} />
               ))}
-            </tbody>
-          </table>
+              <LabelList dataKey="count" position="top" fill="#ffffff" fontSize={11} fontWeight={600} />
+            </Bar>
+          </BarChart>
+        </ChartContainer>
+        <div className="flex w-[108px] shrink-0 flex-col justify-center gap-2 rounded-lg bg-[#0D0D15]/60 p-3">
+          {legendItems.map((item) => (
+            <div
+              key={item.type}
+              className="flex items-center gap-2 rounded-md bg-[#1e1e2e] px-2.5 py-1.5 text-[11px] text-white"
+            >
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.fill }} />
+              <span className="tabular-nums">
+                {item.type}: {item.count}
+              </span>
+            </div>
+          ))}
         </div>
-    </DomainSectionCard>
+      </div>
+    </SectionCard>
   )
 }
 
-function DomainDetailPanel({
+function DomainDetailContent({
   row,
   canEdit,
   canDelete,
@@ -449,7 +455,6 @@ function DomainDetailPanel({
   onRequestRemovalClick,
   onQuickFilterNavigate,
   router,
-  getTagColor,
 }: {
   row: AssetRow
   canEdit: boolean
@@ -462,253 +467,50 @@ function DomainDetailPanel({
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
   router: ReturnType<typeof useRouter>
-  getTagColor?: (tag: string) => string | undefined
 }) {
-  const organization = displayOrNull(row.organization)
   const ipAddress = displayOrNull(row.ipAddress)
-  const registrar = displayOrNull(row.registrar)
-  const dnsProvider = displayOrNull(row.dnsProvider)
-  const tld = displayOrNull(row.tld)
-  const creationDate = displayOrNull(row.creationDate)
-  const expirationDate = displayOrNull(row.expirationDate)
-  const firstSeen = displayOrNull(row.firstSeen)
-  const lastSeen = displayOrNull(row.lastSeen)
-  const lastScanAt = displayOrNull((row as { lastScanAt?: string }).lastScanAt)
-  const scanStatus = displayOrNull((row as { scanStatus?: string }).scanStatus)
-  const domainStatus = displayOrNull((row as { domainStatus?: string }).domainStatus)
-  const expiryStatus = displayOrNull((row as { expiryStatus?: string }).expiryStatus)
-  const securityReputation = displayOrNull((row as { securityReputation?: string }).securityReputation)
-  const registrantName = displayOrNull((row as { registrantName?: string }).registrantName)
-  const registrantEmail = displayOrNull((row as { registrantEmail?: string }).registrantEmail)
-  const registrantOrg = displayOrNull((row as { registrantOrg?: string }).registrantOrg)
-
-  const subdomains = arr(row.subdomains)
-    .map((s) =>
-      typeof s === "string" ? s : String((s as { hostname?: string; domain_name?: string }).hostname || (s as { domain_name?: string }).domain_name || s),
-    )
-    .filter(isMeaningfulValue)
   const associatedIps = arr(row.associatedIps)
     .map((ip) => (typeof ip === "string" ? ip : String((ip as { ip_address?: string }).ip_address || ip)))
     .filter(isMeaningfulValue)
   const allIps = [...new Set([...(ipAddress ? [ipAddress] : []), ...associatedIps])]
-  const certificates = arr((row as { certificates?: unknown[] }).certificates)
-    .map((c) =>
-      typeof c === "string" ? c : String((c as { subject_cn?: string; common_name?: string }).subject_cn || (c as { common_name?: string }).common_name || c),
-    )
-    .filter(isMeaningfulValue)
-
-  const relatedCount = subdomains.length + allIps.length + certificates.length
-
-  const rawTags = arr((row as { tags?: unknown[] }).tags).length > 0 ? arr((row as { tags?: unknown[] }).tags) : arr(row.detail?.tags)
-  const tags = rawTags.map(String).filter(isMeaningfulValue)
-  const riskIndicators = arr(row.detail?.riskIndicators).map(String).filter(isMeaningfulValue)
-  const statusDisplay = getDomainStatusDisplay(row)
-
-  const nameservers = arr(row.nameservers)
-    .map((ns) => (typeof ns === "string" ? ns : String((ns as { name?: string }).name || ns)))
-    .filter(isMeaningfulValue)
-  const primaryNs = nameservers[0] ?? null
 
   const rowOrganizationId =
     (row as { organizationId?: number }).organizationId ??
     ((row as { orgId?: number }).orgId != null ? Number((row as { orgId?: number }).orgId) : undefined)
 
-  const overviewFacts: OverviewFact[] = [
-    organization ? { label: "Organization", value: organization } : null,
-    registrar ? { label: "Registrar", value: registrar } : null,
-    allIps.length > 0 ? { label: "IP address", value: allIps.join(", "), mono: true } : null,
-    dnsProvider || primaryNs ? { label: "DNS provider", value: (dnsProvider || primaryNs)!, mono: true } : null,
-    domainStatus ? { label: "Domain status", value: domainStatus } : null,
-    expiryStatus ? { label: "Expiry status", value: expiryStatus } : null,
-    creationDate ? { label: "Created", value: formatDate(creationDate) } : null,
-    expirationDate ? { label: "Expires", value: formatDate(expirationDate) } : null,
-    firstSeen ? { label: "First seen", value: formatDate(firstSeen) } : null,
-    lastSeen ? { label: "Last seen", value: formatDate(lastSeen) } : null,
-    lastScanAt ? { label: "Last scan", value: formatDate(lastScanAt) } : null,
-    scanStatus ? { label: "Scan status", value: scanStatus } : null,
-    securityReputation ? { label: "Security reputation", value: securityReputation } : null,
-    tld ? { label: "TLD", value: `.${tld}` } : null,
-  ].filter(Boolean) as OverviewFact[]
-
-  const registrationFacts: OverviewFact[] = [
-    registrantName ? { label: "Registrant", value: registrantName } : null,
-    registrantOrg ? { label: "Registrant org", value: registrantOrg } : null,
-    registrantEmail ? { label: "Registrant email", value: registrantEmail } : null,
-    primaryNs ? { label: "Nameserver", value: nameservers.join(", "), mono: true } : null,
-  ].filter(Boolean) as OverviewFact[]
-
-  const whoisLines = [
-    row.name ? `Domain: ${row.name}` : null,
-    registrar ? `Registrar: ${registrar}` : null,
-    registrantName ? `Registrant: ${registrantName}` : null,
-    registrantOrg ? `Organization: ${registrantOrg}` : null,
-    registrantEmail ? `Email: ${registrantEmail}` : null,
-    creationDate ? `Created: ${formatDate(creationDate)}` : null,
-    expirationDate ? `Expires: ${formatDate(expirationDate)}` : null,
-    lastSeen ? `Updated: ${formatDate(lastSeen)}` : null,
-    nameservers.length > 0 ? `NS: ${nameservers.join(", ")}` : null,
-    domainStatus || statusDisplay ? `Status: ${domainStatus || statusDisplay}` : null,
-  ].filter(Boolean) as string[]
-
-  const hasDns = dnsHasRecords(row)
-  const hasExtraDomainData =
-    overviewFacts.length > 0 ||
-    hasDns ||
-    relatedCount > 0 ||
-    registrationFacts.length > 0 ||
-    whoisLines.length > 1 ||
-    riskIndicators.length > 0
-  const subtitleParts = [tld ? `.${tld}` : null, lastSeen ? `Last seen ${formatDate(lastSeen)}` : null].filter(Boolean)
-
   return (
-    <div className="space-y-5">
-      <div className={cn(DOMAIN_PANEL_CLASS, "p-4 sm:p-5")}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {isMeaningfulValue(row.risk) && (
-              <Badge variant={row.risk === "High" ? "destructive" : row.risk === "Medium" ? "default" : "secondary"}>
-                {row.risk}
-              </Badge>
-            )}
-            {statusDisplay && (
-              <Badge variant="outline" className={statusBadgeClass(statusDisplay)}>
-                {statusDisplay}
-              </Badge>
-            )}
-            {expiryStatus && expiryStatus !== statusDisplay && (
-              <Badge variant="outline" className={statusBadgeClass(expiryStatus)}>
-                {expiryStatus}
-              </Badge>
-            )}
-            {organization && <span className="truncate text-xs text-muted-foreground">{organization}</span>}
-          </div>
-          <h2 className="mt-2 text-xl font-semibold tracking-tight text-foreground">{row.name}</h2>
-          {subtitleParts.length > 0 && (
-            <p className="mt-1 text-sm text-muted-foreground">{subtitleParts.join(" · ")}</p>
-          )}
-          {tags.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
-                <Badge
-                  key={tag}
-                  variant="outline"
-                  className="text-xs"
-                  style={getTagColor?.(tag) ? { borderColor: getTagColor(tag), color: getTagColor(tag) } : undefined}
-                >
-                  {tag}
-                </Badge>
-              ))}
-            </div>
-          )}
-          </div>
-          <div className="flex items-center gap-2">
-          {canSelect && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Checkbox checked={isSelected} onCheckedChange={() => onToggleSelection(row.id)} />
-              Select
-            </label>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="h-8 w-8">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {canEdit && (
-                <DropdownMenuItem onClick={() => router.push(`/cubesight/assets/${row.id}/edit?type=domains`)}>
-                  <Edit className="mr-2 h-4 w-4" />
-                  Edit
-                </DropdownMenuItem>
-              )}
-              {canRequestRemoval && (
-                <DropdownMenuItem onClick={() => onRequestRemovalClick(row.id, row.name, rowOrganizationId)}>
-                  Request removal
-                </DropdownMenuItem>
-              )}
-              {canDelete && (
-                <DropdownMenuItem onClick={() => onDeleteClick(row.id, row.name)} className="text-destructive focus:text-destructive">
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          </div>
-        </div>
-      </div>
-
-      {riskIndicators.length > 0 && (
-        <DomainSectionCard title="Risk indicators" delay={0.05}>
-          <div className="flex flex-wrap gap-2">
-            {riskIndicators.map((indicator) => (
-              <Badge key={indicator} variant="outline" className="border-chart-4/40 bg-chart-4/10 text-chart-4">
-                <AlertTriangle className="mr-1 h-3 w-3" />
-                {indicator}
-              </Badge>
-            ))}
-          </div>
-        </DomainSectionCard>
-      )}
-
-      {overviewFacts.length > 0 && (
-        <DomainSectionCard delay={0.08}>
-          <FactGrid facts={overviewFacts} />
-        </DomainSectionCard>
-      )}
-
-      {!hasExtraDomainData && (
-        <DomainSectionCard title="Domain inventory" delay={0.08}>
-          <p className="text-sm text-muted-foreground">
-            Only the domain name is recorded so far. Run a scan or enrich this asset to populate DNS, registrar, and connection data.
-          </p>
-        </DomainSectionCard>
-      )}
-
-      <RelatedEntitiesPanel
-        subdomains={subdomains}
-        allIps={allIps}
-        certificates={certificates}
-        relatedCount={relatedCount}
-        onQuickFilterNavigate={onQuickFilterNavigate}
+    <div className="space-y-4">
+      <DomainHeroCard
+        row={row}
+        canSelect={canSelect}
+        isSelected={isSelected}
+        onToggleSelection={onToggleSelection}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        canRequestRemoval={canRequestRemoval}
+        onDeleteClick={onDeleteClick}
+        onRequestRemovalClick={onRequestRemovalClick}
+        router={router}
+        rowOrganizationId={rowOrganizationId}
       />
 
-      {registrationFacts.length > 0 && (
-        <DomainSectionCard title="Registration details" delay={0.25}>
-          <FactGrid facts={registrationFacts} />
-        </DomainSectionCard>
-      )}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <RelatedAssetsCard allIps={allIps} primaryIp={ipAddress} onQuickFilterNavigate={onQuickFilterNavigate} />
+        <RegistrationDetailsCard row={row} />
+        <WhoisSnapshotCard row={row} />
+      </div>
 
-      {whoisLines.length > 1 && (
-        <DomainSectionCard title="WHOIS snapshot" delay={0.3}>
-          <pre className="overflow-x-auto whitespace-pre-wrap wrap-break-word rounded-xl border border-border/60 bg-card/50 p-4 font-mono text-xs leading-relaxed text-foreground">
-            {whoisLines.join("\n")}
-          </pre>
-        </DomainSectionCard>
-      )}
-
-      <DomainDnsRecords row={row} />
-      <DnsRecordDistribution row={row} />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <DnsRecordsCard row={row} />
+        <DnsDistributionCard row={row} />
+      </div>
     </div>
   )
 }
 
-export function DomainsEsmView({
-  rows,
-  canEdit,
-  canDelete,
-  canRequestRemoval,
-  canSelect,
-  selectedAssetIds,
-  onToggleSelection,
-  onDeleteClick,
-  onRequestRemovalClick,
-  onQuickFilterNavigate,
-  router,
-  getTagColor,
-}: {
+type DomainsEsmViewProps = {
   rows: AssetRow[]
+  allRows?: AssetRow[]
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
@@ -719,64 +521,206 @@ export function DomainsEsmView({
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
   router: ReturnType<typeof useRouter>
-  getTagColor?: (tag: string) => string | undefined
-}) {
-  const [userSelectedDomainId, setUserSelectedDomainId] = useState<string | null>(null)
-  const selectedDomainId = useMemo(() => {
-    if (rows.length === 0) return null
-    if (userSelectedDomainId && rows.some((row) => row.id === userSelectedDomainId)) return userSelectedDomainId
-    return rows[0].id
-  }, [rows, userSelectedDomainId])
+}
 
-  const selectedRow = rows.find((row) => row.id === selectedDomainId) ?? rows[0]
-  if (rows.length === 0) return null
+type DomainsViewContextValue = {
+  viewRows: AssetRow[]
+  availablePool: AssetRow[]
+  focusedRow: AssetRow
+  effectiveFocusedId: string | null
+  setFocusedDomainId: (id: string) => void
+  sidebarOpen: boolean
+  setSidebarOpen: (open: boolean) => void
+  handleRemoveFromView: (id: string) => void
+  handleAddToView: (id: string) => void
+  handleClearAll: () => void
+  props: DomainsEsmViewProps
+}
+
+const DomainsViewContext = createContext<DomainsViewContextValue | null>(null)
+
+function useDomainsViewContext() {
+  const ctx = useContext(DomainsViewContext)
+  if (!ctx) throw new Error("Domains view components must be used within DomainsEsmView")
+  return ctx
+}
+
+function useDomainsViewModel(props: DomainsEsmViewProps): DomainsViewContextValue | null {
+  const {
+    rows,
+    allRows,
+    selectedAssetIds,
+    onToggleSelection,
+    canSelect,
+  } = props
+
+  const [pinnedIds, setPinnedIds] = useState<string[]>([])
+  const [focusedDomainId, setFocusedDomainId] = useState<string | null>(null)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
+
+  const availablePool = allRows ?? rows
+
+  const viewDomainIds = useMemo(() => {
+    if (selectedAssetIds.length > 0) return selectedAssetIds
+    if (pinnedIds.length > 0) return pinnedIds
+    return rows.slice(0, 5).map((r) => r.id)
+  }, [selectedAssetIds, pinnedIds, rows])
+
+  const viewRows = useMemo(
+    () => viewDomainIds.map((id) => availablePool.find((r) => r.id === id) ?? rows.find((r) => r.id === id)).filter(Boolean) as AssetRow[],
+    [viewDomainIds, availablePool, rows],
+  )
+
+  const effectiveFocusedId = useMemo(() => {
+    if (viewRows.length === 0) return null
+    if (focusedDomainId && viewRows.some((r) => r.id === focusedDomainId)) return focusedDomainId
+    return viewRows[0].id
+  }, [viewRows, focusedDomainId])
+
+  const focusedRow = viewRows.find((r) => r.id === effectiveFocusedId) ?? viewRows[0]
+
+  const handleRemoveFromView = (id: string) => {
+    if (selectedAssetIds.includes(id)) {
+      onToggleSelection(id)
+      return
+    }
+    setPinnedIds((prev) => prev.filter((x) => x !== id))
+  }
+
+  const handleAddToView = (id: string) => {
+    if (canSelect) {
+      onToggleSelection(id)
+    } else {
+      setPinnedIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+    }
+  }
+
+  const handleClearAll = () => {
+    selectedAssetIds.forEach((id) => onToggleSelection(id))
+    setPinnedIds([])
+  }
+
+  if (rows.length === 0 || !focusedRow) return null
+
+  return {
+    viewRows,
+    availablePool,
+    focusedRow,
+    effectiveFocusedId,
+    setFocusedDomainId,
+    sidebarOpen,
+    setSidebarOpen,
+    handleRemoveFromView,
+    handleAddToView,
+    handleClearAll,
+    props,
+  }
+}
+
+export function DomainsEsmMainPanel({ className }: { className?: string }) {
+  const {
+    viewRows,
+    availablePool,
+    focusedRow,
+    handleRemoveFromView,
+    handleAddToView,
+    handleClearAll,
+    props,
+  } = useDomainsViewContext()
+
+  const {
+    canEdit,
+    canDelete,
+    canRequestRemoval,
+    canSelect,
+    selectedAssetIds,
+    onToggleSelection,
+    onDeleteClick,
+    onRequestRemovalClick,
+    onQuickFilterNavigate,
+    router,
+  } = props
 
   return (
-    <div className="space-y-5">
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        className={cn(DOMAIN_PANEL_CLASS, "p-4")}
-      >
-        <h3 className="mb-3 text-sm font-semibold text-foreground">Domains</h3>
-        <div className="flex flex-wrap gap-2">
-          {rows.map((row) => {
-            const isSelected = selectedDomainId === row.id
-            return (
-              <button
-                key={row.id}
-                type="button"
-                onClick={() => setUserSelectedDomainId(row.id)}
-                className={cn(
-                  "rounded-xl border px-3 py-2 text-sm font-medium transition",
-                  isSelected
-                    ? "border-primary/60 bg-primary/10 text-foreground ring-2 ring-primary/40"
-                    : "border-border/60 bg-card/50 text-muted-foreground hover:border-border hover:bg-muted/30",
-                )}
-              >
-                {row.name}
-              </button>
-            )
-          })}
-        </div>
-      </motion.div>
+    <div className={cn("min-w-0 space-y-4", className)}>
+      <DomainsTopBar
+        selectedRows={viewRows}
+        availableRows={availablePool}
+        onRemove={handleRemoveFromView}
+        onAdd={handleAddToView}
+        onClearAll={handleClearAll}
+      />
 
-      {selectedRow && (
-        <DomainDetailPanel
-          row={selectedRow}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          canRequestRemoval={canRequestRemoval}
-          canSelect={canSelect}
-          isSelected={selectedAssetIds.includes(selectedRow.id)}
-          onToggleSelection={onToggleSelection}
-          onDeleteClick={onDeleteClick}
-          onRequestRemovalClick={onRequestRemovalClick}
-          onQuickFilterNavigate={onQuickFilterNavigate}
-          router={router}
-          getTagColor={getTagColor}
-        />
-      )}
+      <DomainDetailContent
+        row={focusedRow}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        canRequestRemoval={canRequestRemoval}
+        canSelect={canSelect}
+        isSelected={selectedAssetIds.includes(focusedRow.id)}
+        onToggleSelection={onToggleSelection}
+        onDeleteClick={onDeleteClick}
+        onRequestRemovalClick={onRequestRemovalClick}
+        onQuickFilterNavigate={onQuickFilterNavigate}
+        router={router}
+      />
     </div>
+  )
+}
+
+export function DomainsEsmSwitchPanel({ className }: { className?: string }) {
+  const {
+    viewRows,
+    effectiveFocusedId,
+    setFocusedDomainId,
+    sidebarOpen,
+    setSidebarOpen,
+  } = useDomainsViewContext()
+
+  if (!sidebarOpen || viewRows.length === 0) return null
+
+  return (
+    <aside
+      className={cn(
+        "w-full shrink-0 md:w-[280px] md:min-w-[280px] md:max-w-[280px] md:sticky md:top-4 md:self-start",
+        className,
+      )}
+    >
+      <DomainsSwitchSidebar
+        rows={viewRows}
+        focusedId={effectiveFocusedId}
+        onFocus={setFocusedDomainId}
+        onClose={() => setSidebarOpen(false)}
+        onCompareAll={() => {}}
+      />
+    </aside>
+  )
+}
+
+export function DomainsEsmViewProvider({
+  children,
+  ...props
+}: DomainsEsmViewProps & { children: React.ReactNode }) {
+  const vm = useDomainsViewModel(props)
+
+  if (!vm) {
+    return (
+      <div className="rounded-2xl border border-border/70 bg-card/50 py-16 text-center text-sm text-muted-foreground">
+        No domain data available on this page.
+      </div>
+    )
+  }
+
+  return <DomainsViewContext.Provider value={vm}>{children}</DomainsViewContext.Provider>
+}
+
+export function DomainsEsmView(props: DomainsEsmViewProps) {
+  return (
+    <DomainsEsmViewProvider {...props}>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
+        <DomainsEsmMainPanel />
+        <DomainsEsmSwitchPanel />
+      </div>
+    </DomainsEsmViewProvider>
   )
 }
