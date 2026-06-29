@@ -257,7 +257,7 @@ export function FindingFormDialog({
     
     if (urlValue.trim() && !urlField.validate(urlValue)) {
       if (formSection === "Domain Watch") {
-        return "Please enter a valid domain (e.g., example.com)"
+        return "Please enter a valid domain (e.g., example.com or *.example.com)"
       }
       if (formSection === "Email Fraud") {
         return "Please enter a valid email address"

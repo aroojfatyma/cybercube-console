@@ -61,6 +61,7 @@ import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation
 import { isValidEmail } from "@/app/cubex/(cubex-app)/workspace/utils/finding-validators"
 import { IdentifiersSidebar, type IdentifierSection } from "./components/IdentifiersSidebar"
 import { WhitelistingPanel } from "./components/WhitelistingPanel"
+import { HostnameQueriesPanel } from "./components/HostnameQueriesPanel"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
 
@@ -637,7 +638,7 @@ const identifierSections: IdentifierSection[] = [
     label: "Domain Watch",
     icon: Globe,
     description: "Monitor suspicious domains that imitate brand infrastructure.",
-    subsections: ["Keywords", "Regex Patterns"],
+    subsections: ["Keywords", "Regex Patterns", "Hostname Queries"],
   },
   {
     label: "Brand Impersonation",
@@ -1201,6 +1202,7 @@ export default function IdentifiersPage() {
   const isDomainImpersonation = activeType === "impersonated-domains"
   const isDomainWatchKeywordsTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Keywords"
   const isDomainWatchRegexTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Regex Patterns"
+  const isHostnameQueriesTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Hostname Queries"
   const isMaliciousSitesTitles = activeType === "malicious-sites-titles"
   const isMaliciousSitesPhrases = activeType === "malicious-sites-phrases"
   const isMaliciousSitesFavicons = activeType === "malicious-sites-favicons"
@@ -2620,8 +2622,12 @@ export default function IdentifiersPage() {
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle className="text-2xl">{activeConfig.label}</CardTitle>
-                <p className="text-sm text-muted-foreground">{activeConfig.description}</p>
+                <CardTitle className="text-2xl">{isHostnameQueriesTab ? "Hostname Queries" : activeConfig.label}</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  {isHostnameQueriesTab
+                    ? "Create and manage hostname discovery queries. Results flow to Workspace → Domain Watch for review."
+                    : activeConfig.description}
+                </p>
                 {isSentimentAnalysis && (isInternalUser || isClientUser) ? (
                   <p className="mt-2 text-xs text-muted-foreground tabular-nums" aria-live="polite">
                     {keywordCreditsLoading ? (
@@ -2710,13 +2716,22 @@ export default function IdentifiersPage() {
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right" align="center" sideOffset={8} className="max-w-[280px]">
-                  Scan frequency defines how often identifiers are checked. Use every hour for critical
-                  coverage, daily or weekly for routine monitoring, monthly for lighter checks, and custom for precision timing.
+                  {isHostnameQueriesTab
+                    ? "Scan frequency defines how often hostname discovery queries run. Use every hour for critical coverage, daily or weekly for routine monitoring, and monthly for lighter checks."
+                    : "Scan frequency defines how often identifiers are checked. Use every hour for critical coverage, daily or weekly for routine monitoring, monthly for lighter checks, and custom for precision timing."}
                 </TooltipContent>
               </Tooltip>
             </div>
           </CardHeader>
           <CardContent className="space-y-6 flex-1 min-h-0 flex flex-col">
+            {isHostnameQueriesTab ? (
+              <HostnameQueriesPanel
+                organizations={organizations}
+                availableOrganizations={availableOrganizations}
+                canEdit={canEditIdentifiers}
+              />
+            ) : (
+            <>
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-3">
               <Input
@@ -3682,6 +3697,8 @@ export default function IdentifiersPage() {
                   </div>
                 )}
               </div>
+            )}
+            </>
             )}
           </CardContent>
         </Card>
