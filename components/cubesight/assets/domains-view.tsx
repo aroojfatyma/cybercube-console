@@ -11,7 +11,7 @@ import {
   DomainHeroCard,
   DomainsSwitchSidebar,
   DomainsTopBar,
-} from "@/components/cubesight/attack-surface/domains-assets-layout"
+} from "@/components/cubesight/assets/domains-layout"
 import { cn } from "@/lib/utils"
 
 type AssetTypeId =
@@ -508,7 +508,7 @@ function DomainDetailContent({
   )
 }
 
-type DomainsEsmViewProps = {
+type DomainsViewProps = {
   rows: AssetRow[]
   allRows?: AssetRow[]
   canEdit: boolean
@@ -534,18 +534,18 @@ type DomainsViewContextValue = {
   handleRemoveFromView: (id: string) => void
   handleAddToView: (id: string) => void
   handleClearAll: () => void
-  props: DomainsEsmViewProps
+  props: DomainsViewProps
 }
 
 const DomainsViewContext = createContext<DomainsViewContextValue | null>(null)
 
 function useDomainsViewContext() {
   const ctx = useContext(DomainsViewContext)
-  if (!ctx) throw new Error("Domains view components must be used within DomainsEsmView")
+  if (!ctx) throw new Error("Domains view components must be used within DomainsView")
   return ctx
 }
 
-function useDomainsViewModel(props: DomainsEsmViewProps): DomainsViewContextValue | null {
+function useDomainsViewModel(props: DomainsViewProps): DomainsViewContextValue | null {
   const {
     rows,
     allRows,
@@ -617,7 +617,7 @@ function useDomainsViewModel(props: DomainsEsmViewProps): DomainsViewContextValu
   }
 }
 
-export function DomainsEsmMainPanel({ className }: { className?: string }) {
+export function DomainsMainPanel({ className }: { className?: string }) {
   const {
     viewRows,
     availablePool,
@@ -668,7 +668,7 @@ export function DomainsEsmMainPanel({ className }: { className?: string }) {
   )
 }
 
-export function DomainsEsmSwitchPanel({ className }: { className?: string }) {
+export function DomainsSwitchPanel({ className }: { className?: string }) {
   const {
     viewRows,
     effectiveFocusedId,
@@ -697,10 +697,10 @@ export function DomainsEsmSwitchPanel({ className }: { className?: string }) {
   )
 }
 
-export function DomainsEsmViewProvider({
+export function DomainsViewProvider({
   children,
   ...props
-}: DomainsEsmViewProps & { children: React.ReactNode }) {
+}: DomainsViewProps & { children: React.ReactNode }) {
   const vm = useDomainsViewModel(props)
 
   if (!vm) {
@@ -714,13 +714,13 @@ export function DomainsEsmViewProvider({
   return <DomainsViewContext.Provider value={vm}>{children}</DomainsViewContext.Provider>
 }
 
-export function DomainsEsmView(props: DomainsEsmViewProps) {
+export function DomainsView(props: DomainsViewProps) {
   return (
-    <DomainsEsmViewProvider {...props}>
+    <DomainsViewProvider {...props}>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
-        <DomainsEsmMainPanel />
-        <DomainsEsmSwitchPanel />
+        <DomainsMainPanel />
+        <DomainsSwitchPanel />
       </div>
-    </DomainsEsmViewProvider>
+    </DomainsViewProvider>
   )
 }

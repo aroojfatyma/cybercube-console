@@ -4,7 +4,7 @@ import type { ComponentType } from "react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
-export type AttackSurfaceMetricItem = {
+export type AssetMetricItem = {
   id: string
   label: string
   count: number
@@ -16,19 +16,19 @@ export type AttackSurfaceMetricItem = {
   selectedCount?: number
 }
 
-type AttackSurfaceMetricSidebarProps = {
-  items: AttackSurfaceMetricItem[]
+type AssetMetricSidebarProps = {
+  items: AssetMetricItem[]
   activeId: string
   onSelect: (id: string) => void
   className?: string
 }
 
-export function AttackSurfaceMetricSidebar({
+export function AssetMetricSidebar({
   items,
   activeId,
   onSelect,
   className,
-}: AttackSurfaceMetricSidebarProps) {
+}: AssetMetricSidebarProps) {
   return (
     <aside className={cn("flex w-[152px] shrink-0 flex-col gap-2 sm:w-[160px]", className)}>
       {items.map((item) => {

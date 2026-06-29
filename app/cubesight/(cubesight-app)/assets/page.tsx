@@ -34,12 +34,12 @@ import { formatAssetRequestError, resolveOrganizationOrgId } from "@/lib/asset-u
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
-import { AttackSurfaceMetricSidebar } from "@/components/cubesight/attack-surface/attack-surface-metric-sidebar"
+import { AssetMetricSidebar } from "@/components/cubesight/assets/asset-metric-sidebar"
 import {
-  DomainsEsmMainPanel,
-  DomainsEsmSwitchPanel,
-  DomainsEsmViewProvider,
-} from "@/components/cubesight/attack-surface/domains-esm-view"
+  DomainsMainPanel,
+  DomainsSwitchPanel,
+  DomainsViewProvider,
+} from "@/components/cubesight/assets/domains-view"
 import {
   Dialog,
   DialogContent,
@@ -2052,7 +2052,7 @@ export default function AssetsPage() {
           )}
 
           <div className="flex w-full min-w-0 flex-col flex-nowrap gap-6 lg:flex-row lg:items-start">
-            <AttackSurfaceMetricSidebar
+            <AssetMetricSidebar
               items={sidebarItems}
               activeId={activeType}
               onSelect={(id) => setActiveType(id as AssetTypeId)}
@@ -2163,7 +2163,7 @@ export default function AssetsPage() {
 
             {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
               <div className="min-w-0 flex-1 basis-0">
-                <DomainsEsmViewProvider
+                <DomainsViewProvider
                   rows={paginatedRows}
                   allRows={filteredRows}
                   onDeleteClick={handleDeleteClick}
@@ -2178,10 +2178,10 @@ export default function AssetsPage() {
                   router={router}
                 >
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
-                    <DomainsEsmMainPanel />
-                    <DomainsEsmSwitchPanel />
+                    <DomainsMainPanel />
+                    <DomainsSwitchPanel />
                   </div>
-                </DomainsEsmViewProvider>
+                </DomainsViewProvider>
               </div>
             )}
 
