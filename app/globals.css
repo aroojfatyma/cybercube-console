@@ -1041,3 +1041,134 @@ body::-webkit-scrollbar-thumb:hover {
   height: 88px;
   filter: none;
 }
+
+/* CubeSight domains dashboard */
+.domains-dashboard-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.domains-dashboard-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.domains-dashboard-switch {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .domains-dashboard-layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .domains-dashboard-main {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: auto;
+  }
+
+  .domains-dashboard-switch {
+    flex: 0 0 280px;
+    width: 280px;
+    min-width: 280px;
+    max-width: 280px;
+    position: sticky;
+    top: 1rem;
+    align-self: flex-start;
+  }
+}
+
+.domains-content-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 1rem;
+}
+
+.domains-content-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.domains-content-sidebar {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.domains-fact-card {
+  background-color: #161922;
+  border: 1px solid #1f2235;
+  box-shadow: inset 0 1px 0 color-mix(in oklch, white 4%, transparent);
+}
+
+.domains-panel {
+  border-radius: 12px;
+  border: 1px solid #1f2235;
+  background-color: #121421;
+  position: relative;
+  isolation: isolate;
+  box-shadow: 0 1px 0 color-mix(in oklch, white 3%, transparent);
+}
+
+.domains-switch-sidebar {
+  background-color: #121421;
+}
+
+.domains-summary-stat {
+  box-shadow: 0 1px 0 color-mix(in oklch, white 2%, transparent);
+}
+
+.assets-domains-page {
+  background-color: #0D0D15;
+  margin-left: -1rem;
+  margin-right: -1rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  min-height: calc(100vh - 4rem);
+}
+
+@media (min-width: 640px) {
+  .assets-domains-page {
+    margin-left: -1.5rem;
+    margin-right: -1.5rem;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .domains-content-layout {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+
+  .domains-content-main {
+    flex: 1 1 0%;
+    min-width: 0;
+    width: auto;
+  }
+
+  .domains-content-sidebar {
+    flex: 0 0 280px;
+    width: 280px;
+    min-width: 280px;
+    max-width: 280px;
+  }
+}
+
+/* Prevent flex children on assets page from collapsing */
+.assets-domains-shell {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 0%;
+}
