@@ -38,17 +38,33 @@ export function resolveBulkCreateIncidentType(createEndpoint: string): string {
 
 const SOCIAL_TYPES_WITH_PLATFORM = new Set(["brand-impersonation", "vvip-impersonation"])
 
+function matchesHost(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`)
+}
+
 /** Align platform with URL host when possible (e.g. Facebook URL → FACEBOOK). */
-export function inferPlatformFromUrl(url: string): string | null {
+export function inferPlatformFromUrl(url: string, incidentType?: string): string | null {
   try {
     const host = new URL(url).hostname.toLowerCase().replace(/^www\./, "")
-    if (host.includes("facebook.com") || host === "fb.com" || host === "fb.watch") return "FACEBOOK"
-    if (host.includes("twitter.com") || host === "x.com") return "TWITTER"
-    if (host.includes("linkedin.com")) return "LINKEDIN"
-    if (host.includes("instagram.com")) return "INSTAGRAM"
-    if (host.includes("tiktok.com")) return "TIKTOK"
-    if (host.includes("youtube.com") || host === "youtu.be") return "YOUTUBE"
-    if (host.includes("telegram.org") || host === "t.me") return "TELEGRAM"
+    if (matchesHost(host, "facebook.com") || matchesHost(host, "fb.com") || matchesHost(host, "fb.watch")) return "FACEBOOK"
+    if (matchesHost(host, "twitter.com") || matchesHost(host, "x.com")) return "TWITTER"
+    if (matchesHost(host, "linkedin.com")) return "LINKEDIN"
+    if (matchesHost(host, "instagram.com")) return "INSTAGRAM"
+    if (matchesHost(host, "tiktok.com")) return "TIKTOK"
+    if (matchesHost(host, "youtube.com") || matchesHost(host, "youtu.be")) return "YOUTUBE"
+    if (matchesHost(host, "telegram.org") || matchesHost(host, "t.me")) return "TELEGRAM"
+    if (incidentType !== "brand-impersonation") return null
+
+    if (matchesHost(host, "github.com")) return "GITHUB"
+    if (matchesHost(host, "gitlab.com")) return "GITLAB"
+    if (matchesHost(host, "bitbucket.org")) return "BITBUCKET"
+    if (matchesHost(host, "pastebin.com")) return "PASTEBIN"
+    if (matchesHost(host, "ghostbin.com")) return "GHOSTBIN"
+    if (host === "play.google.com") return "GOOGLE_PLAY"
+    if (matchesHost(host, "apps.apple.com") || matchesHost(host, "itunes.apple.com")) return "IOS"
+    if (matchesHost(host, "amazonaws.com")) return "AWS_S3"
+    if (matchesHost(host, "storage.googleapis.com") || matchesHost(host, "cloud.google.com")) return "GCP"
+    if (matchesHost(host, "azurewebsites.net") || matchesHost(host, "blob.core.windows.net")) return "AZURE"
   } catch {
     /* ignore invalid URL */
   }
@@ -62,7 +78,7 @@ export function applyPlatformInference(
   if (!SOCIAL_TYPES_WITH_PLATFORM.has(incidentType)) return
   const url = typeof data.url === "string" ? data.url : null
   if (!url) return
-  const inferred = inferPlatformFromUrl(url)
+  const inferred = inferPlatformFromUrl(url, incidentType)
   if (inferred) {
     data.platform = inferred
   }
