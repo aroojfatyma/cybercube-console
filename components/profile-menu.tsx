@@ -20,7 +20,9 @@ import {
   OrganizationSwitchDialog,
   type OrganizationSwitchItem,
 } from "@/components/organization-switch-dialog"
+import { OrganizationScopeAvatars } from "@/components/organization/organization-scope-avatars"
 import { useOrganizationSwitchWithBilling } from "@/hooks/use-organization-switch-with-billing"
+import { resolveOrganizationScopeDisplay } from "@/lib/organization-scope-display"
 import { cn } from "@/lib/utils"
 
 const themeOptions = [
@@ -145,16 +147,15 @@ export function ProfileMenu({
   const roleLabel = getRoleLabel(user?.role)
   const [orgDialogOpen, setOrgDialogOpen] = useState(false)
 
-  const organizationSummary = useMemo(() => {
-    if (!organizationSwitcher) return ""
-    const { organizations, selectedIds } = organizationSwitcher
-    if (selectedIds.length === 0) return "All organizations"
-    if (selectedIds.length === 1) {
-      const o = organizations.find((org) => org.id === selectedIds[0])
-      return o?.name ?? `Org #${selectedIds[0]}`
-    }
-    return `${selectedIds.length} organizations`
+  const organizationScopeDisplay = useMemo(() => {
+    if (!organizationSwitcher) return null
+    return resolveOrganizationScopeDisplay(
+      organizationSwitcher.organizations,
+      organizationSwitcher.selectedIds,
+    )
   }, [organizationSwitcher])
+
+  const organizationSummary = organizationScopeDisplay?.subtitle ?? ""
 
   const hasOrgSwitcher = !!organizationSwitcher
 
@@ -191,18 +192,26 @@ export function ProfileMenu({
             )}
             aria-label="Open profile menu"
           >
-            <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8 shrink-0"}>
-              <AvatarFallback
-                className={
-                  triggerVariant === "full"
-                    ? "bg-primary text-primary-foreground text-xs font-bold"
-                    : "bg-primary/20 text-primary text-xs font-semibold"
-                }
-                suppressHydrationWarning
-              >
-                {userInitials}
-              </AvatarFallback>
-            </Avatar>
+            {triggerVariant === "avatar" && organizationSwitcher && organizationScopeDisplay ? (
+              <OrganizationScopeAvatars
+                organizations={organizationScopeDisplay.visibleOrganizations}
+                overflowCount={organizationScopeDisplay.overflowCount}
+                size="xs"
+              />
+            ) : (
+              <Avatar className={triggerVariant === "full" ? "size-7 shrink-0" : "size-8 shrink-0"}>
+                <AvatarFallback
+                  className={
+                    triggerVariant === "full"
+                      ? "bg-primary text-primary-foreground text-xs font-bold"
+                      : "bg-primary/20 text-primary text-xs font-semibold"
+                  }
+                  suppressHydrationWarning
+                >
+                  {userInitials}
+                </AvatarFallback>
+              </Avatar>
+            )}
             {triggerVariant === "full" && (
               <div className="max-sm:hidden min-w-0 flex-1 flex-col justify-center text-left sm:flex">
                 <p className="truncate w-full text-sm font-semibold text-foreground">{displayName}</p>
@@ -212,11 +221,7 @@ export function ProfileMenu({
             {triggerVariant === "avatar" && organizationSwitcher && (
               <div className="max-sm:hidden min-w-0 flex-1 flex-col text-left sm:flex">
                 <p className="truncate text-xs font-medium text-foreground">{displayName}</p>
-                <p className="truncate text-[11px] text-muted-foreground">
-                  {organizationSwitcher.organizations.length > 0
-                    ? organizationSummary
-                    : "Organizations"}
-                </p>
+                <p className="truncate text-[11px] text-muted-foreground">{organizationSummary}</p>
               </div>
             )}
             {triggerVariant === "full" && <ChevronDown className="h-4 w-4 shrink-0 text-foreground/80" />}
