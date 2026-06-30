@@ -61,7 +61,12 @@ function hasEmailOtpAuthMethod(payload?: LoginInitiateResponse | null): boolean 
 function readEmailOtpEnabledFromUser(userData?: {
   emailOtpEnabled?: boolean
   email_otp_enabled?: boolean
-  user?: { emailOtpEnabled?: boolean; email_otp_enabled?: boolean }
+  isTotpEnabled?: boolean
+  user?: {
+    emailOtpEnabled?: boolean
+    email_otp_enabled?: boolean
+    isTotpEnabled?: boolean
+  }
 }): boolean {
   if (!userData) return false
   return Boolean(
@@ -72,6 +77,24 @@ function readEmailOtpEnabledFromUser(userData?: {
   )
 }
 
+function readIsTotpEnabledFromUser(userData?: {
+  isTotpEnabled?: boolean
+  user?: { isTotpEnabled?: boolean }
+}): boolean {
+  if (!userData) return false
+  return userData.isTotpEnabled === true || userData.user?.isTotpEnabled === true
+}
+
+function resolveDefaultAuthMode(
+  emailOtpAvailable: boolean,
+  totpAvailable: boolean,
+): AuthInputMode {
+  if (emailOtpAvailable && !totpAvailable) return 'email_otp'
+  if (totpAvailable) return 'totp'
+  if (emailOtpAvailable) return 'email_otp'
+  return 'totp'
+}
+
 export default function LoginPage() {
   const [username, setUsername] = useState('')
   const [totpCode, setTotpCode] = useState('')
@@ -80,6 +103,7 @@ export default function LoginPage() {
   const [showTotpInput, setShowTotpInput] = useState(false)
   const [authInputMode, setAuthInputMode] = useState<AuthInputMode>('totp')
   const [emailOtpAvailable, setEmailOtpAvailable] = useState(false)
+  const [totpAvailable, setTotpAvailable] = useState(false)
   const [loginEmail, setLoginEmail] = useState('')
   const [isSendingOtp, setIsSendingOtp] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
@@ -240,12 +264,16 @@ export default function LoginPage() {
     userData?: {
       emailOtpEnabled?: boolean
       email_otp_enabled?: boolean
-      user?: { emailOtpEnabled?: boolean; email_otp_enabled?: boolean }
+      isTotpEnabled?: boolean
+      user?: {
+        emailOtpEnabled?: boolean
+        email_otp_enabled?: boolean
+        isTotpEnabled?: boolean
+      }
     },
-  ) => {
+  ): Promise<boolean> => {
     if (readEmailOtpEnabledFromUser(userData)) {
-      setEmailOtpAvailable(true)
-      return
+      return true
     }
 
     try {
@@ -254,12 +282,34 @@ export default function LoginPage() {
         { email, username: email, usernameOrEmail: email },
       )
       if (initiate.error) {
-        setEmailOtpAvailable(false)
-        return
+        return false
       }
-      setEmailOtpAvailable(hasEmailOtpAuthMethod(initiate.data))
+      return hasEmailOtpAuthMethod(initiate.data)
     } catch {
-      setEmailOtpAvailable(false)
+      return false
+    }
+  }
+
+  const resolveLoginAuthMethods = async (
+    email: string,
+    userData?: {
+      emailOtpEnabled?: boolean
+      email_otp_enabled?: boolean
+      isTotpEnabled?: boolean
+      user?: {
+        emailOtpEnabled?: boolean
+        email_otp_enabled?: boolean
+        isTotpEnabled?: boolean
+      }
+    },
+  ) => {
+    const totpEnabled = readIsTotpEnabledFromUser(userData)
+    const emailOtpEnabled = await checkEmailOtpAvailability(email, userData)
+    const defaultMode = resolveDefaultAuthMode(emailOtpEnabled, totpEnabled)
+    return {
+      emailOtpAvailable: emailOtpEnabled,
+      totpAvailable: totpEnabled,
+      defaultMode,
     }
   }
 
@@ -311,6 +361,7 @@ export default function LoginPage() {
     setShowTotpInput(false)
     setAuthInputMode('totp')
     setEmailOtpAvailable(false)
+    setTotpAvailable(false)
     setLoginEmail('')
     setTotpCode('')
     clearResendTimer()
@@ -358,12 +409,16 @@ export default function LoginPage() {
       if (response.data?.id || response.data?.user || response.data?.found === true) {
         const email = resolveLoginEmail(response.data)
         setLoginEmail(email)
-        setAuthInputMode('totp')
-        setEmailOtpAvailable(false)
         setShowTotpInput(true)
 
-        if (email) {
-          void checkEmailOtpAvailability(email, response.data)
+        const methods = await resolveLoginAuthMethods(email, response.data)
+        setEmailOtpAvailable(methods.emailOtpAvailable)
+        setTotpAvailable(methods.totpAvailable)
+        setAuthInputMode(methods.defaultMode)
+        setTotpCode('')
+
+        if (methods.defaultMode === 'email_otp' && email) {
+          await sendEmailOtp(email)
         }
       } else {
         toast.error('User not found. Please check your username or email.')
@@ -576,7 +631,7 @@ export default function LoginPage() {
                         )}
                       </Button>
 
-                      {emailOtpAvailable ? (
+                      {emailOtpAvailable && totpAvailable ? (
                         <>
                           <div className="relative flex items-center py-1">
                             <div className="flex-grow border-t border-border/60" />
