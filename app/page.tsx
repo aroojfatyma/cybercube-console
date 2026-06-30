@@ -43,7 +43,6 @@ import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useOrganizationSwitchWithBilling } from "@/hooks/use-organization-switch-with-billing"
-import { useAuth } from "@/contexts/auth-context"
 import { resolveOrganizationScopeDisplay } from "@/lib/organization-scope-display"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { ThreatHubUIProvider, useThreatHubUI } from "@/hooks/use-threat-hub-ui"
@@ -292,7 +291,6 @@ function HeroOrganizationSelector() {
   const { organizations, refetchOrganizations } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
   const { profile } = useCurrentUserProfile()
-  const { user } = useAuth()
   const isInternalUser = isInternalStaffUserType(profile?.userType)
   const [orgDialogOpen, setOrgDialogOpen] = useState(false)
 
@@ -308,18 +306,6 @@ function HeroOrganizationSelector() {
     () => resolveOrganizationScopeDisplay(organizationOptions, selectedOrganizations),
     [organizationOptions, selectedOrganizations],
   )
-
-  const displayName = useMemo(() => {
-    if (!user) return "User"
-    const firstName = user.first_name
-    const lastName = user.last_name
-    if (firstName && lastName) return `${firstName} ${lastName}`
-    if (firstName) return firstName
-    if (lastName) return lastName
-    if (user.username) return user.username
-    if (user.email) return user.email.split("@")[0] || user.email
-    return "User"
-  }, [user])
 
   const getOrganizationName = useCallback(
     (id: number) => organizationOptions.find((org) => org.id === id)?.name ?? null,
@@ -354,8 +340,7 @@ function HeroOrganizationSelector() {
           size="sm"
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-white">{displayName}</span>
-          <span className="mt-0.5 block truncate text-xs text-white/55">
+          <span className="block truncate text-sm font-semibold text-white">
             {organizationScopeDisplay.subtitle}
           </span>
         </span>

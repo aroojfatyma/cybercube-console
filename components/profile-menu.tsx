@@ -219,9 +219,8 @@ export function ProfileMenu({
               </div>
             )}
             {triggerVariant === "avatar" && organizationSwitcher && (
-              <div className="max-sm:hidden min-w-0 flex-1 flex-col text-left sm:flex">
-                <p className="truncate text-xs font-medium text-foreground">{displayName}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{organizationSummary}</p>
+              <div className="max-sm:hidden min-w-0 flex-1 text-left sm:block">
+                <p className="truncate text-xs font-medium text-foreground">{organizationSummary}</p>
               </div>
             )}
             {triggerVariant === "full" && <ChevronDown className="h-4 w-4 shrink-0 text-foreground/80" />}
