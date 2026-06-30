@@ -29,11 +29,11 @@ type AssetTypeId =
   | "social"
 
 const DNS_TYPE_COLORS: Record<string, string> = {
-  NS: "#7C3AED",
-  TXT: "#00c853",
-  MX: "#00bcd4",
-  A: "#e91e63",
-  CNAME: "#2979ff",
+  NS: "var(--chart-1)",
+  TXT: "var(--chart-3)",
+  MX: "var(--chart-2)",
+  A: "var(--chart-5)",
+  CNAME: "var(--chart-4)",
 }
 
 function str(value: unknown): string {
@@ -93,6 +93,7 @@ function SectionCard({
   children,
   className,
   headerRight,
+  compact,
 }: {
   title: string
   subtitle?: string
@@ -100,24 +101,43 @@ function SectionCard({
   children: React.ReactNode
   className?: string
   headerRight?: React.ReactNode
+  compact?: boolean
 }) {
   return (
-    <div className={cn(DOMAINS_CARD, "flex min-h-[200px] flex-col p-4 sm:p-5", className)}>
-      <div className="mb-4 flex items-start justify-between gap-2">
+    <div
+      className={cn(
+        DOMAINS_CARD,
+        "flex min-h-0 flex-col",
+        compact ? "p-3 sm:p-4 lg:p-5" : "min-h-[200px] p-4 sm:p-5",
+        className,
+      )}
+    >
+      <div className={cn("flex items-start justify-between gap-2", compact ? "mb-2 sm:mb-3" : "mb-4")}>
         <div className="flex min-w-0 items-start gap-2">
           {Icon && (
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#7C3AED]/15">
-              <Icon className="h-3.5 w-3.5 text-[#7C3AED]" />
+            <div
+              className={cn(
+                "flex shrink-0 items-center justify-center rounded-md bg-primary/15",
+                compact ? "h-6 w-6 sm:h-7 sm:w-7" : "h-7 w-7",
+              )}
+            >
+              <Icon className={cn("text-primary", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
             </div>
           )}
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-white">{title}</h3>
-            {subtitle && <p className="mt-0.5 text-[11px] text-[#8b8fa3]">{subtitle}</p>}
+            <h3 className={cn("font-semibold text-foreground", compact ? "text-xs sm:text-sm" : "text-sm")}>
+              {title}
+            </h3>
+            {subtitle && (
+              <p className={cn("mt-0.5 text-muted-foreground", compact ? "text-[10px] sm:text-[11px]" : "text-[11px]")}>
+                {subtitle}
+              </p>
+            )}
           </div>
         </div>
         {headerRight}
       </div>
-      <div className="flex-1">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </div>
   )
 }
@@ -130,8 +150,8 @@ function IpChip({ ip, isPrimary, onClick }: { ip: string; isPrimary?: boolean; o
       className={cn(
         "inline-flex items-center rounded-lg px-3 py-1.5 font-mono text-xs transition",
         isPrimary
-          ? "border border-[#7C3AED]/50 bg-[#7C3AED]/20 text-white shadow-[0_0_12px_rgba(124,58,237,0.25)]"
-          : "border border-[#1e1e2e] bg-[#0D0D15] text-white/90",
+          ? "border border-primary/50 bg-primary/20 text-foreground shadow-[0_0_12px_color-mix(in_oklch,var(--primary)_25%,transparent)]"
+          : "border border-border/70 bg-muted/40 text-foreground/90",
         onClick && "hover:opacity-90",
       )}
     >
@@ -155,13 +175,13 @@ function RelatedAssetsCard({
       icon={Share2}
       headerRight={
         allIps.length > 0 ? (
-          <span className="shrink-0 rounded-md bg-[#1e1e2e] px-2 py-0.5 text-[10px] font-medium text-[#8b8fa3]">
+          <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
             {allIps.length} linked
           </span>
         ) : null
       }
     >
-      <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">
+      <p className="mb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         Linked IPs ({allIps.length})
       </p>
       {allIps.length > 0 ? (
@@ -176,7 +196,7 @@ function RelatedAssetsCard({
           ))}
         </div>
       ) : (
-        <p className="text-sm text-[#8b8fa3]">No linked IPs recorded.</p>
+        <p className="text-sm text-muted-foreground">No linked IPs recorded.</p>
       )}
     </SectionCard>
   )
@@ -189,19 +209,19 @@ function RegistrationDetailsCard({ row }: { row: AssetRow }) {
   return (
     <SectionCard title="Registration Details" icon={User}>
       <div className="mb-4">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">Registrant</p>
-        <p className={cn("mt-1.5 text-sm leading-relaxed", registrantName ? "text-white" : "text-[#8b8fa3]")}>
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Registrant</p>
+        <p className={cn("mt-1.5 text-sm leading-relaxed", registrantName ? "text-foreground" : "text-muted-foreground")}>
           {registrantName ?? "—"}
         </p>
       </div>
       <div>
-        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">Nameservers</p>
+        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Nameservers</p>
         {nameservers.length > 0 ? (
-          <p className="text-xs leading-relaxed text-white/90">
+          <p className="text-xs leading-relaxed text-foreground/90">
             {nameservers.join(", ")}
           </p>
         ) : (
-          <p className="text-xs text-[#8b8fa3]">—</p>
+          <p className="text-xs text-muted-foreground">—</p>
         )}
       </div>
     </SectionCard>
@@ -210,10 +230,10 @@ function RegistrationDetailsCard({ row }: { row: AssetRow }) {
 
 function whoisStatusTextClass(status: string) {
   const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok")) return "text-[#00c853]"
+  if (normalized.includes("active") || normalized.includes("ok")) return "text-chart-3"
   if (normalized.includes("expired") || normalized === "high") return "text-destructive"
-  if (normalized.includes("medium") || normalized.includes("pending")) return "text-[#ffb300]"
-  return "text-white/90"
+  if (normalized.includes("medium") || normalized.includes("pending")) return "text-chart-4"
+  return "text-foreground/90"
 }
 
 function WhoisSnapshotCard({ row }: { row: AssetRow }) {
@@ -245,21 +265,21 @@ function WhoisSnapshotCard({ row }: { row: AssetRow }) {
         {lines.map((line) => (
           <div
             key={line.label}
-            className="flex items-start justify-between gap-4 border-b border-[#1e1e2e] py-2.5 last:border-0"
+            className="flex items-start justify-between gap-4 border-b border-border/70 py-2.5 last:border-0"
           >
-            <span className="shrink-0 text-xs font-medium text-[#7C3AED]/90">{line.label}</span>
+            <span className="shrink-0 text-xs font-medium text-primary/90">{line.label}</span>
             {"statusText" in line && line.statusText ? (
               <span className={cn("text-xs font-medium", whoisStatusTextClass(line.value))}>
                 {line.value}
               </span>
             ) : "multiline" in line && line.multiline ? (
-              <div className="max-w-[65%] space-y-0.5 text-right font-mono text-xs text-white/90">
+              <div className="max-w-[65%] space-y-0.5 text-right font-mono text-xs text-foreground/90">
                 {line.value.map((ns) => (
                   <p key={ns}>{ns}</p>
                 ))}
               </div>
             ) : (
-              <span className="max-w-[65%] text-right text-xs text-white/90">{line.value}</span>
+              <span className="max-w-[65%] text-right text-xs text-foreground/90">{line.value}</span>
             )}
           </div>
         ))}
@@ -296,45 +316,57 @@ function DnsRecordsCard({ row }: { row: AssetRow }) {
   const activeRecords = dnsData[activeTab] ?? []
 
   return (
-    <SectionCard title="DNS Records" icon={Globe}>
-      <div className="mb-4 flex flex-wrap gap-2">
+    <SectionCard title="DNS Records" icon={Globe} compact>
+      <div className="mb-2 flex flex-wrap gap-1 sm:mb-3 sm:gap-2">
         {ALL_DNS_TABS.map((type) => (
           <button
             key={type}
             type="button"
             onClick={() => setActiveTab(type)}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-xs font-medium transition",
+              "rounded-md px-2 py-1 text-[10px] font-medium transition sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs",
               activeTab === type
-                ? "border border-[#7C3AED]/60 bg-[#7C3AED]/15 text-white"
-                : "border border-transparent text-[#8b8fa3] hover:text-white",
+                ? "border border-primary/60 bg-primary/15 text-foreground"
+                : "border border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             {type}
           </button>
         ))}
       </div>
-      <div className="overflow-x-auto">
+      <div className="max-h-36 overflow-x-auto overflow-y-auto sm:max-h-44 lg:max-h-none">
         <table className="w-full">
           <thead>
-            <tr className="border-b border-[#1e1e2e]">
-              <th className="pb-2 pr-3 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">#</th>
-              <th className="pb-2 pr-3 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">Domain</th>
-              <th className="pb-2 text-left text-[10px] font-medium uppercase tracking-wide text-[#8b8fa3]">Value</th>
+            <tr className="border-b border-border/70">
+              <th className="pb-1.5 pr-2 text-left text-[9px] font-medium uppercase tracking-wide text-muted-foreground sm:pb-2 sm:pr-3 sm:text-[10px]">
+                #
+              </th>
+              <th className="hidden pb-1.5 pr-2 text-left text-[9px] font-medium uppercase tracking-wide text-muted-foreground sm:table-cell sm:pb-2 sm:pr-3 sm:text-[10px]">
+                Domain
+              </th>
+              <th className="pb-1.5 text-left text-[9px] font-medium uppercase tracking-wide text-muted-foreground sm:pb-2 sm:text-[10px]">
+                Value
+              </th>
             </tr>
           </thead>
           <tbody>
             {activeRecords.length > 0 ? (
               activeRecords.map((value, index) => (
-                <tr key={`${activeTab}-${index}`} className="border-b border-[#1e1e2e]/80 last:border-0">
-                  <td className="py-2.5 pr-3 text-xs text-[#8b8fa3]">{index + 1}</td>
-                  <td className="py-2.5 pr-3 text-xs text-white">{row.name}</td>
-                  <td className="break-all py-2.5 font-mono text-xs text-white/90">{value}</td>
+                <tr key={`${activeTab}-${index}`} className="border-b border-border/60 last:border-0">
+                  <td className="py-1.5 pr-2 text-[10px] text-muted-foreground sm:py-2.5 sm:pr-3 sm:text-xs">
+                    {index + 1}
+                  </td>
+                  <td className="hidden py-1.5 pr-2 text-[10px] text-foreground sm:table-cell sm:py-2.5 sm:pr-3 sm:text-xs">
+                    {row.name}
+                  </td>
+                  <td className="break-all py-1.5 font-mono text-[10px] text-foreground/90 sm:py-2.5 sm:text-xs">
+                    {value}
+                  </td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan={3} className="py-8 text-center text-sm text-[#8b8fa3]">
+                <td colSpan={3} className="py-6 text-center text-xs text-muted-foreground sm:py-8 sm:text-sm">
                   No {activeTab} records for this domain.
                 </td>
               </tr>
@@ -345,10 +377,10 @@ function DnsRecordsCard({ row }: { row: AssetRow }) {
       {activeRecords.length > 0 && (
         <button
           type="button"
-          className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[#7C3AED] transition hover:underline"
+          className="mt-2 inline-flex items-center gap-1 text-[10px] font-medium text-primary transition hover:underline sm:mt-3 sm:text-xs"
         >
           View all DNS records
-          <ArrowRight className="h-3.5 w-3.5" />
+          <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
         </button>
       )}
     </SectionCard>
@@ -362,7 +394,7 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
       CHART_DNS_ORDER.map((type) => ({
         type,
         count: dnsData[type]?.length ?? 0,
-        fill: DNS_TYPE_COLORS[type] ?? "#7C3AED",
+        fill: DNS_TYPE_COLORS[type] ?? "var(--chart-1)",
       })),
     [dnsData],
   )
@@ -382,8 +414,8 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
 
   if (totalRecords === 0) {
     return (
-      <SectionCard title="DNS Record Distribution" icon={ChartPie}>
-        <p className="flex h-48 items-center justify-center text-sm text-[#8b8fa3]">
+      <SectionCard title="DNS Record Distribution" icon={ChartPie} compact>
+        <p className="flex h-28 items-center justify-center text-xs text-muted-foreground sm:h-36 sm:text-sm">
           No DNS records to chart yet.
         </p>
       </SectionCard>
@@ -394,44 +426,49 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
     <SectionCard
       title="DNS Record Distribution"
       icon={ChartPie}
+      compact
+      className="h-full"
       subtitle={`${totalRecords} record${totalRecords === 1 ? "" : "s"} across ${typesWithRecords} type${typesWithRecords === 1 ? "" : "s"}`}
     >
-      <div className="flex gap-4">
-        <ChartContainer config={chartConfig} className="h-52 min-w-0 flex-1">
-          <BarChart data={chartData} margin={{ top: 24, right: 4, left: -18, bottom: 0 }}>
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 py-1 sm:flex-row sm:gap-3 lg:gap-4">
+        <ChartContainer
+          config={chartConfig}
+          className="aspect-auto h-32 w-full min-w-0 flex-1 sm:h-full sm:min-h-[9rem] sm:max-h-[14rem] lg:max-h-[16rem]"
+        >
+          <BarChart data={chartData} margin={{ top: 22, right: 2, left: -20, bottom: 8 }}>
             <XAxis
               dataKey="type"
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 11, fill: "#8b8fa3" }}
+              tick={{ fontSize: 10 }}
             />
             <YAxis
               allowDecimals={false}
               domain={[0, yMax]}
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 11, fill: "#8b8fa3" }}
-              width={28}
+              tick={{ fontSize: 10 }}
+              width={22}
             />
             <ChartTooltip
-              cursor={{ fill: "rgba(124, 58, 237, 0.08)" }}
+              cursor={{ fill: "color-mix(in oklch, var(--primary) 8%, transparent)" }}
               content={<ChartTooltipContent formatter={(value) => [`${value ?? 0}`, "Count"]} />}
             />
-            <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={40}>
+            <Bar dataKey="count" radius={[3, 3, 0, 0]} maxBarSize={28}>
               {chartData.map((entry) => (
                 <Cell key={entry.type} fill={entry.fill} />
               ))}
-              <LabelList dataKey="count" position="top" fill="#ffffff" fontSize={11} fontWeight={600} />
+              <LabelList dataKey="count" position="top" fill="var(--foreground)" fontSize={10} fontWeight={600} />
             </Bar>
           </BarChart>
         </ChartContainer>
-        <div className="flex w-[108px] shrink-0 flex-col justify-center gap-2 rounded-lg bg-[#0D0D15]/60 p-3">
+        <div className="flex shrink-0 flex-row flex-wrap items-center justify-center gap-1.5 sm:w-[96px] sm:flex-col sm:justify-center lg:w-[108px]">
           {legendItems.map((item) => (
             <div
               key={item.type}
-              className="flex items-center gap-2 rounded-md bg-[#1e1e2e] px-2.5 py-1.5 text-[11px] text-white"
+              className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-[10px] text-foreground sm:gap-2 sm:px-2.5 sm:py-1.5 sm:text-[11px]"
             >
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.fill }} />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full sm:h-2 sm:w-2" style={{ backgroundColor: item.fill }} />
               <span className="tabular-nums">
                 {item.type}: {item.count}
               </span>
@@ -500,7 +537,7 @@ function DomainDetailContent({
         <WhoisSnapshotCard row={row} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-4">
         <DnsRecordsCard row={row} />
         <DnsDistributionCard row={row} />
       </div>
