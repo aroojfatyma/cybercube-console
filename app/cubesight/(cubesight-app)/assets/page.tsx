@@ -566,18 +566,18 @@ const assetTypeMeta: Record<AssetTypeId, AssetTypeMeta> = {
 }
 
 const assetTypeAccentClasses: Record<AssetTypeId, { accentClass: string; accentBgClass: string }> = {
-  domains: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
-  hosts: { accentClass: "text-[#00c853]", accentBgClass: "bg-[#00c853]/20" },
-  ips: { accentClass: "text-[#00bcd4]", accentBgClass: "bg-[#00bcd4]/20" },
-  portsServices: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
-  certificates: { accentClass: "text-[#ffb300]", accentBgClass: "bg-[#ffb300]/20" },
-  webAssets: { accentClass: "text-[#00bcd4]", accentBgClass: "bg-[#00bcd4]/20" },
-  technologies: { accentClass: "text-[#f97316]", accentBgClass: "bg-[#f97316]/20" },
-  dns: { accentClass: "text-[#e91e63]", accentBgClass: "bg-[#e91e63]/20" },
-  bins: { accentClass: "text-destructive", accentBgClass: "bg-destructive/20" },
-  executives: { accentClass: "text-[#06b6d4]", accentBgClass: "bg-[#06b6d4]/20" },
-  thirdPartyWebsites: { accentClass: "text-[#e91e63]", accentBgClass: "bg-[#e91e63]/20" },
-  social: { accentClass: "text-[#7C3AED]", accentBgClass: "bg-[#7C3AED]/20" },
+  domains: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
+  hosts: { accentClass: "text-chart-3", accentBgClass: "border-chart-3/25 bg-chart-3/15" },
+  ips: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
+  portsServices: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
+  certificates: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
+  webAssets: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
+  technologies: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
+  dns: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
+  bins: { accentClass: "text-destructive", accentBgClass: "border-destructive/25 bg-destructive/15" },
+  executives: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
+  thirdPartyWebsites: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
+  social: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
 }
 
 const ASSET_PANEL_CLASS = "rounded-2xl border border-border/70 bg-card/70 shadow-sm"
@@ -1914,7 +1914,7 @@ export default function AssetsPage() {
       <NavSidebar />
       <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
-        <main className={cn("min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6", activeType === "domains" && "assets-domains-page")}>
+        <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
           {activeType !== "domains" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
@@ -2072,8 +2072,8 @@ export default function AssetsPage() {
                         onClick={() => setActiveType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
-                          "border-border/60 bg-[#121421]/80 hover:border-border hover:bg-muted/20",
-                          isActive && "border-[#7b61ff]/60 bg-[#7b61ff]/8 ring-1 ring-[#7b61ff]/30",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
                         )}
                       >
                         <div className="flex items-center justify-between gap-1">
@@ -2199,8 +2199,8 @@ export default function AssetsPage() {
                         onClick={() => setActiveType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
-                          "border-border/60 bg-[#121421]/80 hover:border-border hover:bg-muted/20",
-                          isActive && "border-[#7b61ff]/60 bg-[#7b61ff]/8 ring-1 ring-[#7b61ff]/30",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
                         )}
                       >
                         <div className="flex items-center justify-between gap-1">

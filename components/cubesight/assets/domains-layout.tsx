@@ -39,25 +39,33 @@ import {
 import { cn } from "@/lib/utils"
 import type { useRouter } from "next/navigation"
 
-/** Outer card shell — detail sections, switch panel */
-export const DOMAINS_CARD = "rounded-xl border border-[#1e1e2e] bg-[#161621]"
+/** Shared card shell — matches ASSET_PANEL_CLASS on the assets page */
+export const ASSET_CARD_CLASS = "rounded-xl border border-border/70 bg-card/70 shadow-sm"
 
 /** Inner metric tiles inside the domain hero card */
-export const DOMAINS_FACT_TILE =
-  "rounded-xl border border-[#252836] bg-[#0D0D15]/50 p-4"
+export const ASSET_FACT_TILE_CLASS = "rounded-xl border border-border/60 bg-muted/25 p-4"
 
-/** Inset input surface */
-export const DOMAINS_INSET = "rounded-lg bg-[#0D0D15]/60"
+/** Inset input / nested surface */
+export const ASSET_INSET_CLASS = "rounded-lg border border-border/60 bg-muted/30"
+
+/** @deprecated use ASSET_CARD_CLASS */
+export const DOMAINS_CARD = ASSET_CARD_CLASS
+
+/** @deprecated use ASSET_FACT_TILE_CLASS */
+export const DOMAINS_FACT_TILE = ASSET_FACT_TILE_CLASS
+
+/** @deprecated use ASSET_INSET_CLASS */
+export const DOMAINS_INSET = ASSET_INSET_CLASS
 
 const CHIP_COLORS = [
-  "bg-[#7b61ff]",
-  "bg-[#00c853]",
-  "bg-[#00bcd4]",
-  "bg-[#e91e63]",
-  "bg-[#ffb300]",
-  "bg-[#06b6d4]",
-  "bg-[#8b5cf6]",
-  "bg-[#f97316]",
+  "bg-chart-1",
+  "bg-chart-3",
+  "bg-chart-2",
+  "bg-chart-5",
+  "bg-chart-4",
+  "bg-chart-2",
+  "bg-primary",
+  "bg-chart-4",
 ]
 
 const formatDate = (dateString: string | null | undefined): string => {
@@ -74,21 +82,21 @@ const formatDate = (dateString: string | null | undefined): string => {
 function statusBadgeClass(status: string) {
   const normalized = status.toLowerCase()
   if (normalized.includes("active") || normalized.includes("ok") || normalized === "valid") {
-    return "border-[#00c853]/40 bg-[#00c853]/10 text-[#00c853]"
+    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
   }
   if (normalized.includes("expired") || normalized === "high") {
     return "border-destructive/40 bg-destructive/10 text-destructive"
   }
   if (normalized.includes("monitor") || normalized.includes("medium") || normalized.includes("pending")) {
-    return "border-[#ffb300]/40 bg-[#ffb300]/10 text-[#ffb300]"
+    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
   }
   return "border-border/70 bg-muted/30 text-muted-foreground"
 }
 
 function riskBadgeClass(risk: string) {
   if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-[#ffb300]/40 bg-[#ffb300]/10 text-[#ffb300]"
-  return "border-[#7C3AED]/40 bg-[#7C3AED]/10 text-[#7C3AED]"
+  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  return "border-primary/40 bg-primary/10 text-primary"
 }
 
 function getDomainStatusDisplay(row: AssetRow): string | null {
@@ -132,8 +140,8 @@ export function DomainsTopBar({
     <div className="flex flex-wrap items-center justify-between gap-3 py-0.5">
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
         <div className="flex shrink-0 items-center gap-1">
-          <ChevronRight className="h-3.5 w-3.5 text-[#8b8fa3]" />
-          <span className="text-sm text-white/90">
+          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="text-sm text-foreground/90">
             {selectedRows.length} domain{selectedRows.length === 1 ? "" : "s"} selected
           </span>
         </div>
@@ -142,10 +150,10 @@ export function DomainsTopBar({
             <span
               key={row.id}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-white",
+                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-foreground",
                 index === 0
-                  ? "border border-[#7C3AED]/50 bg-[#7C3AED]/15"
-                  : "border border-[#1e1e2e] bg-[#161621]/80",
+                  ? "border border-primary/50 bg-primary/15"
+                  : "border border-border/70 bg-card/80",
               )}
             >
               <span className={cn("h-2 w-2 shrink-0 rounded-full", CHIP_COLORS[index % CHIP_COLORS.length])} />
@@ -153,7 +161,7 @@ export function DomainsTopBar({
               <button
                 type="button"
                 onClick={() => onRemove(row.id)}
-                className="rounded p-0.5 text-[#8b8fa3] transition hover:text-white"
+                className="rounded p-0.5 text-muted-foreground transition hover:text-foreground"
                 aria-label={`Remove ${row.name}`}
               >
                 <X className="h-3 w-3" />
@@ -165,7 +173,7 @@ export function DomainsTopBar({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#1e1e2e] px-2.5 py-1 text-xs font-medium text-[#8b8fa3] transition hover:border-[#7C3AED]/40 hover:text-white"
+                  className="inline-flex items-center gap-1 rounded-lg border border-dashed border-border/70 px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:border-primary/40 hover:text-foreground"
                 >
                   <Plus className="h-3 w-3" />
                   Add more
@@ -213,7 +221,7 @@ export function DomainsTopBar({
           <button
             type="button"
             onClick={onClearAll}
-            className="text-xs font-medium text-[#8b8fa3] transition hover:text-white"
+            className="text-xs font-medium text-muted-foreground transition hover:text-foreground"
           >
             Clear all
           </button>
@@ -223,7 +231,7 @@ export function DomainsTopBar({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1 border-[#1e1e2e] bg-[#161621] text-xs text-white hover:bg-[#161621]/80"
+              className="h-8 gap-1 border-border/70 bg-card text-xs text-foreground hover:bg-card/80"
             >
               Overview
               <ChevronDown className="h-3.5 w-3.5 opacity-60" />
@@ -266,12 +274,12 @@ export function DomainsSwitchSidebar({
   return (
     <aside className={cn(DOMAINS_CARD, "flex min-h-[480px] w-full flex-col overflow-hidden lg:min-h-[calc(100vh-10rem)]")}>
       <div className="flex shrink-0 items-center justify-between px-4 py-4">
-        <h3 className="text-sm font-semibold text-white">Switch Domain</h3>
+        <h3 className="text-sm font-semibold text-foreground">Switch Domain</h3>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="rounded p-1 text-[#8b8fa3] transition hover:text-white"
+            className="rounded p-1 text-muted-foreground transition hover:text-foreground"
             aria-label="Close sidebar"
           >
             <X className="h-4 w-4" />
@@ -287,10 +295,10 @@ export function DomainsSwitchSidebar({
             onChange={(e) => setSearch(e.target.value)}
             className={cn(
               DOMAINS_INSET,
-              "h-10 border border-[#252836] pr-9 pl-3 text-xs text-white placeholder:text-[#8b8fa3]",
+              "h-10 border border-border/60 pr-9 pl-3 text-xs text-foreground placeholder:text-muted-foreground",
             )}
           />
-          <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8b8fa3]" />
+          <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         </div>
       </div>
 
@@ -309,17 +317,17 @@ export function DomainsSwitchSidebar({
                 className={cn(
                   "flex w-full items-center gap-2.5 py-3 text-left transition",
                   isFocused
-                    ? "mb-1 rounded-xl border border-[#7C3AED] bg-[#7C3AED]/10 px-3"
-                    : cn("px-1", !isLast && "border-b border-[#1e1e2e]"),
+                    ? "mb-1 rounded-xl border border-primary bg-primary/10 px-3"
+                    : cn("px-1", !isLast && "border-b border-border/70"),
                 )}
               >
                 <span
                   className={cn("h-2.5 w-2.5 shrink-0 rounded-full", CHIP_COLORS[index % CHIP_COLORS.length])}
                 />
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-white">{row.name}</span>
+                  <span className="block truncate text-sm font-semibold text-foreground">{row.name}</span>
                   {lastSeen !== "—" && (
-                    <span className="mt-0.5 block text-[11px] text-[#8b8fa3]">Last seen {lastSeen}</span>
+                    <span className="mt-0.5 block text-[11px] text-muted-foreground">Last seen {lastSeen}</span>
                   )}
                 </div>
                 {row.risk && (
@@ -330,7 +338,7 @@ export function DomainsSwitchSidebar({
                     {row.risk} Risk
                   </Badge>
                 )}
-                {isFocused && <Check className="h-4 w-4 shrink-0 text-white" strokeWidth={2.5} />}
+                {isFocused && <Check className="h-4 w-4 shrink-0 text-foreground" strokeWidth={2.5} />}
               </button>
             )
           })}
@@ -342,18 +350,18 @@ export function DomainsSwitchSidebar({
           <button
             type="button"
             onClick={onCompareAll}
-            className="group flex w-full items-center gap-3 rounded-xl border border-[#1e1e2e] bg-[#0D0D15]/50 px-3 py-3 text-left transition hover:border-[#7C3AED]/40"
+            className="group flex w-full items-center gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-3 text-left transition hover:border-primary/40"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#7C3AED]/20">
-              <GitCompare className="h-4 w-4 text-[#7C3AED]" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20">
+              <GitCompare className="h-4 w-4 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-[#7C3AED]">
+              <p className="text-sm font-semibold text-primary">
                 Compare All {rows.length} Domain{rows.length === 1 ? "" : "s"}
               </p>
-              <p className="text-[11px] text-[#8b8fa3]">View side-by-side comparison</p>
+              <p className="text-[11px] text-muted-foreground">View side-by-side comparison</p>
             </div>
-            <ChevronRight className="h-4 w-4 shrink-0 text-[#7C3AED]/60 transition group-hover:text-[#7C3AED]" />
+            <ChevronRight className="h-4 w-4 shrink-0 text-primary/60 transition group-hover:text-primary" />
           </button>
         </div>
       )}
@@ -418,12 +426,12 @@ export function DomainHeroCard({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 items-start gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#1e1e2e]">
-            <Globe className="h-7 w-7 text-white/80" />
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-muted">
+            <Globe className="h-7 w-7 text-foreground/80" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className={cn("h-6 px-2.5 text-xs font-medium", statusDisplay ? statusBadgeClass(statusDisplay) : "border-[#252836] bg-[#1e1e2e] text-[#8b8fa3]")}>
+              <Badge variant="outline" className={cn("h-6 px-2.5 text-xs font-medium", statusDisplay ? statusBadgeClass(statusDisplay) : "border-border/70 bg-muted text-muted-foreground")}>
                 {statusDisplay ?? "Unknown"}
               </Badge>
               {row.risk && (
@@ -433,15 +441,15 @@ export function DomainHeroCard({
                 </Badge>
               )}
             </div>
-            <h2 className="text-2xl font-bold tracking-tight text-white">{row.name}</h2>
+            <h2 className="text-2xl font-bold tracking-tight text-foreground">{row.name}</h2>
             {subtitleParts.length > 0 && (
-              <p className="mt-0.5 text-sm text-[#8b8fa3]">{subtitleParts.join(" · ")}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">{subtitleParts.join(" · ")}</p>
             )}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {canSelect && onToggleSelection && (
-            <label className="flex items-center gap-1.5 text-[10px] text-[#8b8fa3] lg:hidden">
+            <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground lg:hidden">
               <Checkbox checked={isSelected} onCheckedChange={() => onToggleSelection(row.id)} />
               Select
             </label>
@@ -449,16 +457,16 @@ export function DomainHeroCard({
           <Button
             variant="outline"
             size="sm"
-            className="h-9 gap-2 border-[#252836] bg-[#1e1e2e] px-3 text-xs text-white hover:bg-[#252836]"
+            className="h-9 gap-2 border-border/70 bg-muted px-3 text-xs text-foreground hover:bg-muted/80"
           >
-            <BarChart3 className="h-3.5 w-3.5 text-[#8b8fa3]" />
+            <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
             View comparison
             <ChevronDown className="h-3.5 w-3.5 opacity-60" />
           </Button>
           {(canEdit || canDelete || canRequestRemoval) && router && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-9 w-9 text-[#8b8fa3] hover:text-white">
+                <Button variant="ghost" size="icon" className="h-9 w-9 text-muted-foreground hover:text-foreground">
                   <MoreHorizontal className="h-4 w-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -494,13 +502,13 @@ export function DomainHeroCard({
           return (
             <div key={fact.label} className={DOMAINS_FACT_TILE}>
               <div className="mb-2.5 flex items-center gap-2">
-                <Icon className="h-3.5 w-3.5 shrink-0 text-[#8b8fa3]" />
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-[#8b8fa3]">{fact.label}</p>
+                <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{fact.label}</p>
               </div>
               <p
                 className={cn(
-                  "font-semibold leading-snug text-white",
-                  isEmpty && "text-[#8b8fa3]",
+                  "font-semibold leading-snug text-foreground",
+                  isEmpty && "text-muted-foreground",
                   !isEmpty && fact.mono && "break-all font-mono text-xs",
                   !isEmpty && !fact.mono && "text-sm",
                 )}
