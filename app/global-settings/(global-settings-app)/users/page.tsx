@@ -273,14 +273,23 @@ function EmailOtpEditToggle({
   enabled,
   onChange,
   email,
+  inline = false,
 }: {
   enabled: boolean
   onChange: (checked: boolean) => void
   email: string
+  inline?: boolean
 }) {
   const hasEmail = Boolean(email.trim())
   return (
-    <div className="flex items-center justify-between gap-4 rounded-lg border border-border/70 p-4 md:col-span-2">
+    <div
+      className={cn(
+        "flex items-center justify-between gap-4 md:col-span-2",
+        inline
+          ? "border-t border-border/60 pt-3"
+          : "rounded-lg border border-border/70 p-4",
+      )}
+    >
       <div className="space-y-1">
         <p className="text-sm font-medium">Email OTP</p>
         <p className="text-xs text-muted-foreground">
@@ -553,6 +562,7 @@ export default function GlobalUsersPage() {
   const [internalPosition, setInternalPosition] = useState("")
   const [editEmailOtpEnabled, setEditEmailOtpEnabled] = useState(false)
   const [initialEditEmailOtpEnabled, setInitialEditEmailOtpEnabled] = useState(false)
+  const [createClientEmailOtpEnabled, setCreateClientEmailOtpEnabled] = useState(false)
   const [clientPhoneCountryCode, setClientPhoneCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE)
   const [clientPhoneNumber, setClientPhoneNumber] = useState("")
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
@@ -781,6 +791,7 @@ export default function GlobalUsersPage() {
     setInternalPosition("")
     setEditEmailOtpEnabled(false)
     setInitialEditEmailOtpEnabled(false)
+    setCreateClientEmailOtpEnabled(false)
     setInternalRole("Security Analyst")
     setInternalPermissionOverrides(createDefaultPermissionOverrides("Security Analyst"))
     setIsBulkCreating(false)
@@ -2033,8 +2044,6 @@ export default function GlobalUsersPage() {
         toast.error(roleRes.error)
         return
       }
-      const emailOtpOk = await applyEmailOtpChangeIfNeeded(editUserId)
-      if (!emailOtpOk) return
       toast.success("User updated successfully")
       setIsCreateOpen(false)
       setEditingUser(null)
@@ -2061,7 +2070,6 @@ export default function GlobalUsersPage() {
     invalidateUsersCache,
     fetchUsers,
     refetchGlobalData,
-    applyEmailOtpChangeIfNeeded,
   ])
 
   const inviteClientUsers = useCallback(async () => {
@@ -2114,6 +2122,7 @@ export default function GlobalUsersPage() {
           ...(role !== "client_admin" ? { permissionOverrides } : {}),
           ...(requestedModules.length > 0 ? { requestedModules } : {}),
           ...(frontendBaseUrl && { frontendBaseUrl }),
+          ...(createClientEmailOtpEnabled ? { emailOtpEnabled: true } : {}),
         })
         if (response.error) {
           toast.error(`${row.email}: ${response.error}`)
@@ -2155,6 +2164,7 @@ export default function GlobalUsersPage() {
     fetchUsers,
     fetchSubscriptions,
     refetchGlobalData,
+    createClientEmailOtpEnabled,
   ])
 
   const inviteInternalUsers = useCallback(async () => {
@@ -2552,13 +2562,6 @@ export default function GlobalUsersPage() {
                         placeholder="Position / job title (optional)"
                         className="md:col-span-2"
                       />
-                      {isEditMode && canManageEmailOtp ? (
-                        <EmailOtpEditToggle
-                          enabled={editEmailOtpEnabled}
-                          onChange={setEditEmailOtpEnabled}
-                          email={internalEmail}
-                        />
-                      ) : null}
                     </div>
                   ) : (
                     <UserDraftRowsEditor
@@ -2815,8 +2818,9 @@ export default function GlobalUsersPage() {
                         placeholder="Position / job title (optional)"
                         className="md:col-span-2"
                       />
-                      {canManageEmailOtp ? (
+                      {isEditMode && canManageEmailOtp ? (
                         <EmailOtpEditToggle
+                          inline
                           enabled={editEmailOtpEnabled}
                           onChange={setEditEmailOtpEnabled}
                           email={isClientByRole ? String(editingUser?.email ?? clientEmail) : clientEmail}
@@ -2831,6 +2835,16 @@ export default function GlobalUsersPage() {
                       phoneOptional
                       audience="client"
                       maxRows={maxClientDraftRows}
+                      rowFooter={(row, index) =>
+                        canManageEmailOtp && index === 0 ? (
+                          <EmailOtpEditToggle
+                            inline
+                            enabled={createClientEmailOtpEnabled}
+                            onChange={setCreateClientEmailOtpEnabled}
+                            email={row.email}
+                          />
+                        ) : null
+                      }
                     />
                   )}
                   {isEditMode ? (
