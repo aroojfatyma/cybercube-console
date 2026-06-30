@@ -17,7 +17,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useRiskProfileData } from "@/hooks/use-risk-profile-data"
 import { apiClient } from "@/lib/api-client"
 import {
-  buildAssetsInventoryReportPayload,
+  buildAssetsInventoryReportRequest,
   type CubeSightReportLanguage,
 } from "@/lib/reports/cubesight-assets-inventory-payload"
 import {
@@ -864,9 +864,12 @@ export default function CubeSightReportingPage() {
     setIsGenerating(true)
     try {
       if (reportType === "assets-inventory") {
-        const payload = await buildAssetsInventoryReportPayload({
-          orgId: String(selectedReportOrg.numericId),
-          orgName: selectedReportOrg.name,
+        const organizationId = selectedReportOrg.numericId
+        if (organizationId == null) {
+          throw new Error("Organization numeric ID is required to generate the Assets Inventory report.")
+        }
+        const payload = buildAssetsInventoryReportRequest({
+          organizationId,
           period: timeRange,
           language,
           format: "pdf",
