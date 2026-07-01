@@ -828,6 +828,7 @@ export default function AssetsPage() {
   const { can } = usePermissions()
   const canAddAsset = can("CubeSight", "Assets", "Add asset")
   const canRequestAssetAddition = can("CubeSight", "Assets", "Request asset addition")
+  const canRequestAssetRemoval = can("CubeSight", "Assets", "Request asset removal")
   const canEditAsset = can("CubeSight", "Assets", "Edit asset")
   const canRemoveAsset = can("CubeSight", "Assets", "Remove asset")
 
@@ -2171,10 +2172,7 @@ export default function AssetsPage() {
                   onQuickFilterNavigate={handleQuickFilterNavigate}
                   canEdit={canEditAsset}
                   canDelete={canRemoveAsset}
-                  canRequestRemoval={canRequestAssetAddition}
-                  canSelect={canManageAssetTags}
-                  selectedAssetIds={selectedAssetIds}
-                  onToggleSelection={toggleAssetSelection}
+                  canRequestRemoval={canRequestAssetRemoval}
                   router={router}
                 >
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">

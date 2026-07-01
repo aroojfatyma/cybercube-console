@@ -13,6 +13,7 @@ import {
   Globe,
   Monitor,
   MoreHorizontal,
+  PanelRightOpen,
   Plus,
   Search,
   Shield,
@@ -23,7 +24,6 @@ import {
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -120,12 +120,20 @@ export function DomainsTopBar({
   onRemove,
   onAdd,
   onClearAll,
+  viewMode = "summary",
+  onViewModeChange,
+  sidebarOpen = true,
+  onOpenSidebar,
 }: {
   selectedRows: AssetRow[]
   availableRows: AssetRow[]
   onRemove: (id: string) => void
   onAdd: (id: string) => void
   onClearAll: () => void
+  viewMode?: "summary" | "comparison"
+  onViewModeChange?: (mode: "summary" | "comparison") => void
+  sidebarOpen?: boolean
+  onOpenSidebar?: () => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [addSearch, setAddSearch] = useState("")
@@ -203,6 +211,7 @@ export function DomainsTopBar({
                         onClick={() => {
                           onAdd(row.id)
                           setAddSearch("")
+                          setAddOpen(false)
                         }}
                         className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-xs hover:bg-muted/40"
                       >
@@ -226,6 +235,17 @@ export function DomainsTopBar({
             Clear all
           </button>
         )}
+        {!sidebarOpen && selectedRows.length > 0 && onOpenSidebar && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 border-border/70 bg-card text-xs text-foreground hover:bg-card/80"
+            onClick={onOpenSidebar}
+          >
+            <PanelRightOpen className="h-3.5 w-3.5" />
+            Switch domain
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -233,13 +253,24 @@ export function DomainsTopBar({
               size="sm"
               className="h-8 gap-1 border-border/70 bg-card text-xs text-foreground hover:bg-card/80"
             >
-              Overview
+              {viewMode === "comparison" ? "Comparison" : "Overview"}
               <ChevronDown className="h-3.5 w-3.5 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem>Summary view</DropdownMenuItem>
-            <DropdownMenuItem>Comparison view</DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onViewModeChange?.("summary")}
+              className={viewMode === "summary" ? "bg-muted/50" : undefined}
+            >
+              Summary view
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onViewModeChange?.("comparison")}
+              disabled={selectedRows.length < 2}
+              className={viewMode === "comparison" ? "bg-muted/50" : undefined}
+            >
+              Comparison view
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <Button variant="ghost" size="icon" className="h-8 w-8">
@@ -371,26 +402,22 @@ export function DomainsSwitchSidebar({
 
 export function DomainHeroCard({
   row,
-  canSelect,
-  isSelected,
-  onToggleSelection,
   canEdit,
   canDelete,
   canRequestRemoval,
   onDeleteClick,
   onRequestRemovalClick,
+  onViewComparison,
   router,
   rowOrganizationId,
 }: {
   row: AssetRow
-  canSelect?: boolean
-  isSelected?: boolean
-  onToggleSelection?: (assetId: string) => void
   canEdit?: boolean
   canDelete?: boolean
   canRequestRemoval?: boolean
   onDeleteClick?: (assetId: string, assetName: string) => void
   onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
+  onViewComparison?: () => void
   router?: ReturnType<typeof useRouter>
   rowOrganizationId?: number
 }) {
@@ -448,21 +475,17 @@ export function DomainHeroCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {canSelect && onToggleSelection && (
-            <label className="flex items-center gap-1.5 text-[10px] text-muted-foreground lg:hidden">
-              <Checkbox checked={isSelected} onCheckedChange={() => onToggleSelection(row.id)} />
-              Select
-            </label>
+          {onViewComparison && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-2 border-border/70 bg-muted px-3 text-xs text-foreground hover:bg-muted/80"
+              onClick={onViewComparison}
+            >
+              <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
+              View comparison
+            </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 gap-2 border-border/70 bg-muted px-3 text-xs text-foreground hover:bg-muted/80"
-          >
-            <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
-            View comparison
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
-          </Button>
           {(canEdit || canDelete || canRequestRemoval) && router && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
