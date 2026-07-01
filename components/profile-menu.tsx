@@ -268,10 +268,6 @@ export function ProfileMenu({
             ))}
           </DropdownMenuRadioGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem className="flex items-center gap-2">
-            <Settings className="h-4 w-4" />
-            Account settings
-          </DropdownMenuItem>
           {!hideGlobalSettings && (
             <DropdownMenuItem asChild className="flex items-center gap-2">
               <Link href="/global-settings" className="flex items-center gap-2">
