@@ -102,9 +102,15 @@ export interface CubeIntelNewsConditions {
   textTerms?: string[]
 }
 
+export interface CubeIntelCveConditions {
+  vendors?: string[]
+  products?: string[]
+}
+
 export interface CubeIntelNotificationConditions {
   adversaryClaim?: CubeIntelAdversaryClaimConditions
   news?: CubeIntelNewsConditions
+  cve?: CubeIntelCveConditions
   // Legacy root-level fields kept for reading older rules.
   country?: string[]
   industry?: string[]
@@ -129,6 +135,12 @@ export const CUBEINTEL_EVENTS_FALLBACK: NotificationEventOption[] = [
     key: "NEW_NEWS_MATCH",
     label: "New News Match",
     description: "Alerts when news matches your keywords or mentions your organization.",
+  },
+  {
+    id: "CVE_WATCHLIST_NOTIFICATION",
+    key: "CVE_WATCHLIST_NOTIFICATION",
+    label: "CVE Watchlist Notification",
+    description: "Alerts when a newly published CVE matches selected vendors or products.",
   },
   {
     id: "NEW_CLAIMS",
@@ -298,6 +310,12 @@ export const NOTIFICATION_MESSAGE_TEMPLATES: NotificationMessageTemplate[] = [
   },
   {
     product: "CubeIntel",
+    event: "CVE Watchlist Notification",
+    notificationTitle: "CVE Watchlist Notification",
+    message: "A newly published CVE matched your CubeIntel watchlist.",
+  },
+  {
+    product: "CubeIntel",
     event: "New Claims",
     notificationTitle: "New Threat Claim Detected",
     message: "A new threat claim related to {attack_category} targeting {industry} in {country} has been identified.",
@@ -325,5 +343,6 @@ export const EVENT_KEY_TO_TEMPLATE_EVENT: Record<string, string> = {
   NEW_ASSIGNMENT: "New Assignment",
   NEW_ADVERSARY_CLAIM_MATCH: "New Adversary Claim Match",
   NEW_NEWS_MATCH: "New News Match",
+  CVE_WATCHLIST_NOTIFICATION: "CVE Watchlist Notification",
   NEW_CLAIMS: "New Claims",
 }

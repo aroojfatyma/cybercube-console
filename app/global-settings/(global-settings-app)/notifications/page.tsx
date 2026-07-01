@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn, fetchWithAuth } from "@/lib/utils"
+import { apiClient } from "@/lib/api-client"
 import { formatFetchErrorMessage, formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 import {
   Bell,
@@ -94,6 +95,7 @@ const STEPS = [
 
 const CUBEINTEL_ADVERSARY_EVENT = "NEW_ADVERSARY_CLAIM_MATCH"
 const CUBEINTEL_NEWS_EVENT = "NEW_NEWS_MATCH"
+const CUBEINTEL_CVE_EVENT = "CVE_WATCHLIST_NOTIFICATION"
 
 function parseCubeIntelTerms(value: string): string[] {
   return Array.from(
@@ -183,6 +185,23 @@ export default function GlobalNotificationsPage() {
     industries: [],
     regions: [],
   })
+  const [cubeIntelCveConditions, setCubeIntelCveConditions] = useState<{
+    vendors: string[]
+    products: string[]
+  }>({
+    vendors: [],
+    products: [],
+  })
+  const [cubeIntelCveFilterOptions, setCubeIntelCveFilterOptions] = useState<{
+    vendors: string[]
+    products: string[]
+  }>({
+    vendors: [],
+    products: [],
+  })
+  const [cubeIntelCveFilterOptionsLoading, setCubeIntelCveFilterOptionsLoading] = useState(false)
+  const [cubeIntelCveFilterOptionsError, setCubeIntelCveFilterOptionsError] = useState<string | null>(null)
+  const [cubeIntelCveFilterQuery, setCubeIntelCveFilterQuery] = useState("")
   const [cubeIntelFilterOptionsLoading, setCubeIntelFilterOptionsLoading] = useState(false)
   const [cubeIntelFilterOptionsError, setCubeIntelFilterOptionsError] = useState<string | null>(null)
   const [cubeIntelAdversaryTermsInput, setCubeIntelAdversaryTermsInput] = useState("")
@@ -192,6 +211,7 @@ export default function GlobalNotificationsPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const cubeIntelFiltersFetchingRef = useRef(false)
   const ruleBuilderRef = useRef<HTMLDivElement>(null)
+  const cubeIntelCveFiltersRequestRef = useRef(0)
 
   const {
     total: inboxTotal,
@@ -213,6 +233,15 @@ export default function GlobalNotificationsPage() {
   const cubeIntelNewsTerms = useMemo(() => parseCubeIntelTerms(cubeIntelNewsTermsInput), [cubeIntelNewsTermsInput])
   const cubeIntelAdversarySelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_ADVERSARY_EVENT])
   const cubeIntelNewsSelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_NEWS_EVENT])
+  const cubeIntelCveSelected = platform === "CubeIntel" && Boolean(selectedEventIds[CUBEINTEL_CVE_EVENT])
+  const cubeIntelCveVendorOptions = useMemo(
+    () => Array.from(new Set([...cubeIntelCveConditions.vendors, ...cubeIntelCveFilterOptions.vendors])).sort(),
+    [cubeIntelCveConditions.vendors, cubeIntelCveFilterOptions.vendors]
+  )
+  const cubeIntelCveProductOptions = useMemo(
+    () => Array.from(new Set([...cubeIntelCveConditions.products, ...cubeIntelCveFilterOptions.products])).sort(),
+    [cubeIntelCveConditions.products, cubeIntelCveFilterOptions.products]
+  )
   const normalizedCubeIntelConditions = useMemo<CubeIntelNotificationConditions | undefined>(() => {
     if (platform !== "CubeIntel") return undefined
     const next: CubeIntelNotificationConditions = {}
@@ -245,14 +274,29 @@ export default function GlobalNotificationsPage() {
       next.news = { textTerms: cubeIntelNewsTerms }
     }
 
+    if (
+      cubeIntelCveSelected &&
+      (cubeIntelCveConditions.vendors.length || cubeIntelCveConditions.products.length)
+    ) {
+      next.cve = {}
+      if (cubeIntelCveConditions.vendors.length) {
+        next.cve.vendors = cubeIntelCveConditions.vendors
+      }
+      if (cubeIntelCveConditions.products.length) {
+        next.cve.products = cubeIntelCveConditions.products
+      }
+    }
+
     return Object.keys(next).length ? next : undefined
   }, [
     platform,
     cubeIntelAdversaryConditions,
+    cubeIntelCveConditions,
     cubeIntelAdversaryTerms,
     cubeIntelNewsTerms,
     cubeIntelAdversarySelected,
     cubeIntelNewsSelected,
+    cubeIntelCveSelected,
   ])
   const cubeIntelConditionError = useMemo(() => {
     if (platform !== "CubeIntel") return null
@@ -267,14 +311,23 @@ export default function GlobalNotificationsPage() {
     if (cubeIntelNewsSelected && cubeIntelNewsTerms.length === 0) {
       return "Add at least one custom text term for news alerts."
     }
+    if (
+      cubeIntelCveSelected &&
+      cubeIntelCveConditions.vendors.length === 0 &&
+      cubeIntelCveConditions.products.length === 0
+    ) {
+      return "Select at least one vendor or product for CVE watchlist alerts."
+    }
     return null
   }, [
     platform,
     cubeIntelAdversaryConditions,
+    cubeIntelCveConditions,
     cubeIntelAdversaryTerms.length,
     cubeIntelNewsTerms.length,
     cubeIntelAdversarySelected,
     cubeIntelNewsSelected,
+    cubeIntelCveSelected,
   ])
   const cubeIntelConditionsSummary = useMemo(
     () => formatCubeIntelConditions(normalizedCubeIntelConditions),
@@ -347,6 +400,43 @@ export default function GlobalNotificationsPage() {
     }
     void fetchCubeIntelFilterOptions()
   }, [platform, stepIndex, cubeIntelFilterOptions, fetchCubeIntelFilterOptions])
+
+  const fetchCubeIntelCveFilterOptions = useCallback(async (query = "") => {
+    const requestId = cubeIntelCveFiltersRequestRef.current + 1
+    cubeIntelCveFiltersRequestRef.current = requestId
+    setCubeIntelCveFilterOptionsLoading(true)
+    setCubeIntelCveFilterOptionsError(null)
+
+    const res = await apiClient.get<{ vendors?: string[]; products?: string[] }>(
+      `/cves/filters?q=${encodeURIComponent(query.trim())}`,
+      undefined,
+      true
+    )
+
+    if (cubeIntelCveFiltersRequestRef.current !== requestId) return
+
+    if (res.error || !res.data) {
+      setCubeIntelCveFilterOptionsError(res.error ?? "Failed to load CVE filter options.")
+      setCubeIntelCveFilterOptions({ vendors: [], products: [] })
+    } else {
+      setCubeIntelCveFilterOptions({
+        vendors: Array.isArray(res.data.vendors) ? res.data.vendors : [],
+        products: Array.isArray(res.data.products) ? res.data.products : [],
+      })
+    }
+
+    setCubeIntelCveFilterOptionsLoading(false)
+  }, [])
+
+  useEffect(() => {
+    if (platform !== "CubeIntel" || stepIndex !== 2 || !cubeIntelCveSelected) return
+    const timeoutId = window.setTimeout(() => {
+      void fetchCubeIntelCveFilterOptions(cubeIntelCveFilterQuery)
+    }, 250)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [platform, stepIndex, cubeIntelCveSelected, cubeIntelCveFilterQuery, fetchCubeIntelCveFilterOptions])
+
   const orgIdToName = useMemo(() => {
     const m = new Map<number, string>()
     for (const o of meOrgs) m.set(o.id, o.brandName)
@@ -440,6 +530,8 @@ export default function GlobalNotificationsPage() {
     setOrganizationScope(isInternal ? [ALL_ORGANIZATIONS_VALUE] : [])
     setDeliveryMethods({ "In-App": true, Email: true })
     setCubeIntelAdversaryConditions({ countries: [], industries: [], regions: [] })
+    setCubeIntelCveConditions({ vendors: [], products: [] })
+    setCubeIntelCveFilterQuery("")
     setCubeIntelAdversaryTermsInput("")
     setCubeIntelNewsTermsInput("")
   }
@@ -453,6 +545,7 @@ export default function GlobalNotificationsPage() {
     setCubeIntelAdversaryConditions(snapshot.cubeIntelAdversaryConditions)
     setCubeIntelAdversaryTermsInput(snapshot.cubeIntelAdversaryTermsInput)
     setCubeIntelNewsTermsInput(snapshot.cubeIntelNewsTermsInput)
+    setCubeIntelCveConditions(snapshot.cubeIntelCveConditions)
     setEditingRuleEnabled(snapshot.isEnabled)
     setEditingRuleId(rule.id)
   }, [])
@@ -469,7 +562,8 @@ export default function GlobalNotificationsPage() {
     if (
       eventKeys.length === 0 ||
       (!deliveryMethods["In-App"] && !deliveryMethods.Email) ||
-      (requiresOrgScope && effectiveOrgScope.length === 0)
+      (requiresOrgScope && effectiveOrgScope.length === 0) ||
+      Boolean(cubeIntelConditionError)
     ) {
       return
     }
@@ -813,6 +907,8 @@ export default function GlobalNotificationsPage() {
                           setPlatform(item.id)
                           setSelectedEventIds({})
                           setCubeIntelAdversaryConditions({ countries: [], industries: [], regions: [] })
+                          setCubeIntelCveConditions({ vendors: [], products: [] })
+                          setCubeIntelCveFilterQuery("")
                           setCubeIntelAdversaryTermsInput("")
                           setCubeIntelNewsTermsInput("")
                         }}
@@ -948,7 +1044,7 @@ export default function GlobalNotificationsPage() {
                     ))}
                   </div>
                   )}
-                  {platform === "CubeIntel" && (cubeIntelAdversarySelected || cubeIntelNewsSelected) && (
+                  {platform === "CubeIntel" && (cubeIntelAdversarySelected || cubeIntelNewsSelected || cubeIntelCveSelected) && (
                     <div className="space-y-4 rounded-lg border border-dashed bg-background p-4">
                       <div>
                         <p className="text-sm font-medium text-foreground">CubeIntel match conditions</p>
@@ -1042,6 +1138,42 @@ export default function GlobalNotificationsPage() {
                                 </Badge>
                               ))}
                             </div>
+                          )}
+                        </div>
+                      )}
+
+                      {cubeIntelCveSelected && (
+                        <div className="space-y-3">
+                          <p className="text-sm font-medium text-foreground">CVE watchlist filters</p>
+                          <p className="text-xs text-muted-foreground">
+                            Select vendors, products, or both. A newly published CVE can match any selected value.
+                          </p>
+                          <div className="grid gap-3 lg:grid-cols-2">
+                            <StringMultiSelect
+                              selectedValues={cubeIntelCveConditions.vendors}
+                              onChange={(vendors) => setCubeIntelCveConditions((prev) => ({ ...prev, vendors }))}
+                              options={cubeIntelCveVendorOptions}
+                              placeholder="Select vendors..."
+                              searchPlaceholder="Search vendors..."
+                              emptyMessage="No CVE vendors found."
+                              loading={cubeIntelCveFilterOptionsLoading}
+                              loadingMessage="Loading CVE vendors..."
+                              onSearchChange={setCubeIntelCveFilterQuery}
+                            />
+                            <StringMultiSelect
+                              selectedValues={cubeIntelCveConditions.products}
+                              onChange={(products) => setCubeIntelCveConditions((prev) => ({ ...prev, products }))}
+                              options={cubeIntelCveProductOptions}
+                              placeholder="Select products..."
+                              searchPlaceholder="Search products..."
+                              emptyMessage="No CVE products found."
+                              loading={cubeIntelCveFilterOptionsLoading}
+                              loadingMessage="Loading CVE products..."
+                              onSearchChange={setCubeIntelCveFilterQuery}
+                            />
+                          </div>
+                          {cubeIntelCveFilterOptionsError && (
+                            <p className="text-xs text-destructive">{cubeIntelCveFilterOptionsError}</p>
                           )}
                         </div>
                       )}

@@ -22,6 +22,10 @@ export type NotificationRuleBuilderSnapshot = {
   }
   cubeIntelAdversaryTermsInput: string
   cubeIntelNewsTermsInput: string
+  cubeIntelCveConditions: {
+    vendors: string[]
+    products: string[]
+  }
   isEnabled: boolean
 }
 
@@ -65,6 +69,10 @@ export function snapshotFromNotificationRule(rule: NotificationRuleApi): Notific
     },
     cubeIntelAdversaryTermsInput: adversaryTextTerms.join("\n"),
     cubeIntelNewsTermsInput: newsTextTerms.join("\n"),
+    cubeIntelCveConditions: {
+      vendors: conditions?.cve?.vendors ?? [],
+      products: conditions?.cve?.products ?? [],
+    },
     isEnabled: rule.isEnabled,
   }
 }
@@ -87,6 +95,8 @@ export function buildNotificationRulePayload(input: {
 } {
   const requiresOrgScope = input.platform !== "CubeIntel"
   const isAllOrgs = requiresOrgScope && input.organizationScope.includes(ALL_ORGANIZATIONS_VALUE)
+  const isCubeIntelCveRule =
+    input.platform === "CubeIntel" && input.eventKeys.includes("CVE_WATCHLIST_NOTIFICATION")
   const orgIds =
     requiresOrgScope && !isAllOrgs
       ? input.organizationScope.map((id) => Number(id)).filter((n) => !Number.isNaN(n))
@@ -94,7 +104,11 @@ export function buildNotificationRulePayload(input: {
 
   return {
     platform: LABEL_TO_PLATFORM[input.platform],
-    ...(requiresOrgScope ? { orgScopeType: isAllOrgs ? "ALL" : "SELECTED", orgIds } : {}),
+    ...(requiresOrgScope
+      ? { orgScopeType: isAllOrgs ? "ALL" : "SELECTED", orgIds }
+      : isCubeIntelCveRule
+        ? { orgScopeType: "ALL" }
+        : {}),
     events: input.eventKeys,
     channels: (["In-App", "Email"] as const)
       .filter((method) => input.deliveryMethods[method])

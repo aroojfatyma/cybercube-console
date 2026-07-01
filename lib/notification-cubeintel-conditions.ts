@@ -31,12 +31,16 @@ export function getCubeIntelConditionFilters(
     conditions.adversaryClaim?.textTerms ?? conditions.textTerms ?? conditions.terms,
   )
   const newsTerms = normalizeList(conditions.news?.textTerms)
+  const cveVendors = normalizeList(conditions.cve?.vendors)
+  const cveProducts = normalizeList(conditions.cve?.products)
 
   if (countries.length) filters.push({ id: "countries", label: "Countries", values: countries })
   if (industries.length) filters.push({ id: "industries", label: "Industries", values: industries })
   if (regions.length) filters.push({ id: "regions", label: "Regions", values: regions })
   if (adversaryTerms.length) filters.push({ id: "adversary-terms", label: "Adversary terms", values: adversaryTerms })
   if (newsTerms.length) filters.push({ id: "news-terms", label: "News terms", values: newsTerms })
+  if (cveVendors.length) filters.push({ id: "cve-vendors", label: "CVE vendors", values: cveVendors })
+  if (cveProducts.length) filters.push({ id: "cve-products", label: "CVE products", values: cveProducts })
 
   return filters
 }
