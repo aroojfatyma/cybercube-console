@@ -1,6 +1,6 @@
 "use client"
 
-import { memo, useCallback, useMemo, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -28,6 +28,7 @@ export const StringMultiSelect = memo(function StringMultiSelect({
   selectionDisplay = "badges",
   selectedCountLabel = "selected",
   triggerClassName,
+  onSearchChange,
 }: {
   selectedValues: string[]
   onChange: (values: string[]) => void
@@ -42,9 +43,14 @@ export const StringMultiSelect = memo(function StringMultiSelect({
   selectionDisplay?: "badges" | "count" | "first-or-count"
   selectedCountLabel?: string
   triggerClassName?: string
+  onSearchChange?: (query: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
+
+  useEffect(() => {
+    if (open) onSearchChange?.(query)
+  }, [open, query, onSearchChange])
 
   const filteredOptions = useMemo(
     () => options.filter((option) => option.toLowerCase().includes(query.toLowerCase())),
