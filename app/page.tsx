@@ -11,7 +11,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
-  Building2,
   Calendar,
   ChevronDown,
   Check,
@@ -28,6 +27,7 @@ import {
 import type { LandscapeData } from "@/app/cubeintel/components/threat-landscape/types"
 import { NotificationInboxPopover } from "@/components/notification-inbox-popover"
 import { OrganizationSwitchDialog, toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
+import { OrganizationScopeAvatars } from "@/components/organization/organization-scope-avatars"
 import { ProfileMenu } from "@/components/profile-menu"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -43,6 +43,7 @@ import { useDashboardData } from "@/hooks/use-dashboard-data"
 import { useLeakCounts } from "@/hooks/use-leak-counts"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useOrganizationSwitchWithBilling } from "@/hooks/use-organization-switch-with-billing"
+import { resolveOrganizationScopeDisplay } from "@/lib/organization-scope-display"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { ThreatHubUIProvider, useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
@@ -301,14 +302,10 @@ function HeroOrganizationSelector() {
     [organizations],
   )
 
-  const organizationSummary = useMemo(() => {
-    if (selectedOrganizations.length === 0) return "All organizations"
-    if (selectedOrganizations.length === 1) {
-      const selected = organizationOptions.find((org) => org.id === selectedOrganizations[0])
-      return selected?.name ?? `Org #${selectedOrganizations[0]}`
-    }
-    return `${selectedOrganizations.length} organizations`
-  }, [organizationOptions, selectedOrganizations])
+  const organizationScopeDisplay = useMemo(
+    () => resolveOrganizationScopeDisplay(organizationOptions, selectedOrganizations),
+    [organizationOptions, selectedOrganizations],
+  )
 
   const getOrganizationName = useCallback(
     (id: number) => organizationOptions.find((org) => org.id === id)?.name ?? null,
@@ -337,14 +334,15 @@ function HeroOrganizationSelector() {
         )}
         onClick={() => setOrgDialogOpen(true)}
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 text-primary">
-          <Building2 className="h-4 w-4" />
-        </span>
+        <OrganizationScopeAvatars
+          organizations={organizationScopeDisplay.visibleOrganizations}
+          overflowCount={organizationScopeDisplay.overflowCount}
+          size="sm"
+        />
         <span className="min-w-0 flex-1">
-          <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
-            Selected Organization
+          <span className="block truncate text-sm font-semibold text-white">
+            {organizationScopeDisplay.subtitle}
           </span>
-          <span className="mt-0.5 block truncate text-sm font-semibold text-white">{organizationSummary}</span>
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-white/55" />
       </Button>
