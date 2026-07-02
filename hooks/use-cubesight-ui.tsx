@@ -1,7 +1,7 @@
 "use client"
 
 import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
-import type { CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
+import { DEFAULT_CUBESIGHT_DATE_FILTER_MODE, type CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 const CUBESIGHT_DATE_FILTER_MODE_KEY = "cubesight.dateFilterMode"
@@ -31,7 +31,7 @@ const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(un
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
-  const [dateFilterMode, setDateFilterMode] = useState<CubeSightDateFilterMode>("last365")
+  const [dateFilterMode, setDateFilterMode] = useState<CubeSightDateFilterMode>(DEFAULT_CUBESIGHT_DATE_FILTER_MODE)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)

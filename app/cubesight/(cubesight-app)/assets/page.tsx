@@ -40,6 +40,7 @@ import {
   DomainsSwitchPanel,
   DomainsViewProvider,
 } from "@/components/cubesight/assets/domains-view"
+import { HostsView } from "@/components/cubesight/assets/hosts-view"
 import {
   Dialog,
   DialogContent,
@@ -1269,6 +1270,7 @@ export default function AssetsPage() {
             hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
             isp: ip.isp_name || (row as any).isp,
             ispName: ip.isp_name || (row as any).ispName,
+            ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
           }
         })
       }
@@ -1533,6 +1535,7 @@ export default function AssetsPage() {
           hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
           isp: ip.isp_name || (row as any).isp,
           ispName: ip.isp_name || (row as any).ispName,
+          ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
         }
       })
     }
@@ -1916,7 +1919,7 @@ export default function AssetsPage() {
       <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
-          {activeType !== "domains" && (
+          {activeType !== "domains" && activeType !== "hosts" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -1946,7 +1949,7 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {activeType !== "domains" && (
+          {activeType !== "domains" && activeType !== "hosts" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
@@ -1986,7 +1989,7 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && (
+          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && activeType !== "hosts" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2183,7 +2186,130 @@ export default function AssetsPage() {
               </div>
             )}
 
-            {activeType !== "domains" && (
+            {activeType === "hosts" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && (pageLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0 space-y-3">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Skeleton key={index} className="h-44 w-full rounded-2xl" />
+                ))}
+              </div>
+            )}
+
+            {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading hostnames</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch hostnames. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0">
+                <HostsView rows={[]} onSelect={handleRowClick} onQuickFilterNavigate={handleQuickFilterNavigate} />
+              </div>
+            )}
+
+            {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
+              <div className="min-w-0 flex-1 basis-0">
+                <HostsView
+                  rows={[]}
+                  onSelect={handleRowClick}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  hasFilters
+                />
+              </div>
+            )}
+
+            {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
+              <div className="min-w-0 flex-1 basis-0 space-y-4">
+                <HostsView
+                  rows={paginatedRows}
+                  portsByHostname={hostPortsByHostname}
+                  onSelect={handleRowClick}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  canEdit={canEditAsset}
+                  canDelete={canRemoveAsset}
+                  canRequestRemoval={canRequestAssetRemoval}
+                  onDeleteClick={handleDeleteClick}
+                  onRequestRemovalClick={handleRequestRemovalClick}
+                  onEdit={(assetId) => router.push(`/cubesight/assets/${assetId}/edit?type=hosts`)}
+                />
+                <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                  <div className="text-xs text-muted-foreground">
+                    Showing {hasFilteredRows && totalFromApi > 0 ? startIndex + 1 : 0} to {hasFilteredRows ? endIndex : 0} of {totalFromApi.toLocaleString()} results
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                      disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                      className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                    >
+                      <ChevronLeft className="mr-1 h-4 w-4" />
+                      Previous
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                      disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                      className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                    >
+                      Next
+                      <ChevronRight className="ml-1 h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType !== "domains" && activeType !== "hosts" && (
             <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
