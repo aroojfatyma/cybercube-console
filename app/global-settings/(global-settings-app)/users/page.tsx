@@ -1106,6 +1106,9 @@ export default function GlobalUsersPage() {
         setEditEmailOtpEnabled(emailOtpEnabled)
         setInitialEditEmailOtpEnabled(emailOtpEnabled)
         const listUser = editPrefillUserRef.current
+        const emailOtpEnabled = readEmailOtpEnabled(user)
+        setEditEmailOtpEnabled(emailOtpEnabled)
+        setInitialEditEmailOtpEnabled(emailOtpEnabled)
         const userTypeVal = (user.userType ?? user.type ?? editingUser.type ?? '').toString().toLowerCase()
         const isInternal = userTypeVal === 'internal' || userTypeVal.includes('internal')
         if (isInternal) {
