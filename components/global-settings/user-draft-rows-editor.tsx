@@ -22,6 +22,8 @@ interface UserDraftRowsEditorProps {
   /** When set, caps how many user rows can be added (e.g. subscription seat limit). */
   maxRows?: number
   audience?: "internal" | "client"
+  /** Optional content rendered inside each user row box (e.g. Email OTP toggle). */
+  rowFooter?: (row: WizardUserDraft, index: number) => React.ReactNode
 }
 
 export function UserDraftRowsEditor({
@@ -32,6 +34,7 @@ export function UserDraftRowsEditor({
   minRows = 1,
   maxRows,
   audience = "internal",
+  rowFooter,
 }: UserDraftRowsEditorProps) {
   const atRowCap = maxRows != null && rows.length >= maxRows
   const updateRow = (id: string, patch: Partial<WizardUserDraft>) => {
@@ -108,6 +111,7 @@ export function UserDraftRowsEditor({
               placeholder="Position / job title (optional)"
               className="md:col-span-2"
             />
+            {rowFooter ? rowFooter(row, index) : null}
           </div>
         </div>
       ))}
