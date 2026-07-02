@@ -30,19 +30,19 @@ export function DashboardHeader() {
         <div className="flex items-center gap-6">
           <nav className="hidden md:flex gap-1 rounded-full p-1 bg-secondary/50 border border-border/40">
             <Link
-              href="/cubesight"
+              href="/cubesight/dashboard"
               className="px-4 py-1.5 text-sm font-medium rounded-full transition-all duration-300 bg-background text-primary shadow-sm ring-1 ring-border/50"
             >
               Dashboard
             </Link>
             <Link
-              href="/assets"
+              href="/cubesight/assets"
               className="px-4 py-1.5 text-sm font-medium rounded-full transition-all duration-300 text-muted-foreground hover:text-foreground hover:bg-background/50"
             >
               Assets
             </Link>
             <Link
-              href="/issues"
+              href="/cubesight/findings"
               className="px-4 py-1.5 text-sm font-medium rounded-full transition-all duration-300 text-muted-foreground hover:text-foreground hover:bg-background/50"
             >
               Threats

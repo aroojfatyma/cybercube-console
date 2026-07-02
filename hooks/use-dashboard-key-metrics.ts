@@ -3,9 +3,10 @@
 import { useEffect, useState, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { getCachedScansOrDeriveFromAll, getOrFetchScans, setCachedScans } from "@/app/issues/scans-cache"
-import type { Scan } from "@/app/issues/types"
-import { scanHasScore } from "@/app/issues/utils"
+import { getCachedScansOrDeriveFromAll, getOrFetchScans } from "@/app/cubesight/(cubesight-app)/findings/scans-cache"
+import { getFindingsOrgQueryKey } from "@/lib/cubesight-findings-org"
+import type { Scan } from "@/app/cubesight/(cubesight-app)/findings/types"
+import { scanHasScore } from "@/app/cubesight/(cubesight-app)/findings/utils"
 
 export type KeyMetrics = {
   /** Total finding/scan count */
@@ -29,18 +30,20 @@ export type KeyMetrics = {
 export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolean } {
   const { selectedOrganizations } = useCubeSightUI()
   const { organizations } = useOrganizations()
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
-    const selectedId = selectedOrganizations[0]
-    const org = organizations.find((o) => o.id === selectedId || String(o.numericId) === selectedId)
-    const num = org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-    return num != null && Number.isFinite(num) ? String(num) : ""
-  }, [selectedOrganizations, organizations])
+  const orgKey = useMemo(
+    () => getFindingsOrgQueryKey(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations]
+  )
 
   const [scans, setScans] = useState<Scan[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    if (!orgKey) {
+      setScans([])
+      setLoading(false)
+      return
+    }
     const cached = getCachedScansOrDeriveFromAll(orgKey)
     if (cached != null) {
       setScans(cached)
@@ -49,12 +52,10 @@ export function useDashboardKeyMetrics(): { metrics: KeyMetrics; loading: boolea
     }
     let aborted = false
     setLoading(true)
-    getOrFetchScans()
+    getOrFetchScans(orgKey)
       .then((list) => {
         if (aborted) return
-        const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
-        if (orgKey) setCachedScans(orgKey, forOrg)
-        setScans(forOrg)
+        setScans(list)
       })
       .finally(() => {
         if (!aborted) setLoading(false)

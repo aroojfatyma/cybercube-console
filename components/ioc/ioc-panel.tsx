@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { fetchWithAuth } from "@/lib/utils"
+import { formatFetchErrorMessage } from "@/lib/user-facing-error-messages"
 
 interface IOCDetail {
   uuid: string
@@ -129,13 +130,14 @@ export default function IOCPanel({ ioc, onClose }: IOCPanelProps) {
         const response = await fetchWithAuth(`/api/ioc/${uuid}`)
         
         if (!response.ok) {
-          let errorMessage = `Failed to fetch IOC details: ${response.status} ${response.statusText}`
+          let apiError: string | undefined
           try {
             const errorData = await response.json()
-            errorMessage = errorData.error || errorMessage
+            apiError = errorData.error
           } catch {
             // If JSON parsing fails, use status text
           }
+          const errorMessage = formatFetchErrorMessage("IOC details", response, apiError)
           if (mountedRef.current) {
             setError(errorMessage)
             setLoading(false)

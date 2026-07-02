@@ -1,22 +1,84 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
+import { requireScanRoutePermission, resolveIncludeInternalScanFields } from '@/lib/server/scans-route-rbac'
 
 const getScansBaseUrl = () =>
   (API_CONFIG as { scansApiBaseURL?: string }).scansApiBaseURL ?? 'http://13.49.137.39:3000'
 
+/** Remove internal-only fields from scan so client never sees e.g. manual-creation indicator. */
+function stripInternalScanFields<T extends Record<string, unknown>>(scan: T): T {
+  const { source: _source, ...rest } = scan
+  return rest as T
+}
+
+/** Validate and normalize org_id for upstream: single ID or comma-separated positive integers. */
+function normalizeOrgIdQueryParam(raw: string): string | null {
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  const parts = trimmed.split(',').map((s) => s.trim()).filter(Boolean)
+  for (const p of parts) {
+    const n = Number(p)
+    if (!Number.isInteger(n) || n < 1) return null
+  }
+  return parts.join(',')
+}
+
+const ALLOWED_SORT_BY = [
+  'id',
+  'createdAt',
+  'updatedAt',
+  'status',
+  'completedAt',
+  'startedAt',
+  'finding_score',
+] as const
+
+function normalizeSortByQueryParam(raw: string | null): string | null {
+  if (!raw) return null
+  const value = raw.trim()
+  return ALLOWED_SORT_BY.includes(value as (typeof ALLOWED_SORT_BY)[number]) ? value : null
+}
+
+function normalizeSortOrderQueryParam(raw: string | null): 'asc' | 'desc' | null {
+  if (!raw) return null
+  const value = raw.trim().toLowerCase()
+  if (value === 'asc' || value === 'desc') return value
+  return null
+}
+
 /**
- * Proxy GET /api/scans to the external scans API.
- * Organization is optional: when "all" orgs are selected, do not send org_id (call API without it).
- * When a single org is selected, send org_id as an integer.
+ * Proxy GET /api/scans to the jobs-server scans API.
+ * Query params: org_id (optional, single ID or comma-separated like assets), page (1-based), limit.
+ * When has_findings=true: forwarded to jobs-server as has_findings=true (Findings list); limit defaults to 100, max 100.
+ * Otherwise: limit defaults to 20, max 100.
+ * Returns { data, total, page, limit }.
  */
 export async function GET(request: NextRequest) {
-  const orgIdRaw = request.nextUrl.searchParams.get('org_id') ?? ''
-  const orgIdNum = orgIdRaw === '' ? NaN : Number(orgIdRaw)
-  const orgIdValid = Number.isInteger(orgIdNum) ? String(orgIdNum) : null
+  const { searchParams } = request.nextUrl
+  const orgIdRaw = searchParams.get('org_id') ?? ''
+  const orgIdQuery = normalizeOrgIdQueryParam(orgIdRaw)
+  const sortByQuery = normalizeSortByQueryParam(searchParams.get('sort_by'))
+  const sortOrderQuery = normalizeSortOrderQueryParam(searchParams.get('sort_order'))
+  const hasFindings =
+    searchParams.get('has_findings') === 'true' || searchParams.get('has_findings') === '1'
+
+  const includeInternalFields = await resolveIncludeInternalScanFields(request)
+
+  const pageRaw = searchParams.get('page') ?? '1'
+  const limitRaw = searchParams.get('limit') ?? (hasFindings ? '100' : '20')
+  const page = Math.max(1, parseInt(pageRaw, 10) || 1)
+  const limit = Math.min(100, Math.max(1, parseInt(limitRaw, 10) || (hasFindings ? 100 : 20)))
+
   const base = getScansBaseUrl()
   const path = base.replace(/\/$/, '') + '/scans'
-  // Only add org_id when a valid integer is provided; otherwise call without it (all orgs)
-  const url = orgIdValid != null ? `${path}?org_id=${orgIdValid}` : path
+  const params = new URLSearchParams()
+  if (orgIdQuery != null) params.set('org_id', orgIdQuery)
+  params.set('page', String(page))
+  params.set('limit', String(limit))
+  if (hasFindings) params.set('has_findings', 'true')
+  if (sortByQuery) params.set('sort_by', sortByQuery)
+  if (sortOrderQuery) params.set('sort_order', sortOrderQuery)
+  const url = `${path}?${params.toString()}`
 
   try {
     const res = await fetch(url, {
@@ -34,7 +96,20 @@ export async function GET(request: NextRequest) {
         { status: res.status }
       )
     }
-    const body = Array.isArray(data) ? data : data?.data ?? []
+    const rawData = data && typeof data === 'object' && Array.isArray(data.data)
+      ? data.data
+      : Array.isArray(data)
+        ? data
+        : []
+    const dataForClient = rawData.map((s: Record<string, unknown>) =>
+      includeInternalFields ? s : stripInternalScanFields(s)
+    )
+    const body =
+      data && typeof data === 'object' && Array.isArray(data.data)
+        ? { data: dataForClient, total: data.total ?? data.data.length, page: data.page ?? page, limit: data.limit ?? limit }
+        : Array.isArray(data)
+          ? { data: dataForClient, total: data.length, page: 1, limit: data.length }
+          : { data: [], total: 0, page: 1, limit }
     return NextResponse.json(body, {
       status: res.status,
       headers: {
@@ -55,6 +130,9 @@ export async function GET(request: NextRequest) {
  * Request body: { ids: number[] }. Response: 200 with deletion result (deleted count, failed count).
  */
 export async function DELETE(request: NextRequest) {
+  const denied = await requireScanRoutePermission(request, 'CubeSight', 'Issues', 'Edit issue')
+  if (denied) return denied
+
   const base = getScansBaseUrl()
   const url = base.replace(/\/$/, '') + '/scans'
 

@@ -1,5 +1,36 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Redirect legacy root-level CubeSight (EASM) routes to /cubesight/* for URL consistency
+  async redirects() {
+    return [
+      { source: '/assets', destination: '/cubesight/assets', permanent: true },
+      { source: '/assets/:path*', destination: '/cubesight/assets/:path*', permanent: true },
+      { source: '/technologies', destination: '/cubesight/technologies', permanent: true },
+      { source: '/technologies/:path*', destination: '/cubesight/technologies/:path*', permanent: true },
+      { source: '/issues', destination: '/cubesight/findings', permanent: true },
+      { source: '/issues/:path*', destination: '/cubesight/findings/:path*', permanent: true },
+      { source: '/risk-profile', destination: '/cubesight/risk-profile', permanent: true },
+      { source: '/risk-profile/:path*', destination: '/cubesight/risk-profile/:path*', permanent: true },
+      { source: '/remediation', destination: '/cubesight/remediation', permanent: true },
+      { source: '/remediation/:path*', destination: '/cubesight/remediation/:path*', permanent: true },
+      { source: '/monitoring', destination: '/cubesight/uptime-monitoring', permanent: true },
+      { source: '/monitoring/:path*', destination: '/cubesight/uptime-monitoring/:path*', permanent: true },
+      { source: '/dns', destination: '/cubesight/dns-monitoring', permanent: true },
+      { source: '/dns/:path*', destination: '/cubesight/dns-monitoring/:path*', permanent: true },
+      { source: '/defacement', destination: '/cubesight/defacement-monitoring', permanent: true },
+      { source: '/defacement/:path*', destination: '/cubesight/defacement-monitoring/:path*', permanent: true },
+      { source: '/emerging-risks', destination: '/cubesight/emerging-risks', permanent: true },
+      { source: '/emerging-risks/:path*', destination: '/cubesight/emerging-risks/:path*', permanent: true },
+      { source: '/vendor-risk', destination: '/cubesight/vendor-risk', permanent: true },
+      { source: '/vendor-risk/:path*', destination: '/cubesight/vendor-risk/:path*', permanent: true },
+      { source: '/compliance', destination: '/cubesight/compliance', permanent: true },
+      { source: '/compliance/:path*', destination: '/cubesight/compliance/:path*', permanent: true },
+      { source: '/reports', destination: '/cubesight/risk-reports', permanent: true },
+      { source: '/reports/:path*', destination: '/cubesight/risk-reports/:path*', permanent: true },
+      { source: '/reporting', destination: '/cubesight/reporting', permanent: true },
+      { source: '/reporting/:path*', destination: '/cubesight/reporting/:path*', permanent: true },
+    ]
+  },
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -23,8 +54,13 @@ const nextConfig = {
     // Number of pages that should be kept simultaneously without being disposed
     pagesBufferLength: 5, // Increased from 2 to 5 for better navigation performance
   },
-  // Set empty turbopack config to silence warning (we're using --webpack flag in dev script)
-  turbopack: {},
+  turbopack: {
+    resolveAlias: {
+      fs: { browser: './lib/node-browser-stub.js' },
+      net: { browser: './lib/node-browser-stub.js' },
+      tls: { browser: './lib/node-browser-stub.js' },
+    },
+  },
   webpack: (config, { isServer }) => {
     if (!isServer) {
       config.resolve.fallback = {

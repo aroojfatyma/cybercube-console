@@ -24,7 +24,7 @@ function defaultCustomDates(): { customDateStart: string; customDateEnd: string 
 }
 
 const DEFAULT_FILTERS = {
-  timeRange: "7d",
+  timeRange: "90d",
   customDateStart: "",
   customDateEnd: "",
   region: "all",
@@ -62,6 +62,7 @@ export default function ThreatLandscapeDashboard() {
           : getTimeRangeParams(filters.timeRange)
 
       const params = new URLSearchParams({
+        scope: "global",
         publishedSince: timeParams.publishedSince.toString(),
       })
       if (timeParams.publishedUntil != null) {
@@ -136,7 +137,7 @@ export default function ThreatLandscapeDashboard() {
   }
 
   return (
-    <div className="threat-landscape-dashboard">
+    <div className="threat-landscape-dashboard cubex-dashboard-content starfield">
       <div className="bg-particles">
         <div className="particle" />
         <div className="particle" />
@@ -144,7 +145,6 @@ export default function ThreatLandscapeDashboard() {
         <div className="particle" />
         <div className="particle" />
       </div>
-      <div className="grid-overlay" />
 
       <Header
         filters={filters}

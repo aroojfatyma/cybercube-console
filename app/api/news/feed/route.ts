@@ -1,16 +1,20 @@
 /**
- * News Intelligence feed API – cached, fast per-feed timeout, Cache-Control for CDN/browser.
+ * News Intelligence feed API - DB-backed and cached for fast page loads.
  */
 export const runtime = "nodejs"
-export const maxDuration = 30
+export const maxDuration = 15
 
-import { NextResponse } from "next/server"
+import { NextRequest, NextResponse } from "next/server"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
 import { getFeedCache, setFeedCache } from "@/lib/news-feed-cache"
-import { buildFeed } from "@/lib/news-feed-build"
+import { listNewsArticles } from "@/lib/cubeintel/news-articles"
 
 const CACHE_CONTROL_HEADER = "public, s-maxage=120, stale-while-revalidate=60"
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
+
   try {
     const cached = getFeedCache()
     if (cached) {
@@ -19,7 +23,15 @@ export async function GET() {
       })
     }
 
-    const body = await buildFeed()
+    const news = await listNewsArticles({ taggedOnly: true })
+    const body = {
+      news,
+      stats: {
+        total: news.length,
+        sources: 0,
+        failed: 0,
+      },
+    }
     setFeedCache(body)
 
     return NextResponse.json(body, {

@@ -5,6 +5,7 @@
 
 import { ApiResponse } from './api-client'
 import { API_CONFIG, getApiUrl } from './api-config'
+import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 import { NextRequest } from 'next/server'
 
 /**
@@ -24,40 +25,54 @@ export function getErrorMessage(
     // Check response.data first (for error responses with data field)
     if (response.data && typeof response.data === 'object') {
       if (response.data.message) {
-        return response.data.message
+        return formatUserFacingErrorMessage(response.data.message)
       }
       if (response.data.error) {
-        return response.data.error
+        return formatUserFacingErrorMessage(response.data.error)
       }
     }
     
     // Check top-level message field (prioritize message over error)
     if (response.message) {
-      return response.message
+      return formatUserFacingErrorMessage(response.message)
     }
     
     // Check top-level error field
     if (response.error) {
-      return response.error
+      return formatUserFacingErrorMessage(
+        typeof response.error === 'string' ? response.error : response.error?.message,
+      )
     }
     
     // Check error.message for Error objects
     if (response.error?.message) {
-      return response.error.message
+      return formatUserFacingErrorMessage(response.error.message)
     }
   }
   
   // Handle Error objects
   if (response instanceof Error) {
-    return response.message || fallback
+    return formatUserFacingErrorMessage(response.message || fallback)
   }
   
   // Handle string errors
   if (typeof response === 'string') {
-    return response
+    return formatUserFacingErrorMessage(response)
   }
   
-  return fallback
+  return formatUserFacingErrorMessage(fallback)
+}
+
+function formatErrorPayload(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data
+  const payload = { ...(data as Record<string, unknown>) }
+  if (typeof payload.message === 'string') {
+    payload.message = formatUserFacingErrorMessage(payload.message)
+  }
+  if (typeof payload.error === 'string') {
+    payload.error = formatUserFacingErrorMessage(payload.error)
+  }
+  return payload
 }
 
 /**
@@ -142,6 +157,10 @@ export async function safeFetch(
         message: text,
         rawResponse: text,
       }
+    }
+
+    if (!response.ok) {
+      data = formatErrorPayload(data)
     }
 
     return {
@@ -245,7 +264,8 @@ export async function safeFetchWithAuth(
   endpoint: string,
   options: RequestInit = {},
   requireAuth: boolean = true,
-  orgId?: string | null
+  orgId?: string | null,
+  timeout?: number,
 ): Promise<{ data: any; status: number; response: Response }> {
   try {
     const authHeader = request.headers.get('authorization')
@@ -283,7 +303,7 @@ export async function safeFetchWithAuth(
   }
   
     // Use getApiUrl to route login and organization-limitations to portal,
-    // all other endpoints to http://13.60.179.238
+    // all other endpoints to http://13.48.56.36
     let url = endpoint.startsWith('http') 
       ? endpoint 
       : getApiUrl(endpoint)
@@ -363,7 +383,7 @@ export async function safeFetchWithAuth(
       ...options,
       headers,
       body,
-    })
+    }, timeout)
 
     console.log('[safeFetchWithAuth] safeFetch result:', {
       status: result.status,

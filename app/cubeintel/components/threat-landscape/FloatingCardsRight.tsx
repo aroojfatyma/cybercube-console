@@ -1,5 +1,6 @@
 "use client"
 
+import type { ComponentProps } from "react"
 import { useEffect, useRef } from "react"
 import { format } from "date-fns"
 import {
@@ -18,7 +19,8 @@ import {
   useChartWidth,
 } from "recharts"
 
-const PIE_COLORS = ["#ef4444", "#6366f1", "#f97316", "#ec4899", "#8b5cf6"]
+const PIE_COLORS = ["#362766", "#7d5fa8", "#160f39", "#ef3a5f", "#7c5bc8"]
+type SectorShapeProps = ComponentProps<typeof Sector>
 
 /** Draws the x-axis line just above the month labels */
 function BottomAxisLine() {
@@ -164,10 +166,10 @@ export default function FloatingCardsRight({
                     paddingAngle={0}
                     dataKey="value"
                     stroke="none"
-                    activeShape={(props) => (
+                    activeShape={(props: SectorShapeProps) => (
                       <Sector
                         {...props}
-                        outerRadius={(props.outerRadius ?? 52) + 6}
+                        outerRadius={(typeof props.outerRadius === "number" ? props.outerRadius : 52) + 6}
                         strokeWidth={0}
                       />
                     )}
@@ -224,11 +226,11 @@ export default function FloatingCardsRight({
               <AreaChart data={sparkData} margin={{ top: 8, right: 6, bottom: 18, left: 6 }}>
                 <defs>
                   <linearGradient id="attacksOverTimeAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#6366f1" stopOpacity={0.7} />
-                    <stop offset="35%" stopColor="#6366f1" stopOpacity={0.4} />
-                    <stop offset="70%" stopColor="#6366f1" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0.04} />
-                    <stop offset="100%" stopColor="#6366f1" stopOpacity={0} />
+                    <stop offset="0%" stopColor="#7C5BC8" stopOpacity={0.7} />
+                    <stop offset="35%" stopColor="#7C5BC8" stopOpacity={0.4} />
+                    <stop offset="70%" stopColor="#7C5BC8" stopOpacity={0.15} />
+                    <stop offset="95%" stopColor="#7C5BC8" stopOpacity={0.04} />
+                    <stop offset="100%" stopColor="#7C5BC8" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <XAxis
@@ -245,11 +247,11 @@ export default function FloatingCardsRight({
                 <Area
                   type="monotone"
                   dataKey="y"
-                  stroke="#6366f1"
+                  stroke="#7C5BC8"
                   strokeWidth={2}
                   fill="url(#attacksOverTimeAreaGradient)"
                   dot={false}
-                  activeDot={{ r: 4, stroke: "#6366f1", strokeWidth: 2, fill: "var(--card)" }}
+                  activeDot={{ r: 4, stroke: "#7C5BC8", strokeWidth: 2, fill: "var(--card)" }}
                 />
                 <Tooltip
                   content={<AttacksOverTimeTooltip />}

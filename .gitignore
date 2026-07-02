@@ -76,3 +76,6 @@ samples/
 
 # Internal/design docs (local only, never push)
 docs-internal/
+
+# Local-only DB migrations (never push)
+lib/db/local-migrations/

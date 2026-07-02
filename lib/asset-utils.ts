@@ -1,7 +1,36 @@
 import type { Organization } from "@/hooks/use-organizations"
 import type { AssetListRow } from "@/types/assets"
+import { formatUserFacingErrorMessage } from "@/lib/user-facing-error-messages"
 
 const severityTags = ["Critical", "High", "Medium", "Low"]
+
+/** Resolve backend `org_id` string from org list + numeric or string hints. */
+export function resolveOrganizationOrgId(
+  organizations: Organization[],
+  hint?: { orgId?: string | null; numericId?: number | null },
+): string | undefined {
+  const trimmed = hint?.orgId?.trim()
+  if (trimmed) {
+    const match = organizations.find((o) => o.id === trimmed)
+    return match?.id ?? trimmed
+  }
+  const numeric = hint?.numericId
+  if (numeric != null && Number.isFinite(numeric)) {
+    const byNumeric = organizations.find((o) => o.numericId === numeric)
+    if (byNumeric) return byNumeric.id
+    const byId = organizations.find((o) => Number(o.id) === numeric)
+    if (byId) return byId.id
+  }
+  return undefined
+}
+
+export function formatAssetRequestError(error: string): string {
+  const normalized = error.trim().toLowerCase()
+  if (normalized.includes("org_id is required")) {
+    return "Please select an organization before submitting this request."
+  }
+  return formatUserFacingErrorMessage(error)
+}
 
 export function collectAssetRows(organizations: Organization[]): AssetListRow[] {
   const rows: AssetListRow[] = []

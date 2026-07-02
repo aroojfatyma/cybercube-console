@@ -12,18 +12,32 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command"
+import type { LucideIcon } from "lucide-react"
 import { Check, ChevronDown, X } from "lucide-react"
 import { INDUSTRIES } from "@/lib/organization-data"
+import {
+  OrganizationFilterFieldTrigger,
+  formatOrganizationFilterValue,
+} from "@/components/organization/organization-filter-field-trigger"
 
 export const IndustryMultiSelect = memo(function IndustryMultiSelect({
   selectedIndustries,
   onChange,
   placeholder = "Select industries...",
+  filterLabel,
+  filterIcon,
+  allLabel = "All Industries",
+  compact,
 }: {
   selectedIndustries: string[]
   onChange: (industries: string[]) => void
   placeholder?: string
+  filterLabel?: string
+  filterIcon?: LucideIcon
+  allLabel?: string
+  compact?: boolean
 }) {
+  const filterFieldMode = Boolean(filterLabel && filterIcon)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -64,6 +78,14 @@ export const IndustryMultiSelect = memo(function IndustryMultiSelect({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
+        {filterFieldMode ? (
+          <OrganizationFilterFieldTrigger
+            label={filterLabel!}
+            value={formatOrganizationFilterValue(selectedIndustries, allLabel)}
+            icon={filterIcon!}
+            compact={compact}
+          />
+        ) : (
         <Button variant="outline" className="h-9 w-full justify-between gap-2 bg-transparent">
           <div className="flex flex-1 items-center gap-1 overflow-hidden">
             {selectedIndustries.length === 0 ? (
@@ -99,6 +121,7 @@ export const IndustryMultiSelect = memo(function IndustryMultiSelect({
           </div>
           <ChevronDown className="h-4 w-4 text-muted-foreground flex-shrink-0" />
         </Button>
+        )}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[400px] p-2">
         <Command>

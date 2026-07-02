@@ -1,10 +1,10 @@
 "use client"
 
 import { useMemo, useState, useEffect, useCallback } from "react"
-import { AuditLogTimeline } from "@/components/audit-log-timeline"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -16,7 +16,17 @@ import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
 import { extractDomainsFromRawData } from "@/lib/api-utils"
+import {
+  getCubeVisionCollectionSelector,
+  type CubeVisionCollectionSelectorItem,
+} from "@/lib/cubevision/collections-api"
+import {
+  getCubeVisionCollectionsBySubscriptionId,
+  type SubscriptionCubeVisionCollectionAssignment,
+} from "@/lib/cubevision/subscription-collections-api"
 import { toast } from "sonner"
+import { formatSubscriptionShortDate } from "@/lib/subscription-term-display"
+import { SUBSCRIPTION_EXPIRY_TIME_LABEL } from "@/lib/subscription-status"
 
 const STEPS = [
   "Basics",
@@ -34,8 +44,9 @@ const creditGroups = [
     group: "CubeSight (EASM) Credits",
     credits: [
       { key: "cubesight_issues_rescan", label: "issues_rescan", unit: "credits" },
-      { key: "cubesight_third_party_monitoring", label: "third_party_monitoring", unit: "credits" },
+      { key: "cubesight_tprm_vendors", label: "tprm_vendors", unit: "credits" },
       { key: "cubesight_vvip_monitoring", label: "vvip_monitoring", unit: "credits" },
+      { key: "cubesight_dns_monitors", label: "dns_monitors", unit: "credits" },
       { key: "cubesight_user_seats", label: "user_seats", unit: "seats" },
     ],
   },
@@ -44,6 +55,7 @@ const creditGroups = [
     credits: [
       { key: "cubex_takedown", label: "takedown", unit: "credits" },
       { key: "cubex_custom_analysis", label: "custom_analysis", unit: "credits" },
+      { key: "cubex_keywords", label: "Sentiment keywords", unit: "keywords" },
     ],
   },
 ]
@@ -61,12 +73,11 @@ export type ProductStateValue = {
   modules: Record<string, boolean>
 }
 
-/** Subscription status options for create/edit (Active, PoC, Expired, Draft) */
+/** Subscription status options users can choose manually. Expired is system-managed from endDate. */
 export const SUBSCRIPTION_STATUS_OPTIONS = [
   { value: "draft", label: "Draft" },
   { value: "active", label: "Active" },
   { value: "poc", label: "PoC" },
-  { value: "expired", label: "Expired" },
 ] as const
 
 export type SubscriptionWizardState = {
@@ -78,12 +89,10 @@ export type SubscriptionWizardState = {
   creditAllocations: Record<string, { value: number; reason: string }>
   termStart: string
   termEnd: string
-  autoRenew: boolean
-  graceDays: string
   slaTier: string
-  rateLimit: string
   inviteClients: boolean
   availableOrganizations: any[]
+  selectedCubeVisionCollectionIds: string[]
 }
 
 /** All products disabled, sections collapsed, no modules enabled (subscription creation default). */
@@ -109,6 +118,13 @@ const defaultCreditAllocations = () =>
     })
     return acc
   }, {})
+
+const parseCreditAllocationValue = (value: string) => {
+  const withoutLeadingZeros = value.replace(/^0+(?=\d)/, "")
+  return Number(withoutLeadingZeros || 0)
+}
+
+const formatCreditAllocationInput = (value: string) => value.replace(/^0+(?=\d)/, "")
 
 export type SubscriptionWizardProps = {
   mode: "create" | "edit"
@@ -138,16 +154,20 @@ export function SubscriptionWizard({
   const [orgs, setOrgs] = useState<OrgEntry[]>([])
   const [productState, setProductState] = useState(defaultProductState)
   const [creditAllocations, setCreditAllocations] = useState(defaultCreditAllocations)
+  const [creditInputValues, setCreditInputValues] = useState<Record<string, string>>({})
   const [inviteClients, setInviteClients] = useState(false)
   const [termStart, setTermStart] = useState("")
   const [termEnd, setTermEnd] = useState("")
-  const [autoRenew, setAutoRenew] = useState(true)
-  const [graceDays, setGraceDays] = useState("14")
   const [slaTier, setSlaTier] = useState("Gold")
-  const [rateLimit, setRateLimit] = useState("120 req/min")
   const [isActivated, setIsActivated] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [prefillApplied, setPrefillApplied] = useState(false)
+  const [cubeVisionCollectionOptions, setCubeVisionCollectionOptions] = useState<CubeVisionCollectionSelectorItem[]>([])
+  const [cubeVisionAssignedCollections, setCubeVisionAssignedCollections] = useState<
+    SubscriptionCubeVisionCollectionAssignment[]
+  >([])
+  const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
+  const [isLoadingCubeVisionCollections, setIsLoadingCubeVisionCollections] = useState(false)
 
   // Prefill from initialData (edit mode)
   useEffect(() => {
@@ -160,12 +180,12 @@ export function SubscriptionWizard({
     if (initialData.creditAllocations != null) setCreditAllocations(initialData.creditAllocations)
     if (initialData.termStart != null) setTermStart(initialData.termStart)
     if (initialData.termEnd != null) setTermEnd(initialData.termEnd)
-    if (initialData.autoRenew != null) setAutoRenew(initialData.autoRenew)
-    if (initialData.graceDays != null) setGraceDays(initialData.graceDays)
     if (initialData.slaTier != null) setSlaTier(initialData.slaTier)
-    if (initialData.rateLimit != null) setRateLimit(initialData.rateLimit)
     if (initialData.inviteClients != null) setInviteClients(initialData.inviteClients)
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
+    if (initialData.selectedCubeVisionCollectionIds != null) {
+      setSelectedCubeVisionCollectionIds(initialData.selectedCubeVisionCollectionIds)
+    }
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
 
@@ -187,6 +207,46 @@ export function SubscriptionWizard({
     }
     fetchOrganizations()
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const fetchCubeVisionCollections = async () => {
+      setIsLoadingCubeVisionCollections(true)
+      try {
+        const [collections, assignments] = await Promise.all([
+          getCubeVisionCollectionSelector(),
+          mode === "edit" && subscriptionId
+            ? getCubeVisionCollectionsBySubscriptionId(subscriptionId)
+            : Promise.resolve([]),
+        ])
+
+        if (cancelled) return
+
+        setCubeVisionCollectionOptions(collections)
+        setCubeVisionAssignedCollections(assignments)
+
+        if (mode === "edit") {
+          setSelectedCubeVisionCollectionIds(assignments.map((assignment) => assignment.id))
+        }
+      } catch (err: any) {
+        if (cancelled) return
+        setCubeVisionCollectionOptions([])
+        setCubeVisionAssignedCollections([])
+        toast.error(err?.message || "Failed to load CubeVISION collections")
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCubeVisionCollections(false)
+        }
+      }
+    }
+
+    void fetchCubeVisionCollections()
+
+    return () => {
+      cancelled = true
+    }
+  }, [mode, subscriptionId])
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -219,6 +279,30 @@ export function SubscriptionWizard({
   }, [productState])
 
   const totalSeats = useMemo(() => creditAllocations["cubesight_user_seats"]?.value ?? 0, [creditAllocations])
+  const isCubeVisionEnabled = productState.CubeVISION?.enabled ?? false
+
+  const cubeVisionCollectionRows = useMemo(() => {
+    const byId = new Map<string, SubscriptionCubeVisionCollectionAssignment>()
+
+    cubeVisionCollectionOptions.forEach((collection) => {
+      byId.set(collection.id, {
+        id: collection.id,
+        name: collection.name,
+        platforms: collection.platforms,
+      })
+    })
+
+    cubeVisionAssignedCollections.forEach((assignment) => {
+      byId.set(assignment.id, assignment)
+    })
+
+    return Array.from(byId.values()).sort((left, right) => left.name.localeCompare(right.name))
+  }, [cubeVisionAssignedCollections, cubeVisionCollectionOptions])
+
+  const cubeVisionSelectedCollections = useMemo(
+    () => cubeVisionCollectionRows.filter((collection) => selectedCubeVisionCollectionIds.includes(collection.id)),
+    [cubeVisionCollectionRows, selectedCubeVisionCollectionIds],
+  )
 
   const hasAtLeastOneOrg = orgs.length > 0
   const hasAtLeastOneDomain = orgs.some((org) => org.domains.length > 0)
@@ -248,12 +332,10 @@ export function SubscriptionWizard({
       creditAllocations,
       termStart,
       termEnd,
-      autoRenew,
-      graceDays,
       slaTier,
-      rateLimit,
       inviteClients,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     }),
     [
       subscriptionName,
@@ -264,12 +346,10 @@ export function SubscriptionWizard({
       creditAllocations,
       termStart,
       termEnd,
-      autoRenew,
-      graceDays,
       slaTier,
-      rateLimit,
       inviteClients,
       availableOrganizations,
+      selectedCubeVisionCollectionIds,
     ],
   )
 
@@ -392,65 +472,51 @@ export function SubscriptionWizard({
           <Separator />
 
           {stepIndex === 0 && (
-            <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-              <Card>
-                <CardHeader>
-                  <CardTitle>Basics</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Subscription Name
-                    </p>
-                    <Input
-                      value={subscriptionName}
-                      onChange={(e) => setSubscriptionName(e.target.value)}
-                      placeholder="Northwind Global"
-                    />
-                    {nameError ? <p className="text-xs text-destructive">{nameError}</p> : null}
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
-                    <Select
-                      value={subscriptionStatus}
-                      onValueChange={(v) => setSubscriptionStatus(v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select status" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SUBSCRIPTION_STATUS_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
-                    <Textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Add contract notes, billing context, or escalation policy."
-                      rows={4}
-                    />
-                  </div>
-                </CardContent>
-              </Card>
-              <AuditLogTimeline
-                title="Audit Preview"
-                entries={[
-                  {
-                    id: "audit-1",
-                    actor: "You",
-                    action: mode === "edit" ? "subscription.updated (pending)" : "subscription.created (pending)",
-                    time: "Just now",
-                    status: "pending",
-                  },
-                ]}
-              />
-            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Basics</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Subscription Name
+                  </p>
+                  <Input
+                    value={subscriptionName}
+                    onChange={(e) => setSubscriptionName(e.target.value)}
+                    placeholder="Northwind Global"
+                  />
+                  {nameError ? <p className="text-xs text-destructive">{nameError}</p> : null}
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</p>
+                  <Select
+                    value={subscriptionStatus}
+                    onValueChange={(v) => setSubscriptionStatus(v)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SUBSCRIPTION_STATUS_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Notes</p>
+                  <Textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Add contract notes, billing context, or escalation policy."
+                    rows={4}
+                  />
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           {stepIndex === 1 && (
@@ -568,6 +634,7 @@ export function SubscriptionWizard({
                 {subscriptionProductCatalog.map((product) => {
                   const current = productState[product.name]
                   const hasModule = Object.values(current?.modules ?? {}).some(Boolean)
+                  const isCubeVisionProduct = product.name === "CubeVISION"
                   return (
                     <Card key={product.name} className="border border-border/80">
                       <CardHeader className="flex flex-row items-center justify-between">
@@ -638,6 +705,83 @@ export function SubscriptionWizard({
                             Select at least one module to keep {product.label} enabled.
                           </p>
                         ) : null}
+                        {isCubeVisionProduct && current?.enabled ? (
+                          <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Collection Access
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Optionally assign one or more CubeVISION collections during provisioning. You can still
+                                adjust them later from the subscription details page.
+                              </p>
+                            </div>
+                            {isLoadingCubeVisionCollections ? (
+                              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Loading CubeVISION collections...
+                              </div>
+                            ) : cubeVisionCollectionRows.length === 0 ? (
+                              <div className="rounded-md border border-dashed border-border px-3 py-4 text-xs text-muted-foreground">
+                                No CubeVISION collections are available yet.
+                              </div>
+                            ) : (
+                              <div className="space-y-2">
+                                {cubeVisionCollectionRows.map((collection) => {
+                                  const isSelected = selectedCubeVisionCollectionIds.includes(collection.id)
+                                  return (
+                                    <label
+                                      key={collection.id}
+                                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/70 bg-background/60 px-3 py-3"
+                                    >
+                                      <Checkbox
+                                        checked={isSelected}
+                                        onCheckedChange={(checked) => {
+                                          setSelectedCubeVisionCollectionIds((currentIds) => {
+                                            if (checked) {
+                                              return currentIds.includes(collection.id)
+                                                ? currentIds
+                                                : [...currentIds, collection.id]
+                                            }
+                                            return currentIds.filter((id) => id !== collection.id)
+                                          })
+                                        }}
+                                      />
+                                      <div className="min-w-0 flex-1 space-y-2">
+                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <p className="truncate text-sm font-medium text-foreground">
+                                              {collection.name}
+                                            </p>
+                                            <p className="text-xs text-muted-foreground">
+                                              Collection ID {collection.id}
+                                            </p>
+                                          </div>
+                                          <Badge variant={isSelected ? "default" : "outline"}>
+                                            {isSelected ? "Selected" : "Available"}
+                                          </Badge>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                          {collection.platforms.length > 0 ? (
+                                            collection.platforms.map((platform) => (
+                                              <Badge key={`${collection.id}-${platform}`} variant="outline">
+                                                {platform}
+                                              </Badge>
+                                            ))
+                                          ) : (
+                                            <span className="text-xs text-muted-foreground">
+                                              No platform scope returned.
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </label>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        ) : null}
                       </CardContent>
                     </Card>
                   )
@@ -691,13 +835,27 @@ export function SubscriptionWizard({
                           </div>
                           <Input
                             type="number"
-                            value={creditAllocations[credit.key]?.value ?? 0}
-                            onChange={(e) =>
+                            value={creditInputValues[credit.key] ?? creditAllocations[credit.key]?.value ?? 0}
+                            onFocus={() => {
+                              if ((creditAllocations[credit.key]?.value ?? 0) === 0) {
+                                setCreditInputValues((prev) => ({ ...prev, [credit.key]: "" }))
+                              }
+                            }}
+                            onBlur={() =>
+                              setCreditInputValues((prev) => {
+                                const next = { ...prev }
+                                delete next[credit.key]
+                                return next
+                              })
+                            }
+                            onChange={(e) => {
+                              const inputValue = formatCreditAllocationInput(e.target.value)
+                              setCreditInputValues((prev) => ({ ...prev, [credit.key]: inputValue }))
                               setCreditAllocations((prev) => ({
                                 ...prev,
-                                [credit.key]: { ...prev[credit.key], value: Number(e.target.value) },
+                                [credit.key]: { ...prev[credit.key], value: parseCreditAllocationValue(inputValue) },
                               }))
-                            }
+                            }}
                           />
                           <Input
                             value={creditAllocations[credit.key]?.reason ?? ""}
@@ -720,19 +878,6 @@ export function SubscriptionWizard({
                   Client users are enabled. Allocate at least 1 seat to proceed.
                 </div>
               ) : null}
-              <AuditLogTimeline
-                title="Audit Preview"
-                entries={[
-                  {
-                    id: "audit-credits",
-                    actor: "You",
-                    action: "credits.adjustment (pending)",
-                    time: "Just now",
-                    requiresReason: true,
-                    status: "pending",
-                  },
-                ]}
-              />
             </div>
           )}
 
@@ -766,21 +911,6 @@ export function SubscriptionWizard({
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Grace Days</p>
-                    <Input value={graceDays} onChange={(e) => setGraceDays(e.target.value)} />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rate Limits</p>
-                    <Input value={rateLimit} onChange={(e) => setRateLimit(e.target.value)} />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 p-3 md:col-span-2">
-                    <div>
-                      <p className="text-sm font-semibold">Auto Renew</p>
-                      <p className="text-xs text-muted-foreground">Renew automatically at term end.</p>
-                    </div>
-                    <Switch checked={autoRenew} onCheckedChange={setAutoRenew} />
-                  </div>
                 </CardContent>
               </Card>
               <Card>
@@ -789,11 +919,12 @@ export function SubscriptionWizard({
                 </CardHeader>
                 <CardContent className="space-y-3 text-sm text-muted-foreground">
                   <div className="rounded-lg border border-border bg-muted/20 p-3">
-                    Active until {termEnd || "end date"}
+                    {termEnd
+                      ? `Active until ${formatSubscriptionShortDate(termEnd)} at ${SUBSCRIPTION_EXPIRY_TIME_LABEL}`
+                      : "Active until end date"}
                   </div>
-                  <div className="rounded-lg border border-border bg-muted/20 p-3">At end date → Read-only</div>
                   <div className="rounded-lg border border-border bg-muted/20 p-3">
-                    After {graceDays || "0"} days → Suspended
+                    At end date ({SUBSCRIPTION_EXPIRY_TIME_LABEL}) → Read-only
                   </div>
                 </CardContent>
               </Card>
@@ -801,8 +932,7 @@ export function SubscriptionWizard({
           )}
 
           {stepIndex === 5 && (
-            <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-              <div className="space-y-4">
+            <div className="space-y-4">
                 <Card>
                   <CardHeader>
                     <CardTitle>Review Summary</CardTitle>
@@ -842,6 +972,26 @@ export function SubscriptionWizard({
                         )}
                       </div>
                     </div>
+                    {isCubeVisionEnabled ? (
+                      <div className="space-y-1">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                          CubeVISION Collections
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {cubeVisionSelectedCollections.length > 0 ? (
+                            cubeVisionSelectedCollections.map((collection) => (
+                              <Badge key={collection.id} variant="outline">
+                                {collection.name}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">
+                              CubeVISION is enabled with no collection assignments yet.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
                     <div className="space-y-1">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Credits Allocation
@@ -849,6 +999,7 @@ export function SubscriptionWizard({
                       <p className="text-sm text-muted-foreground">
                         {Object.values(creditAllocations).reduce((sum, entry) => sum + entry.value, 0)} total credits
                         allocated, seats: {totalSeats}
+                        {` · TPRM vendors: ${creditAllocations["cubesight_tprm_vendors"]?.value ?? 0}`}
                       </p>
                     </div>
                     <div className="space-y-1">
@@ -856,8 +1007,7 @@ export function SubscriptionWizard({
                         Policy Summary
                       </p>
                       <p className="text-sm text-muted-foreground">
-                        {termStart || "Start date"} → {termEnd || "End date"} · {slaTier} · Auto renew{" "}
-                        {autoRenew ? "enabled" : "disabled"}
+                        {termStart || "Start date"} → {termEnd || "End date"} · {slaTier}
                       </p>
                     </div>
                   </CardContent>
@@ -878,19 +1028,6 @@ export function SubscriptionWizard({
                     {nameError ? <p className="text-xs text-destructive">{nameError}</p> : null}
                   </CardContent>
                 </Card>
-              </div>
-              <AuditLogTimeline
-                title="Audit Log"
-                entries={[
-                  {
-                    id: "audit-activate",
-                    actor: "You",
-                    action: isActivated ? "subscription.activated" : mode === "edit" ? "subscription.updated (pending)" : "subscription.activated (pending)",
-                    time: "Just now",
-                    status: isActivated ? "confirmed" : "pending",
-                  },
-                ]}
-              />
             </div>
           )}
         </CardContent>

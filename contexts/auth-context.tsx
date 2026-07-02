@@ -1,18 +1,25 @@
 "use client"
 
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { apiClient } from '@/lib/api-client'
 import { toast } from 'sonner'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { setAuth, clearAuth, setLoading as setAuthLoading } from '@/store/slices/authSlice'
 import { clearCache } from '@/store/slices/apiCacheSlice'
+import {
+  SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
+  ACCOUNT_DISABLED_ACCESS_MESSAGE,
+  buildLoginRedirectUrl,
+} from '@/lib/auth-access-messages'
 
 interface User {
   id: string
   username: string
   email: string
   role: string
+  status?: string
+  accountStatus?: string
   token?: string
 }
 
@@ -26,6 +33,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const BLOCKED_USER_STATUSES = new Set(["disabled", "suspended", "deactivated"])
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const dispatch = useAppDispatch()
@@ -43,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [reduxUser, reduxIsLoading])
 
   // Function to sync auth state from localStorage (for backward compatibility during migration)
-  const syncAuthFromStorage = React.useCallback(() => {
+  const syncAuthFromStorage = useCallback(() => {
     if (typeof window === 'undefined') return
     
     // Only sync from localStorage if Redux doesn't have auth data
@@ -68,6 +76,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     syncAuthFromStorage()
     dispatch(setAuthLoading(false))
   }, [dispatch, syncAuthFromStorage])
+
+  const getNormalizedStatus = (candidate: { status?: string; accountStatus?: string } | null | undefined) =>
+    String(candidate?.status ?? candidate?.accountStatus ?? '').toLowerCase()
+
+  const isBlockedUserStatus = (status: string) => BLOCKED_USER_STATUSES.has(status)
 
   const login = async (username: string, password: string): Promise<boolean> => {
     dispatch(setAuthLoading(true))
@@ -103,10 +116,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Extract user data from response
       const userData = response.data?.user || response.data?.data?.user
+      const normalizedUserStatus = getNormalizedStatus(userData)
+      const isDisabledUser = isBlockedUserStatus(normalizedUserStatus)
+
+      if (isDisabledUser) {
+        toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
+        apiClient.removeAuthToken()
+        dispatch(clearAuth())
+        dispatch(setAuthLoading(false))
+        return false
+      }
 
       if (token) {
         // Store the bearer token
         apiClient.setAuthToken(token)
+        dispatch(clearCache())
 
         // Store user data (merge with token if needed)
         const userToStore: User = userData || {
@@ -123,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (typeof window !== 'undefined') {
           localStorage.setItem('cybercube_user', JSON.stringify(userToStore))
           localStorage.setItem('cybercube_token', token)
+          window.dispatchEvent(new Event('cybercube-auth-sync'))
         }
         
         dispatch(setAuthLoading(false))
@@ -139,27 +164,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }
 
-  const logout = () => {
-    // Clear Redux state
+  const clearSessionState = useCallback(() => {
     dispatch(clearAuth())
-    // Clear API cache (in-memory and any cached request data)
     dispatch(clearCache())
-
-    // Clear user state
     setUser(null)
-
-    // Remove auth token
     apiClient.removeAuthToken()
-
-    // Clear all cache and stored data so the next user gets a clean slate
     if (typeof window !== 'undefined') {
       localStorage.clear()
       sessionStorage.clear()
     }
+  }, [dispatch])
 
-    // Redirect to login page
-    router.push('/login')
-  }
+  const logout = useCallback(
+    (reason?: 'subscriptionExpired' | 'sessionExpired') => {
+      clearSessionState()
+      router.push(buildLoginRedirectUrl({ reason }))
+    },
+    [clearSessionState, router],
+  )
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/complete-invite')) {
+      return
+    }
+
+    if (!reduxIsAuthenticated || !reduxToken) return
+
+    const localStatus = getNormalizedStatus(reduxUser as User | null)
+    if (isBlockedUserStatus(localStatus)) {
+      toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
+      logout()
+      return
+    }
+
+    let cancelled = false
+    const validateSessionUserStatus = async () => {
+      // drp-be has GET /auth/profile (current user); there is no GET /auth/me — that path 404s via /api/proxy.
+      const response = await apiClient.get<{ status?: string; accountStatus?: string }>(
+        '/auth/profile',
+        undefined,
+        true,
+      )
+      if (cancelled || response.error || !response.data) return
+      const remoteStatus = getNormalizedStatus(response.data)
+      if (isBlockedUserStatus(remoteStatus)) {
+        toast.error(ACCOUNT_DISABLED_ACCESS_MESSAGE)
+        logout()
+      }
+    }
+
+    void validateSessionUserStatus()
+    const interval = window.setInterval(() => {
+      void validateSessionUserStatus()
+    }, 60_000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [reduxIsAuthenticated, reduxToken, reduxUser, logout])
 
   // Use Redux state for authentication status
   const isAuthenticated = reduxIsAuthenticated

@@ -6,7 +6,10 @@ export async function GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('authorization')
     const { searchParams } = new URL(request.url)
-    const emailOrUsername = searchParams.get('emailOrUsername')
+    let emailOrUsername = searchParams.get('emailOrUsername')
+    if (emailOrUsername && emailOrUsername.includes('@')) {
+      emailOrUsername = emailOrUsername.trim().toLowerCase()
+    }
     
     // Build the URL with query parameter if provided
     let url = `${API_CONFIG.baseURL}/users`

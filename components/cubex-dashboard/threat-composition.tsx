@@ -9,18 +9,21 @@ export type ThreatCompositionItem = {
   value: number
   color: string
   glowColor: string
+  rawType?: string
 }
 
-const chartColors = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"]
+const chartColors = ["#7C5BC8"]
 
 type ThreatCompositionProps = {
   items: ThreatCompositionItem[]
-  baseLinkParams: { orgIds?: string[]; from?: string; to?: string }
+  baseLinkParams: { orgIds?: Array<string | number>; from?: string; to?: string }
+  isLoading?: boolean
 }
 
-export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionProps) {
+export function ThreatComposition({ items, baseLinkParams, isLoading = false }: ThreatCompositionProps) {
   const router = useRouter()
   const maxValue = Math.max(...items.map((t) => t.value), 1)
+  const hasData = items.length > 0
 
   return (
     <Card className="glass-card p-5 relative overflow-hidden h-full w-full min-h-[260px] flex flex-col">
@@ -32,50 +35,66 @@ export function ThreatComposition({ items, baseLinkParams }: ThreatCompositionPr
         </div>
 
         <div className="space-y-4 flex-1 min-h-0 min-w-0">
-          {items.map((threat, index) => (
-            <div
-              key={threat.name}
-              className="group cursor-pointer"
-              onClick={() =>
-                router.push(
-                  buildDashboardLink({
-                    page: "threat-hub",
-                    ...baseLinkParams,
-                    category: threat.name,
-                  })
-                )
-              }
-            >
-              <div className="flex items-center justify-between text-sm mb-1.5">
-                <div className="flex items-center gap-2">
-                  <div
-                    className={`w-2 h-2 rounded-full ${chartColors[index % chartColors.length]} shadow-lg group-hover:scale-125 transition-transform duration-[350ms]`}
-                    style={{ boxShadow: `0 0 8px ${threat.glowColor}` }}
-                  />
-                  <span className="text-foreground/80 group-hover:text-foreground transition-colors duration-[350ms] font-regular">
-                    {threat.name}
-                  </span>
-                </div>
-                <span className="text-muted-foreground group-hover:text-foreground transition-colors duration-[350ms] font-medium tracking-tight">
-                  {threat.value}
-                </span>
-              </div>
-              <div className="h-4 bg-secondary/50 rounded-full overflow-hidden relative">
-                <div
-                  className={`h-full ${chartColors[index % chartColors.length]} relative group-hover:opacity-100 opacity-90 progress-bar-animate rounded-full`}
-                  style={{
-                    width: `${(threat.value / maxValue) * 100}%`,
-                    boxShadow: `0 0 12px ${threat.glowColor}`,
-                    animationDelay: `${index * 0.15}s`,
-                    transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1)",
-                  }}
-                >
-                  <div className="absolute inset-x-0 top-0 h-[1px] bg-white/40" />
-                  <div className="absolute inset-x-0 bottom-0 h-[1px] bg-black/10" />
-                </div>
-              </div>
+          {isLoading ? (
+            <div className="flex h-full min-h-[180px] items-center justify-center">
+              <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
             </div>
-          ))}
+          ) : !hasData ? (
+            <div className="flex h-full min-h-[180px] items-center justify-center text-center">
+              <p className="text-sm text-muted-foreground">No incident distribution available.</p>
+            </div>
+          ) : (
+            items.map((threat, index) => (
+              (() => {
+                const accentColor = chartColors[index % chartColors.length]
+                return (
+                  <div
+                    key={threat.name}
+                    className="group cursor-pointer"
+                    onClick={() =>
+                      router.push(
+                        buildDashboardLink({
+                          page: "threat-hub",
+                          ...baseLinkParams,
+                          category: threat.rawType || threat.name,
+                        })
+                      )
+                    }
+                  >
+                    <div className="flex items-center justify-between text-sm mb-1.5">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className="w-2 h-2 rounded-full shadow-lg group-hover:scale-125 transition-transform duration-[350ms]"
+                          style={{ backgroundColor: accentColor, boxShadow: `0 0 8px ${accentColor}` }}
+                        />
+                        <span className="text-foreground/80 group-hover:text-foreground transition-colors duration-[350ms] font-regular">
+                          {threat.name}
+                        </span>
+                      </div>
+                      <span className="text-muted-foreground group-hover:text-foreground transition-colors duration-[350ms] font-medium tracking-tight">
+                        {threat.value}
+                      </span>
+                    </div>
+                    <div className="h-3.5 bg-secondary/50 rounded-full overflow-hidden relative">
+                      <div
+                        className="h-full relative group-hover:opacity-100 opacity-90 progress-bar-animate rounded-full"
+                        style={{
+                          width: `${(threat.value / maxValue) * 100}%`,
+                          backgroundColor: accentColor,
+                          boxShadow: `0 0 12px ${accentColor}`,
+                          animationDelay: `${index * 0.15}s`,
+                          transition: "all 0.35s cubic-bezier(0.4, 0, 0.2, 1)",
+                        }}
+                      >
+                        <div className="absolute inset-x-0 top-0 h-[1px] bg-white/40" />
+                        <div className="absolute inset-x-0 bottom-0 h-[1px] bg-black/10" />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()
+            ))
+          )}
         </div>
       </div>
     </Card>

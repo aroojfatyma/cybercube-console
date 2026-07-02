@@ -1,6 +1,50 @@
 import { NextRequest, NextResponse } from "next/server"
 import { API_CONFIG } from "@/lib/api-config"
 import { safeFetch } from "@/lib/api-utils"
+import { mergeBillingHeaders } from "@/lib/forward-billing-headers"
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ incidentId: string }> },
+) {
+  try {
+    const resolvedParams = await params
+    const authHeader = request.headers.get("authorization")
+    const { incidentId } = resolvedParams
+
+    if (!authHeader) {
+      return NextResponse.json({ error: "Authorization header is required" }, { status: 401 })
+    }
+
+    if (!incidentId || incidentId.trim().length === 0) {
+      return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 })
+    }
+
+    const { data, status } = await safeFetch(
+      `${API_CONFIG.baseURL}/organizations/threat/${encodeURIComponent(incidentId)}`,
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          Authorization: authHeader,
+        },
+      },
+    )
+
+    if (status >= 400) {
+      return NextResponse.json(data || { error: "Request failed" }, { status })
+    }
+
+    return NextResponse.json(data ?? {}, { status })
+  } catch (error: any) {
+    console.error("Organizations threat GET route error:", {
+      message: error?.message,
+      stack: error?.stack,
+      apiUrl: API_CONFIG.baseURL,
+    })
+    return NextResponse.json({ error: error?.message || "Internal server error" }, { status: 500 })
+  }
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -25,10 +69,13 @@ export async function PATCH(
       `${API_CONFIG.baseURL}/organizations/threat/${encodeURIComponent(incidentId)}`,
       {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: authHeader,
-        },
+        headers: mergeBillingHeaders(
+          {
+            "Content-Type": "application/json",
+            Authorization: authHeader,
+          },
+          request,
+        ),
         body: JSON.stringify(body),
       },
     )
@@ -99,7 +146,7 @@ export async function OPTIONS() {
     status: 200,
     headers: {
       "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, PATCH, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
     },
   })

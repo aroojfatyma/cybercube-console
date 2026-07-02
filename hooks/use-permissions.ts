@@ -2,30 +2,30 @@
 
 import { useMemo } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import {
-  isClientAllowed,
-  isCreditRequired,
-  mayClientSeeTagInventory,
-  mayClientSeeAuditLogs,
-  mayClientCreateOrganization,
-  mayClientEditOrganization,
-  mayClientDeleteOrganization,
-  mayClientEditSubscription,
-  mayClientDeleteSubscription,
-  mayClientCreateSubscription,
-} from "@/lib/permissions"
+import { isCreditRequired } from "@/lib/permissions"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useSettingsRbac } from "@/hooks/use-settings-rbac"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+
+/** Fallback when profile is not loaded yet. `client_admin` is a client role, not internal. */
+export function roleSlugIndicatesClient(role: string | null | undefined): boolean {
+  if (!role) return true
+  const r = String(role).toLowerCase()
+  if (r.startsWith("client_")) return true
+  if (r.startsWith("internal_")) return false
+  return !r.includes("internal")
+}
 
 /**
- * Determines if the current user is a client user (vs internal/admin).
- * Internal: role contains "internal" or "admin" (case-insensitive).
+ * Client vs internal from GET /auth/profile userType, with role-slug fallback.
  */
 export function useIsClientUser(): boolean {
+  const { isClientUser, profile } = useCurrentUserProfile()
   const { user } = useAuth()
   return useMemo(() => {
-    if (!user?.role) return true
-    const r = String(user.role).toLowerCase()
-    return !r.includes("internal") && !r.includes("admin")
-  }, [user?.role])
+    if (profile?.userType) return isClientUser
+    return roleSlugIndicatesClient(user?.role)
+  }, [profile?.userType, isClientUser, user?.role])
 }
 
 export interface UsePermissionsReturn {
@@ -33,7 +33,7 @@ export interface UsePermissionsReturn {
   isClient: boolean
   /** True if current user is internal or admin */
   isInternal: boolean
-  /** Can current user perform this action? (internal always true; client per matrix) */
+  /** Can current user perform this platform action? (from profile RBAC + legacy client matrix) */
   can: (platform: string, module: string, action: string) => boolean
   /** Does this action require credits? (client blocked when no credits) */
   requiresCredit: (platform: string, module: string, action: string) => boolean
@@ -46,26 +46,35 @@ export interface UsePermissionsReturn {
   canEditSubscription: boolean
   canDeleteSubscription: boolean
   canCreateSubscription: boolean
+  canManageEasmInitialScan: boolean
+  canModifyPreAuth: boolean
 }
 
 export function usePermissions(): UsePermissionsReturn {
-  const isClient = useIsClientUser()
-  const isInternal = !isClient
+  const settings = useSettingsRbac()
+  const platform = usePlatformRbac()
+  const isClient = settings.isClientUser
+  const isInternal = settings.isInternalUser
 
-  return useMemo(() => ({
-    isClient,
-    isInternal,
-    can: (platform: string, module: string, action: string) =>
-      isInternal || isClientAllowed(platform, module, action),
-    requiresCredit: (platform: string, module: string, action: string) =>
-      isCreditRequired(platform, module, action),
-    canSeeTagInventory: isInternal || mayClientSeeTagInventory(),
-    canSeeAuditLogs: isInternal || mayClientSeeAuditLogs(),
-    canCreateOrganization: isInternal || mayClientCreateOrganization(),
-    canEditOrganization: isInternal || mayClientEditOrganization(),
-    canDeleteOrganization: isInternal || mayClientDeleteOrganization(),
-    canEditSubscription: isInternal || mayClientEditSubscription(),
-    canDeleteSubscription: isInternal || mayClientDeleteSubscription(),
-    canCreateSubscription: isInternal || mayClientCreateSubscription(),
-  }), [isClient, isInternal])
+  return useMemo(
+    () => ({
+      isClient,
+      isInternal,
+      can: (platformName: string, module: string, action: string) =>
+        platform.can(platformName, module, action),
+      requiresCredit: (platform: string, module: string, action: string) =>
+        isCreditRequired(platform, module, action),
+      canSeeTagInventory: settings.canSeeTagInventory,
+      canSeeAuditLogs: settings.canSeeAuditLogs,
+      canCreateOrganization: settings.canCreateOrganization,
+      canEditOrganization: settings.canEditOrganization,
+      canDeleteOrganization: settings.canDeleteOrganization,
+      canEditSubscription: settings.canEditSubscription,
+      canDeleteSubscription: settings.canDeleteSubscription,
+      canCreateSubscription: settings.canCreateSubscription,
+      canManageEasmInitialScan: settings.canManageEasmInitialScan,
+      canModifyPreAuth: settings.canModifyPreAuth,
+    }),
+    [isClient, isInternal, platform, settings],
+  )
 }

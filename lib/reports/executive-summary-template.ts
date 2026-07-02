@@ -34,6 +34,12 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;")
 }
 
+/** Escape HTML and convert markdown bold (**text**) to <strong> for the AI summary body. */
+function formatAiSummaryBody(text: string): string {
+  const escaped = escapeHtml(text)
+  return escaped.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+}
+
 export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
   const {
     logoDataUri,
@@ -94,7 +100,16 @@ export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
         body { font-family: "Century Gothic", CenturyGothic, AppleGothic, sans-serif; background: #F7F8FB; color: #111827; line-height: 1.5; }
         .page { width: 210mm; min-height: 297mm; background: #F7F8FB; page-break-after: always; position: relative; }
         .cover-page { width: 210mm; height: 297mm; background: linear-gradient(135deg, #f8f9fc 0%, #f0f1f7 100%); position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 40px 40px 30px 40px; }
-        .cover-logo { position: absolute; top: 40px; left: 40px; width: 200px; height: auto; }
+        /* Wrap: PDF engines often skip background on <img>; white wordmark needs a real block behind it */
+        .cover-logo-wrap {
+          position: absolute; top: 40px; left: 40px; z-index: 11;
+          padding: 11px 15px;
+          background: linear-gradient(135deg, #160f39 0%, #2d2159 100%);
+          border-radius: 11px; line-height: 0;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .cover-logo-wrap img { width: 200px; height: auto; display: block; vertical-align: top; }
         .cover-decorations { position: absolute; top: 0; right: 0; width: 70%; height: 100%; opacity: 1; pointer-events: none; }
         .cover-shape { position: absolute; }
         .cover-shape-1 { width: 380px; height: 380px; top: 50px; right: -80px; background: linear-gradient(135deg, rgba(125, 95, 168, 0.08), rgba(54, 39, 102, 0.08)); border-radius: 30% 70% 70% 30% / 30% 30% 70% 70%; transform: rotate(25deg); }
@@ -153,7 +168,7 @@ export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
 </head>
 <body>
     <div class="cover-page">
-        <img src="${logoDataUri}" alt="CyberCube" class="cover-logo">
+        <div class="cover-logo-wrap"><img src="${logoDataUri}" alt="CyberCube"></div>
         <div class="cover-decorations">
             <div class="cover-shape cover-shape-1"></div>
             <div class="cover-shape cover-shape-2"></div>
@@ -198,7 +213,7 @@ export function buildExecutiveSummaryHtml(data: ExecutiveSummaryData): string {
                 <div class="ai-title">AI-Powered Security Insights</div>
                 <span class="confidence-badge">96% Confidence</span>
             </div>
-            <div class="ai-body">${escapeHtml(aiSummaryText) || "No insights available for this period."}</div>
+            <div class="ai-body">${formatAiSummaryBody(aiSummaryText) || escapeHtml("No insights available for this period.")}</div>
             <div class="ai-timestamp">${escapeHtml(aiTimestamp)}</div>
         </div>
         <div class="section-title">Threat Landscape Overview</div>

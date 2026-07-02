@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react"
 import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
+import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { internalHasFullProductAccess } from "@/lib/platform-rbac"
 
 export type AllowedByProduct = Map<string, Set<string>>
 
@@ -17,8 +18,10 @@ interface ModuleAccessResponse {
 
 /**
  * Returns the current user's subscription-based module access for sidebar visibility.
- * - Internal users: always get allowedByProduct = null (no restriction; access all platforms and modules).
- * - When allowedByProduct is null: user has no subscription binding or is internal → show all.
+ * - Internal users with access_all_products: no module restriction.
+ * - Client users always use subscription module access from the API (including client admins with
+ *   access_all_products_subscription — that permission means all products *within* the subscription).
+ * - When allowedByProduct is null: user has no subscription binding or is an internal super-admin → show all.
  * - When allowedByProduct is a Map: only show items whose (product, moduleKey) is in the map.
  */
 export function useSubscriptionModuleAccess(): {
@@ -27,7 +30,7 @@ export function useSubscriptionModuleAccess(): {
   error: Error | null
 } {
   const { isAuthenticated } = useAuth()
-  const { isInternal } = usePermissions()
+  const { isInternalUser, isClientUser, internalPermissions, isLoading: rbacLoading } = useActorRbac()
   const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<Error | null>(null)
@@ -48,17 +51,21 @@ export function useSubscriptionModuleAccess(): {
         if (cancelled) return
         if (res.error) {
           setErr(new Error(res.error))
+          setRaw({ allowedModules: [] })
           return
         }
         const body = (res as { data?: ModuleAccessResponse }).data
         if (!body || typeof body !== "object") {
-          setRaw({ allowedModules: null })
+          setRaw({ allowedModules: [] })
           return
         }
         setRaw({ allowedModules: (body as ModuleAccessResponse).allowedModules ?? null })
       })
       .catch((e) => {
-        if (!cancelled) setErr(e instanceof Error ? e : new Error(String(e)))
+        if (!cancelled) {
+          setErr(e instanceof Error ? e : new Error(String(e)))
+          setRaw({ allowedModules: [] })
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -69,20 +76,22 @@ export function useSubscriptionModuleAccess(): {
   }, [isAuthenticated])
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
-    // Internal users have no restriction: treat as full access to all platforms and modules
-    if (isInternal) return null
+    if (isInternalUser && internalHasFullProductAccess(internalPermissions)) return null
     const list = raw?.allowedModules
-    if (list == null) return null
+    if (list == null) {
+      // Client users must never fail open when subscription modules are unknown.
+      return isClientUser ? new Map<string, Set<string>>() : null
+    }
     const map = new Map<string, Set<string>>()
     for (const { product, subModules } of list) {
       map.set(product, new Set(subModules ?? []))
     }
     return map
-  }, [isInternal, raw?.allowedModules])
+  }, [internalPermissions, isClientUser, isInternalUser, raw?.allowedModules])
 
   return {
     allowedByProduct: allowedByProduct ?? null,
-    isLoading: loading,
+    isLoading: loading || rbacLoading,
     error: err,
   }
 }
@@ -93,7 +102,7 @@ export function useSubscriptionModuleAccess(): {
  */
 export function isModuleAllowed(
   allowedByProduct: AllowedByProduct | null,
-  product: "EASM" | "DRP" | "CUBEINTEL",
+  product: "EASM" | "DRP" | "CUBEINTEL" | "CUBEVISION",
   moduleKey: string
 ): boolean {
   if (allowedByProduct == null) return true
@@ -102,8 +111,8 @@ export function isModuleAllowed(
   return set.has(moduleKey)
 }
 
-/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL */
-export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL"
+/** Platform key for route protection: CubeSight = EASM, CubeX = DRP, CubeIntel = CUBEINTEL, CubeVISION = CUBEVISION */
+export type PlatformKey = "EASM" | "DRP" | "CUBEINTEL" | "CUBEVISION"
 
 /**
  * Returns whether the user has access to the given platform (product).
@@ -114,5 +123,7 @@ export function hasPlatformAccess(
   platform: PlatformKey
 ): boolean {
   if (allowedByProduct == null) return true
-  return allowedByProduct.has(platform)
+  const set = allowedByProduct.get(platform)
+  if (!set) return false
+  return set.size > 0
 }

@@ -37,8 +37,18 @@ export type AssetType =
 
 interface ApiAsset {
   id: number
-  org_id?: string
+  org_id?: string | number
+  organization_id?: number
+  organization?: { id?: number; [key: string]: any }
   [key: string]: any
+}
+
+function getNumericOrganizationId(asset: ApiAsset): number | undefined {
+  const n =
+    asset.organization_id ??
+    (typeof asset.organization?.id === "number" ? asset.organization.id : undefined) ??
+    (asset.org_id != null ? Number(asset.org_id) : undefined)
+  return typeof n === "number" && !Number.isNaN(n) ? n : undefined
 }
 
 export function transformAssets(
@@ -205,11 +215,12 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     return s.includes("T") ? s.split("T")[0] : s.split(" ")[0] || s
   }
 
+  const numericOrgId = getNumericOrganizationId(asset)
   return {
     ...baseRow,
     name: asset.domain_name || asset.domain || "",
-    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
-    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
+    orgId: numericOrgId != null ? String(numericOrgId) : (asset.org_id != null ? String(asset.org_id) : ""),
+    organizationId: numericOrgId,
     status: displayStatus,
     registrar: asset.registrar || "",
     dnsProvider: nameservers[0] || "",
@@ -316,19 +327,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     dnsRecords = [asset.dns_records]
   }
 
-  // Historical IPs: from API, or dns_records.A (e.g. { A: ["1.2.3.4"] }), or [resolved_ip]
-  let historicalIps: (string | unknown)[] = []
-  if (Array.isArray((asset as any).historical_ips)) {
-    historicalIps = (asset as any).historical_ips
-  } else if ((asset as any).historical_ips != null) {
-    historicalIps = [(asset as any).historical_ips]
-  } else if (asset.dns_records && typeof asset.dns_records === "object" && (asset.dns_records as any).A) {
-    const aRecords = (asset.dns_records as any).A
-    historicalIps = Array.isArray(aRecords) ? aRecords : [aRecords]
-  } else if (asset.resolved_ip) {
-    historicalIps = [asset.resolved_ip]
-  }
-
   // Extract tags
   const tags = Array.isArray(asset.tags)
     ? asset.tags
@@ -353,19 +351,12 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const asn = (asset as any).asn_number?.toString() || (asset as any).asn?.toString() || ""
   const asnOwner = (asset as any).asn_owner || (asset as any).asn_org || ""
   const hostingInfo = (asset as any).hosting_info || (asset as any).hosting_provider || (asset as any).hostingProvider || ""
-  const securityIndicators = Array.isArray((asset as any).security_indicators)
-    ? (asset as any).security_indicators
-    : (asset as any).security_indicators
-      ? [(asset as any).security_indicators]
-      : asset.is_resolvable === false
-        ? ["Not resolvable"]
-        : []
-
+  const numericOrgId = getNumericOrganizationId(asset)
   return {
     ...baseRow,
     name: asset.hostname || "",
-    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : (asset.organization?.id != null ? String(asset.organization.id) : "")),
-    organizationId: asset.organization_id != null ? String(asset.organization_id) : (asset.org_id != null ? String(asset.org_id) : ""),
+    orgId: numericOrgId != null ? String(numericOrgId) : (asset.org_id != null ? String(asset.org_id) : ""),
+    organizationId: numericOrgId,
     domain: domainName,
     resolvedIp: asset.resolved_ip || "",
     ip: asset.resolved_ip || "",
@@ -374,8 +365,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     asn: asn || "",
     asnOwner: asnOwner || "",
     hostingInfo: hostingInfo || "",
-    securityIndicators: securityIndicators,
-    historicalIps: historicalIps,
     isResolvable: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "",
     httpStatus: asset.http_status?.toString() || "",
     discoverySource: discoverySources.length > 0 ? discoverySources.join(", ") : "",
@@ -402,7 +391,7 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "First Seen", value: firstSeenFormatted || "-" },
         { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
-      riskIndicators: securityIndicators.length > 0 ? securityIndicators : (asset.is_resolvable === false ? ["Not resolvable"] : []),
+      riskIndicators: [],
       relationships: [
         { label: "Open Ports", items: openPorts.map((p: any) => p.port?.toString() || p.service_name || p.service || JSON.stringify(p)) || [] },
         { label: "Technologies", items: technologies.map((t: any) => t.name || t.technology_name || t || JSON.stringify(t)) || [] },
@@ -454,7 +443,8 @@ function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   return {
     ...baseRow,
     name: asset.ip_address ?? asset.ip ?? "",
-    orgId: asset.org_id != null ? String(asset.org_id) : (asset.organization_id != null ? String(asset.organization_id) : ""),
+    orgId: (getNumericOrganizationId(asset) ?? asset.org_id) != null ? String(getNumericOrganizationId(asset) ?? asset.org_id) : "",
+    organizationId: getNumericOrganizationId(asset),
     hostname: hostname ?? "",
     asn: (asset.asn_number != null ? String(asset.asn_number) : asset.asn != null ? String(asset.asn) : "") ?? "",
     asnOrg: asset.asn_org ?? "",
@@ -470,7 +460,6 @@ function transformIp(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     technologies,
     hostnames,
     csDomainId: asset.cs_domain_id != null ? String(asset.cs_domain_id) : "",
-    organizationId: asset.organizationId != null ? String(asset.organizationId) : "",
     exposure: asset.is_public === true ? "Public" : "Private",
     detail: {
       ...baseRow.detail,
@@ -555,7 +544,8 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     protocol: (asset.protocol || "tcp").toUpperCase(),
     state: state,
     ipId: asset.ip_id?.toString() || "",
-    orgId: asset.org_id || "",
+    orgId: getNumericOrganizationId(asset) != null ? String(getNumericOrganizationId(asset)) : (asset.org_id || ""),
+    organizationId: getNumericOrganizationId(asset),
     serviceName: asset.service_name || asset.service || "",
     banner: banner,
     productName: productName,
@@ -573,7 +563,6 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "Protocol", value: (asset.protocol || "tcp").toUpperCase() || "-" },
         { label: "State", value: state || "-" },
         { label: "IP ID", value: asset.ip_id?.toString() || "-" },
-        { label: "Organization ID", value: asset.org_id || "-" },
         { label: "Banner", value: banner || "-" },
         { label: "Product Name", value: productName || "-" },
         { label: "Host", value: asset.hostname?.hostname || asset.hostname || "-" },
@@ -773,11 +762,13 @@ function transformThirdPartyWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRo
   const firstSeenFormatted = formatDate(firstSeen)
   const lastSeenFormatted = formatDate(lastSeen)
   
+  const numericOrgId = getNumericOrganizationId(asset)
   return {
     ...baseRow,
     name: asset.website_url || asset.url || "",
     url: asset.website_url || asset.url || "",
-    orgId: asset.org_id || "",
+    orgId: numericOrgId != null ? String(numericOrgId) : (asset.org_id || ""),
+    organizationId: numericOrgId,
     domain: domain,
     firstSeen: firstSeenFormatted || firstSeen,
     lastSeen: lastSeenFormatted || lastSeen,
@@ -786,7 +777,7 @@ function transformThirdPartyWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRo
       metadata: [
         { label: "Website URL", value: asset.website_url || asset.url || "" },
         { label: "Domain", value: domain || "-" },
-        { label: "Organization ID", value: asset.org_id || "-" },
+        { label: "Organization ID", value: numericOrgId != null ? String(numericOrgId) : (asset.org_id || "-") },
         { label: "First Seen", value: firstSeenFormatted || "-" },
         { label: "Last Seen", value: lastSeenFormatted || "-" },
       ],
@@ -825,6 +816,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const productVersion = asset.product_version || asset.version || ""
   const vendor = asset.vendor || ""
   const category = asset.category || ""
+  const lastSeen = asset.last_seen || asset.updated_date || ""
   
   return {
     ...baseRow,
@@ -840,8 +832,9 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     hostnames: hostnames,
     assetId: asset.asset_id?.toString() || "",
     assetType: asset.asset_type || "",
-    coverage: asset.coverage || "Widespread",
-    stack: category || "Backend",
+    coverage: asset.coverage || "",
+    stack: category || "",
+    lastSeen,
     detail: {
       ...baseRow.detail,
       metadata: [
@@ -858,7 +851,7 @@ function transformTechnology(asset: ApiAsset, baseRow: AssetRow): AssetRow {
       ],
       timeline: [
         { label: "Discovered", value: asset.first_seen?.split("T")[0] || "-" },
-        { label: "Last Seen", value: asset.last_seen?.split("T")[0] || "-" },
+        { label: "Last Seen", value: lastSeen ? lastSeen.split("T")[0] : "-" },
       ],
     },
   }

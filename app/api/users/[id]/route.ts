@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { API_CONFIG } from '@/lib/api-config'
 import { safeFetch } from '@/lib/api-utils'
+import { requireInternalPermission } from '@/lib/server/internal-rbac-check'
 
 export async function GET(
   request: NextRequest,
@@ -55,6 +56,18 @@ export async function PATCH(
         { error: 'Authorization header is required' },
         { status: 401 }
       )
+    }
+
+    const { data: targetUser } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: authHeader,
+      },
+    })
+    if (targetUser?.roleInternal === 'internal_super_admin') {
+      const superAdminDenied = await requireInternalPermission(request, ['manage_super_admin_accounts'])
+      if (superAdminDenied) return superAdminDenied
     }
 
     const { data, status } = await safeFetch(`${API_CONFIG.baseURL}/users/${id}`, {

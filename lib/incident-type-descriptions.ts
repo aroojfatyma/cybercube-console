@@ -3,12 +3,18 @@ import { normalizeIncidentType } from "@/lib/pre-authorization"
 
 export type IncidentTypeDescription = {
   title: string
+  slug?: string
+  aliases?: string[]
   description: string
   cubeMatrixInsight: string
   scamStage: string
+  recommendations?: string[]
 }
 
-const descriptionsMap = descriptions as Record<string, IncidentTypeDescription>
+export type IncidentTypeMetadata = IncidentTypeDescription
+export type IncidentTypeMetadataMap = Record<string, IncidentTypeMetadata>
+
+const descriptionsMap = descriptions as IncidentTypeMetadataMap
 
 /** Map API slug / kebab-case type values to JSON keys (display names). Includes plural and singular variants. */
 const slugToKey: Record<string, string> = {
@@ -58,20 +64,68 @@ const slugToKey: Record<string, string> = {
   malware: "Malware",
 }
 
-/**
- * Returns the structured description for an incident type, or null if none is defined.
- * Tries: raw type, slug map (e.g. "exposed-paste" -> "Exposed Pastes"), then normalized type.
- */
-export function getIncidentTypeDescription(type: string | null | undefined): IncidentTypeDescription | null {
+function normalizeLookupValue(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+function getIncidentTypeLookupCandidates(type: string): string[] {
+  const trimmed = type.trim()
+  const normalizedType = normalizeIncidentType(trimmed)
+  const slugKey = slugToKey[trimmed.toLowerCase()]
+
+  return Array.from(
+    new Set(
+      [trimmed, slugKey, normalizedType]
+        .filter((value): value is string => Boolean(value && value.trim().length > 0)),
+    ),
+  )
+}
+
+function resolveFromMap(
+  type: string | null | undefined,
+  metadataMap: IncidentTypeMetadataMap | null | undefined,
+): IncidentTypeMetadata | null {
   if (!type || typeof type !== "string") return null
   const trimmed = type.trim()
   if (!trimmed) return null
-  const slugKey = slugToKey[trimmed.toLowerCase()]
-  const normalized = normalizeIncidentType(trimmed)
-  return (
-    descriptionsMap[trimmed] ??
-    (slugKey ? descriptionsMap[slugKey] : null) ??
-    descriptionsMap[normalized] ??
-    null
-  )
+  if (!metadataMap) return null
+
+  const candidates = getIncidentTypeLookupCandidates(trimmed)
+
+  for (const candidate of candidates) {
+    const direct = metadataMap[candidate]
+    if (direct) return direct
+  }
+
+  const normalizedCandidates = new Set(candidates.map(normalizeLookupValue))
+  for (const [key, metadata] of Object.entries(metadataMap)) {
+    const metadataAliases = Array.isArray(metadata.aliases) ? metadata.aliases : []
+    const valuesToMatch = [key, metadata.title, metadata.slug, ...metadataAliases]
+      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+      .map(normalizeLookupValue)
+
+    if (valuesToMatch.some((value) => normalizedCandidates.has(value))) {
+      return metadata
+    }
+  }
+
+  return null
+}
+
+/**
+ * Returns the local structured description for an incident type, or null if none is defined.
+ * Tries: raw type, slug map (e.g. "exposed-paste" -> "Exposed Pastes"), then normalized type.
+ */
+export function getIncidentTypeDescription(type: string | null | undefined): IncidentTypeDescription | null {
+  return resolveFromMap(type, descriptionsMap)
+}
+
+/**
+ * Backend-first metadata resolver with the current frontend JSON as a safe fallback.
+ */
+export function resolveIncidentTypeMetadata(
+  type: string | null | undefined,
+  metadataMap?: IncidentTypeMetadataMap | null,
+): IncidentTypeMetadata | null {
+  return resolveFromMap(type, metadataMap) ?? getIncidentTypeDescription(type)
 }

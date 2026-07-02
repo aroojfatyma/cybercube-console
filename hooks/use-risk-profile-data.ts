@@ -1,53 +1,17 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import {
-  getCachedScansOrDeriveFromAll,
-  getOrFetchScans,
-  setCachedScans,
-} from "@/app/issues/scans-cache"
-import type { Scan } from "@/app/issues/types"
-import { scanHasScore } from "@/app/issues/utils"
+import { apiClient } from "@/lib/api-client"
+import { buildCubeSightNumericOrgScope } from "@/lib/cubesight-org-scope"
+import { resolveCubeSightDateRange } from "@/lib/cubesight-timeline"
+import type { TprmDashboardResponse } from "@/lib/tprm-types"
+import type { SeverityCounts } from "@/store/slices/dashboardSlice"
 
 const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"] as const
-type SeverityKey = (typeof SEVERITY_ORDER)[number]
 
-export type SeverityCounts = {
-  critical: number
-  high: number
-  medium: number
-  low: number
-  info: number
-}
-
-function normalizeSeverity(sev: string | undefined): SeverityKey | null {
-  const s = (sev ?? "").toLowerCase().trim()
-  if (s === "informational") return "info"
-  if (SEVERITY_ORDER.includes(s as SeverityKey)) return s as SeverityKey
-  return s ? "low" : null
-}
-
-function aggregateBySeverity(scans: Scan[]): SeverityCounts {
-  const out: SeverityCounts = {
-    critical: 0,
-    high: 0,
-    medium: 0,
-    low: 0,
-    info: 0,
-  }
-  for (const s of scans) {
-    const key = normalizeSeverity(s.issues_taxonomy?.severity)
-    if (key) out[key]++
-  }
-  return out
-}
-
-function severityRank(sev: SeverityKey): number {
-  const i = SEVERITY_ORDER.indexOf(sev)
-  return i >= 0 ? i : 99
-}
+export type { SeverityCounts }
 
 /** Highest severity present (Critical > High > Medium > Low > Info). */
 function highestSeverityFromCounts(counts: SeverityCounts): string | null {
@@ -66,59 +30,28 @@ export type TopRisk = {
   bg: string
 }
 
-function topRisksFromScans(scans: Scan[], limit: number): TopRisk[] {
-  const byKey = new Map<
-    string,
-    { issue_name: string; severity: SeverityKey; count: number }
-  >()
-  for (const s of scans) {
-    const key = s.issues_taxonomy?.issue_key ?? s.issue_key ?? ""
-    const name = s.issues_taxonomy?.issue_name ?? "Unknown"
-    const sev = normalizeSeverity(s.issues_taxonomy?.severity) ?? "low"
-    if (!key) continue
-    const existing = byKey.get(key)
-    if (existing) {
-      existing.count++
-      if (severityRank(sev) < severityRank(existing.severity))
-        existing.severity = sev
-    } else byKey.set(key, { issue_name: name, severity: sev, count: 1 })
-  }
-  const sorted = Array.from(byKey.entries())
-    .map(([_, v]) => v)
-    .sort(
-      (a, b) =>
-        severityRank(a.severity) - severityRank(b.severity) ||
-        b.count - a.count ||
-        a.issue_name.localeCompare(b.issue_name)
-    )
+const TYPE_STYLES: Record<string, { color: string; bg: string }> = {
+  Vulnerability: { color: "text-destructive", bg: "bg-destructive/10 border-destructive/20" },
+  Exposure: { color: "text-orange-500", bg: "bg-orange-500/10 border-orange-500/20" },
+  Misconfig: { color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
+  Hygiene: { color: "text-green-500", bg: "bg-green-500/10 border-green-500/20" },
+  Cryptographic: { color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" },
+}
+const DEFAULT_STYLE = { color: "text-muted-foreground", bg: "bg-muted/50 border-border" }
+
+function topRisksFromIssueTypeCounts(
+  issueTypeCounts: Record<string, number>,
+  limit: number
+): TopRisk[] {
+  const entries = Object.entries(issueTypeCounts)
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1])
     .slice(0, limit)
-
-  const severityStyle = (sev: SeverityKey) => {
-    switch (sev) {
-      case "critical":
-        return { color: "text-destructive", bg: "bg-destructive/10 border-destructive/20" }
-      case "high":
-        return { color: "text-orange-500", bg: "bg-orange-500/10 border-orange-500/20" }
-      case "medium":
-        return { color: "text-yellow-500", bg: "bg-yellow-500/10 border-yellow-500/20" }
-      case "low":
-        return { color: "text-green-500", bg: "bg-green-500/10 border-green-500/20" }
-      case "info":
-        return { color: "text-cyan-500", bg: "bg-cyan-500/10 border-cyan-500/20" }
-      default:
-        return { color: "text-muted-foreground", bg: "bg-muted/50 border-border" }
-    }
-  }
-
-  return sorted.map((r) => {
-    const style = severityStyle(r.severity)
-    const severityLabel =
-      r.severity === "info"
-        ? "Info"
-        : r.severity.charAt(0).toUpperCase() + r.severity.slice(1)
+  return entries.map(([label]) => {
+    const style = TYPE_STYLES[label] ?? DEFAULT_STYLE
     return {
-      label: r.issue_name,
-      severity: severityLabel,
+      label: label || "Other",
+      severity: "Medium",
       color: style.color,
       bg: style.bg,
     }
@@ -133,56 +66,27 @@ export type CategoryItem = {
   width: string
 }
 
-function categoryDistributionFromScans(scans: Scan[]): CategoryItem[] {
-  const byVector = new Map<
-    string,
-    { count: number; severities: Set<SeverityKey> }
-  >()
-  for (const s of scans) {
-    const v =
-      s.issues_taxonomy?.exposure_vector ??
-      s.issues_taxonomy?.exposure_domain ??
-      "Other"
-    const key = String(v).trim() || "Other"
-    const sev = normalizeSeverity(s.issues_taxonomy?.severity)
-    if (!byVector.has(key))
-      byVector.set(key, { count: 0, severities: new Set() })
-    const entry = byVector.get(key)!
-    entry.count++
-    if (sev) entry.severities.add(sev)
+function categoryDistributionFromIssueTypeCounts(
+  issueTypeCounts: Record<string, number>
+): CategoryItem[] {
+  const entries = Object.entries(issueTypeCounts).filter(([, c]) => c > 0)
+  const maxCount = Math.max(1, ...entries.map(([, c]) => c))
+  const typeColors: Record<string, string> = {
+    Vulnerability: "bg-destructive",
+    Exposure: "bg-orange-500",
+    Misconfig: "bg-yellow-500",
+    Hygiene: "bg-green-500",
+    Cryptographic: "bg-yellow-500",
   }
-  const maxCount = Math.max(
-    1,
-    ...Array.from(byVector.values()).map((e) => e.count)
-  )
-  const severityColor = (sev: SeverityKey) => {
-    switch (sev) {
-      case "critical":
-        return "bg-destructive"
-      case "high":
-        return "bg-orange-500"
-      case "medium":
-        return "bg-yellow-500"
-      case "low":
-        return "bg-green-500"
-      default:
-        return "bg-cyan-500"
-    }
-  }
-  const rows = Array.from(byVector.entries())
-    .map(([label, { count, severities }]) => {
-      const worst =
-        SEVERITY_ORDER.find((s) => severities.has(s)) ?? "info"
-      return {
-        label,
-        count,
-        severity: worst,
-        color: severityColor(worst),
-        width: `${Math.round((count / maxCount) * 100)}%`,
-      }
-    })
+  return entries
+    .map(([label, count]) => ({
+      label: label || "Other",
+      count,
+      severity: "Medium",
+      color: typeColors[label] ?? "bg-cyan-500",
+      width: `${Math.round((count / maxCount) * 100)}%`,
+    }))
     .sort((a, b) => b.count - a.count)
-  return rows
 }
 
 export type MatrixRow = {
@@ -196,21 +100,10 @@ export type RiskMatrixData = {
   rows: MatrixRow[]
 }
 
-function riskMatrixFromScans(scans: Scan[]): RiskMatrixData {
-  const exposureVectors = new Set<string>()
-  const issueTypesSet = new Set<string>()
-  for (const s of scans) {
-    const v =
-      s.issues_taxonomy?.exposure_vector ??
-      s.issues_taxonomy?.exposure_domain ??
-      "Other"
-    exposureVectors.add(String(v).trim() || "Other")
-    const t = s.issues_taxonomy?.issue_type ?? "Other"
-    issueTypesSet.add(String(t).trim() || "Other")
-  }
-  const categories = Array.from(exposureVectors).sort()
-  const issueTypes = Array.from(issueTypesSet).sort()
-
+function riskMatrixFromIssueTypeCounts(
+  issueTypeCounts: Record<string, number>
+): RiskMatrixData {
+  const issueTypes = Object.keys(issueTypeCounts).filter((k) => (issueTypeCounts[k] ?? 0) > 0).sort()
   const typeStyles: Record<string, { color: string; bg: string }> = {
     Vulnerability: { color: "text-destructive", bg: "bg-destructive/10" },
     Exposure: { color: "text-orange-500", bg: "bg-orange-500/10" },
@@ -218,54 +111,48 @@ function riskMatrixFromScans(scans: Scan[]): RiskMatrixData {
     Hygiene: { color: "text-green-500", bg: "bg-green-500/10" },
     Cryptographic: { color: "text-yellow-500", bg: "bg-yellow-500/10" },
   }
-  const defaultStyle = {
-    color: "text-muted-foreground",
-    bg: "bg-muted/50",
-  }
-
-  const matrix = new Map<string, number[]>()
-  for (const cat of categories) {
-    matrix.set(cat, issueTypes.map(() => 0))
-  }
-  for (const s of scans) {
-    const cat =
-      s.issues_taxonomy?.exposure_vector ??
-      s.issues_taxonomy?.exposure_domain ??
-      "Other"
-    const c = String(cat).trim() || "Other"
-    const t = s.issues_taxonomy?.issue_type ?? "Other"
-    const typeLabel = String(t).trim() || "Other"
-    const row = matrix.get(c)
-    if (!row) continue
-    const colIdx = issueTypes.indexOf(typeLabel)
-    if (colIdx >= 0) row[colIdx]++
-  }
-
-  const rows: MatrixRow[] = categories.map((cat) => ({
-    category: cat,
-    counts: matrix.get(cat) ?? issueTypes.map(() => 0),
-  }))
-
+  const defaultStyle = { color: "text-muted-foreground", bg: "bg-muted/50" }
   const issueTypeLabels = issueTypes.map((t) => ({
     label: t,
     ...(typeStyles[t] ?? defaultStyle),
   }))
-
-  return { categories, issueTypes: issueTypeLabels, rows }
+  const counts = issueTypes.map((t) => issueTypeCounts[t] ?? 0)
+  return {
+    categories: issueTypes.length ? ["All"] : [],
+    issueTypes: issueTypeLabels,
+    rows: issueTypes.length ? [{ category: "All", counts }] : [],
+  }
 }
 
-/** Posture score 0–100 from severity counts (no historical data). */
-function postureScoreFromCounts(counts: SeverityCounts, total: number): number {
-  if (total === 0) return 100
-  const penalty =
-    counts.critical * 18 +
-    counts.high * 12 +
-    counts.medium * 6 +
-    counts.low * 2 +
-    counts.info * 1
-  return Math.max(0, Math.min(100, Math.round(100 - penalty)))
+const EMPTY_SEVERITY: SeverityCounts = {
+  critical: 0,
+  high: 0,
+  medium: 0,
+  low: 0,
+  info: 0,
 }
 
+function severityCountsFromTprm(d: TprmDashboardResponse | null): SeverityCounts {
+  if (!d?.severityBreakdown) return EMPTY_SEVERITY
+  const s = d.severityBreakdown
+  return {
+    critical: Number(s.critical) || 0,
+    high: Number(s.high) || 0,
+    medium: Number(s.medium) || 0,
+    low: Number(s.low) || 0,
+    info: Number(s.info) || 0,
+  }
+}
+
+function totalIssuesFromSeverity(counts: SeverityCounts): number {
+  return counts.critical + counts.high + counts.medium + counts.low + counts.info
+}
+
+/**
+ * Risk profile data from GET /tprm/dashboard (client-org aggregates). The TPRM vendor risk page uses
+ * `/tprm/vendor-dashboard` instead; org selection rules here match that page for scope only.
+ * Uses the CubeSight timeline for startDate/endDate when calling the API.
+ */
 export function useRiskProfileData(): {
   loading: boolean
   totalIssues: number
@@ -275,74 +162,88 @@ export function useRiskProfileData(): {
   topRisks: TopRisk[]
   categoryDistribution: CategoryItem[]
   riskMatrix: RiskMatrixData
-  postureScore: number
+  /** `overallSecurityScore` from `/tprm/dashboard` (rounded 0–100); `null` when API has no score. */
+  postureScore: number | null
 } {
-  const { selectedOrganizations } = useCubeSightUI()
+  const {
+    selectedOrganizations,
+    hasHydratedSelectedOrganizations,
+    dateFilterMode,
+    customStartDate,
+    customEndDate,
+  } = useCubeSightUI()
   const { organizations } = useOrganizations()
-  const orgKey = useMemo(() => {
-    if (selectedOrganizations.length !== 1) return ""
-    const selectedId = selectedOrganizations[0]
-    const org = organizations.find(
-      (o) => o.id === selectedId || String(o.numericId) === selectedId
-    )
-    const num =
-      org?.numericId ?? (Number.isFinite(Number(selectedId)) ? Number(selectedId) : null)
-    return num != null && Number.isFinite(num) ? String(num) : ""
-  }, [selectedOrganizations, organizations])
+  const { startDate, endDate } = useMemo(
+    () => resolveCubeSightDateRange(dateFilterMode, customStartDate, customEndDate),
+    [dateFilterMode, customStartDate, customEndDate],
+  )
 
-  const [scans, setScans] = useState<Scan[]>([])
+  const { numericIds, isAllOrganizations, selectionUnresolved } = useMemo(
+    () => buildCubeSightNumericOrgScope(selectedOrganizations, organizations),
+    [selectedOrganizations, organizations],
+  )
+  const scopeIdsForApi =
+    isAllOrganizations || selectionUnresolved ? undefined : numericIds
+
+  const [dashboard, setDashboard] = useState<TprmDashboardResponse | null>(null)
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    const cached = getCachedScansOrDeriveFromAll(orgKey)
-    if (cached != null) {
-      setScans(cached)
+  const refresh = useCallback(async () => {
+    if (!hasHydratedSelectedOrganizations) {
+      setLoading(true)
+      return
+    }
+    if (selectionUnresolved) {
+      setDashboard(null)
       setLoading(false)
       return
     }
-    let aborted = false
     setLoading(true)
-    getOrFetchScans()
-      .then((list) => {
-        if (aborted) return
-        const forOrg = orgKey ? list.filter((s) => s.orgId === Number(orgKey)) : list
-        if (orgKey) setCachedScans(orgKey, forOrg)
-        setScans(forOrg)
+    try {
+      const res = await apiClient.getTprmDashboard(scopeIdsForApi, undefined, {
+        startDate,
+        endDate,
       })
-      .finally(() => {
-        if (!aborted) setLoading(false)
-      })
-    return () => {
-      aborted = true
+      if (res.error) {
+        setDashboard(null)
+      } else {
+        setDashboard(res.data ?? null)
+      }
+    } finally {
+      setLoading(false)
     }
-  }, [orgKey])
+  }, [hasHydratedSelectedOrganizations, selectionUnresolved, scopeIdsForApi, startDate, endDate])
 
-  const scansWithScore = useMemo(() => scans.filter(scanHasScore), [scans])
-  const severityCounts = useMemo(
-    () => aggregateBySeverity(scansWithScore),
-    [scansWithScore]
-  )
-  const totalIssues = scansWithScore.length
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const severityCounts = useMemo(() => severityCountsFromTprm(dashboard), [dashboard])
+  const issueTypeCounts = dashboard?.issueTypeCounts ?? {}
+  const totalIssues = useMemo(() => totalIssuesFromSeverity(severityCounts), [severityCounts])
   const criticalCount = severityCounts.critical
   const highestSeverity = useMemo(
     () => highestSeverityFromCounts(severityCounts),
     [severityCounts]
   )
+  const postureScore = useMemo((): number | null => {
+    const raw = dashboard?.overallSecurityScore
+    if (raw == null) return null
+    const n = Number(raw)
+    if (!Number.isFinite(n)) return null
+    return Math.max(0, Math.min(100, Math.round(n)))
+  }, [dashboard?.overallSecurityScore])
   const topRisks = useMemo(
-    () => topRisksFromScans(scansWithScore, 3),
-    [scansWithScore]
+    () => topRisksFromIssueTypeCounts(issueTypeCounts, 3),
+    [issueTypeCounts]
   )
   const categoryDistribution = useMemo(
-    () => categoryDistributionFromScans(scansWithScore),
-    [scansWithScore]
+    () => categoryDistributionFromIssueTypeCounts(issueTypeCounts),
+    [issueTypeCounts]
   )
   const riskMatrix = useMemo(
-    () => riskMatrixFromScans(scansWithScore),
-    [scansWithScore]
-  )
-  const postureScore = useMemo(
-    () => postureScoreFromCounts(severityCounts, totalIssues),
-    [severityCounts, totalIssues]
+    () => riskMatrixFromIssueTypeCounts(issueTypeCounts),
+    [issueTypeCounts]
   )
 
   return {

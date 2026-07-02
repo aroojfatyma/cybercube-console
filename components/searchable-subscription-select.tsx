@@ -34,6 +34,10 @@ interface SearchableSubscriptionSelectProps {
   triggerClassName?: string
   /** Optional: show seat counts in trigger (e.g. "Name — 2/10 seats") */
   selectedSubscription?: SubscriptionOption | null
+  /** Use when rendered inside a scroll-locked dialog so the list remains scrollable */
+  inDialog?: boolean
+  /** Portal into this element (e.g. dialog content) so the list opens above the modal layer */
+  portalContainer?: HTMLElement | null
 }
 
 function getSubscriptionName(sub: SubscriptionOption): string {
@@ -58,6 +62,8 @@ export function SearchableSubscriptionSelect({
   placeholder = "Select subscription",
   triggerClassName,
   selectedSubscription,
+  inDialog = false,
+  portalContainer = null,
 }: SearchableSubscriptionSelectProps) {
   const [open, setOpen] = React.useState(false)
 
@@ -99,9 +105,10 @@ export function SearchableSubscriptionSelect({
     : null
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setOpen} modal={false}>
       <PopoverTrigger asChild>
         <Button
+          type="button"
           variant="outline"
           role="combobox"
           aria-expanded={open}
@@ -130,12 +137,21 @@ export function SearchableSubscriptionSelect({
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-[var(--radix-popover-trigger-width)] max-h-[min(400px,70vh)] flex flex-col overflow-hidden p-0"
+        container={inDialog ? portalContainer : undefined}
+        className={cn(
+          "w-[var(--radix-popover-trigger-width)] max-h-[min(400px,70vh)] flex flex-col overflow-hidden p-0",
+          inDialog && "z-[250] pointer-events-auto",
+        )}
         align="start"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
         <Command className="flex flex-col overflow-hidden" shouldFilter={true}>
           <CommandInput placeholder="Search subscriptions..." className="h-9 shrink-0" />
-          <CommandList className="max-h-[300px] min-h-0 shrink overflow-y-auto">
+          <CommandList
+            className="max-h-[min(300px,50vh)] min-h-0 shrink overflow-y-auto overscroll-contain"
+            onWheel={inDialog ? (event) => event.stopPropagation() : undefined}
+          >
             <CommandEmpty>No subscription found.</CommandEmpty>
             <CommandGroup>
               {sortedSubscriptions.map((sub) => {

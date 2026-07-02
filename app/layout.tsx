@@ -1,6 +1,6 @@
 import type React from "react"
 import { Suspense } from "react"
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Geist } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -9,9 +9,13 @@ import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { AuthGuard } from "@/components/auth/auth-guard"
 import { ReduxProvider } from "@/components/providers/redux-provider"
+import { NotificationsSocketProvider } from "@/components/notifications-socket-provider"
 import { CacheWarmup } from "@/components/cache-warmup"
-import { Toaster } from "@/components/ui/sonner"
+import { RouteTitleManager } from "@/components/route-title-manager"
+import { Toaster as SonnerToaster } from "@/components/ui/sonner"
+import { Toaster as RadixToaster } from "@/components/ui/toaster"
 import "./globals.css"
+import "./cubeintel/components/threat-landscape/threat-landscape-dashboard.css"
 
 const geist = Geist({
   subsets: ["latin"],
@@ -20,15 +24,16 @@ const geist = Geist({
   variable: "--font-geist",
 })
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+}
+
 export const metadata: Metadata = {
-  title: "EASM Platform - External Attack Surface Management",
+  title: "CyberCube - Home Page",
   description: "Comprehensive security dashboard for managing your external attack surface",
   generator: "v0.app",
-  viewport: {
-    width: "device-width",
-    initialScale: 1,
-    maximumScale: 5,
-  },
   icons: {
     icon: [
       {
@@ -58,7 +63,7 @@ export default function RootLayout({
       <body className={`${geist.variable} font-sans antialiased`} suppressHydrationWarning>
         <ThemeProvider
           attribute="class"
-          defaultTheme="cyber-cube"
+          defaultTheme="dark"
           enableSystem={false}
           themes={["dark", "cyber-light", "cyber-cube"]}
           disableTransitionOnChange
@@ -66,6 +71,7 @@ export default function RootLayout({
           <ReduxProvider>
             <AuthProvider>
               <AuthGuard>
+                <NotificationsSocketProvider />
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
                     <CacheWarmup>
@@ -76,11 +82,14 @@ export default function RootLayout({
                     </CacheWarmup>
                   </CubeSightUIProvider>
                 </OrganizationsProvider>
+                {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
+                <RouteTitleManager />
               </AuthGuard>
             </AuthProvider>
           </ReduxProvider>
         </ThemeProvider>
-        <Toaster />
+        <SonnerToaster />
+        <RadixToaster />
       </body>
     </html>
   )

@@ -2,7 +2,35 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from "next/server"
 import pool from "@/lib/db/connection"
-import { isAuthenticated } from "@/lib/auth-utils"
+import { requireCubeIntelAccess } from "@/lib/subscription-product-access"
+
+function normalizeOrganizationValue(value: string): string {
+  return value.replace(/\s+/g, " ").trim()
+}
+
+function normalizeOrganizationLookupKey(value: string): string {
+  return normalizeOrganizationValue(value).toLowerCase()
+}
+
+function getNormalizedOrganizationOptions(values: Array<string | null | undefined>): string[] {
+  const normalizedMap = new Map<string, string>()
+
+  values.forEach((value) => {
+    if (!value) return
+
+    const normalizedValue = normalizeOrganizationValue(value)
+    if (!normalizedValue) return
+
+    const lookupKey = normalizeOrganizationLookupKey(normalizedValue)
+    if (!normalizedMap.has(lookupKey)) {
+      normalizedMap.set(lookupKey, normalizedValue)
+    }
+  })
+
+  return Array.from(normalizedMap.values()).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" })
+  )
+}
 
 /**
  * Transform database claim format to frontend format
@@ -75,13 +103,8 @@ function transformDBToFrontend(dbClaim: any): any {
 }
 
 export async function GET(request: NextRequest) {
-  // Check authentication
-  if (!isAuthenticated(request)) {
-    return NextResponse.json(
-      { error: "Unauthorized. Please authenticate first." },
-      { status: 401 }
-    )
-  }
+  const denied = await requireCubeIntelAccess(request)
+  if (denied) return denied
 
   // Check if database environment variables are set
   const dbVars = {
@@ -133,6 +156,9 @@ export async function GET(request: NextRequest) {
       const victimDomain = searchParams.get("victimDomain")
       const country = searchParams.get("country")
       const subregion = searchParams.get("subregion")
+      const publishedDate = searchParams.get("publishedDate")
+      const publishedDateStart = searchParams.get("publishedDateStart")
+      const publishedDateEnd = searchParams.get("publishedDateEnd")
       const keyword = searchParams.get("keyword")
       const isManual = searchParams.get("isManual")
       const includeFilterOptions = searchParams.get("includeFilterOptions") === "true"
@@ -188,8 +214,8 @@ export async function GET(request: NextRequest) {
       }
 
       if (victimName && victimName !== "all") {
-        whereConditions.push(`c.victim_name = $${paramIndex}`)
-        queryParams.push(victimName)
+        whereConditions.push(`c.victim_name IS NOT NULL AND LOWER(REGEXP_REPLACE(BTRIM(c.victim_name), '\s+', ' ', 'g')) = $${paramIndex}`)
+        queryParams.push(normalizeOrganizationLookupKey(victimName))
         paramIndex++
       }
 
@@ -204,6 +230,24 @@ export async function GET(request: NextRequest) {
         // Handle NULL arrays properly
         whereConditions.push(`c.country IS NOT NULL AND $${paramIndex} = ANY(c.country)`)
         queryParams.push(country)
+        paramIndex++
+      }
+
+      if (publishedDateStart) {
+        whereConditions.push(`c.published_date IS NOT NULL AND c.published_date >= $${paramIndex}::date`)
+        queryParams.push(publishedDateStart)
+        paramIndex++
+      }
+
+      if (publishedDateEnd) {
+        whereConditions.push(`c.published_date IS NOT NULL AND c.published_date < ($${paramIndex}::date + INTERVAL '1 day')`)
+        queryParams.push(publishedDateEnd)
+        paramIndex++
+      }
+
+      if (publishedDate) {
+        whereConditions.push(`c.published_date IS NOT NULL AND DATE(c.published_date) = $${paramIndex}::date`)
+        queryParams.push(publishedDate)
         paramIndex++
       }
 
@@ -291,7 +335,7 @@ export async function GET(request: NextRequest) {
           threatActors: allThreatActors,
           victimRegions: regionsResult.rows.map(r => r.victim_region).filter(Boolean),
           victimIndustries: industriesResult.rows.map(r => r.victim_industry).filter(Boolean),
-          victimNames: namesResult.rows.map(r => r.victim_name).filter(Boolean),
+          victimNames: getNormalizedOrganizationOptions(namesResult.rows.map(r => r.victim_name)),
           victimDomains: domainsResult.rows.map(r => r.victim_domain).filter(Boolean),
           countries: countriesResult.rows.map(r => r.country).filter(Boolean),
           subregions: subregionsResult.rows.map(r => r.subregion).filter(Boolean),

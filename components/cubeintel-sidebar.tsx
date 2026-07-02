@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils"
 import { useMemo } from "react"
 import {
   AlertTriangle,
-  Bell,
   Newspaper,
   PanelLeft,
   Plug,
@@ -17,15 +16,26 @@ import {
   Target,
   Users,
   FlaskConical,
+  Search,
+  KeyRound,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useSidebarState } from "@/hooks/use-sidebar-state"
 import { useAuth } from "@/contexts/auth-context"
-import { usePermissions } from "@/hooks/use-permissions"
-import { useSubscriptionModuleAccess, isModuleAllowed } from "@/hooks/use-subscription-module-access"
+import { useCubeIntelRbac } from "@/hooks/use-cubeintel-rbac"
+import { usePlatformRbac } from "@/hooks/use-platform-rbac"
+import { useSubscriptionModuleAccess } from "@/hooks/use-subscription-module-access"
+
+type SidebarUser = {
+  first_name?: string
+  last_name?: string
+  username?: string
+  email?: string
+  role?: string
+}
 
 // Utility function to calculate user initials
-function getUserInitials(user: any | null): string {
+function getUserInitials(user: SidebarUser | null): string {
   if (!user) return "U"
   
   // Try first_name and last_name first (may exist in stored user data even if not in type)
@@ -64,6 +74,7 @@ const navGroups = [
       { icon: Users, label: "Adversary Profiles", href: "/cubeintel/adversaries", moduleKey: "adversary_profiles" },
       { icon: Target, label: "Adversary Claims", href: "/cubeintel/adversary-claims", moduleKey: "adversary_claims" },
       { icon: Shield, label: "IOCs", href: "/cubeintel/iocs", moduleKey: "iocs" },
+      { icon: Search, label: "Dark Web Search", href: "/cubeintel/dark-web-search", moduleKey: "dark_web_search" },
     ],
   },
   {
@@ -77,7 +88,7 @@ const navGroups = [
   {
     title: "Settings",
     items: [
-      { icon: Bell, label: "Notifications", href: "/cubeintel/notifications", moduleKey: "notifications" },
+      { icon: KeyRound, label: "API Keys", href: "/global-settings/integrations?integration=taxii", productOnly: true },
       { icon: Plug, label: "Integrations", href: "/cubeintel/integrations", moduleKey: "integrations" },
     ],
   },
@@ -88,14 +99,15 @@ export function CubeIntelSidebar() {
   const { open, toggle } = useSidebarState()
   const { user } = useAuth()
   const { theme } = useTheme()
-  const { isInternal } = usePermissions()
+  const { canAccessPlatform, canAccessModule } = usePlatformRbac()
+  const { canManageApiKeys } = useCubeIntelRbac()
   const { allowedByProduct } = useSubscriptionModuleAccess()
   
   const userInitials = useMemo(() => getUserInitials(user), [user])
   const userDisplayName = useMemo(() => {
     if (!user) return "User"
-    const firstName = (user as any).first_name
-    const lastName = (user as any).last_name
+    const firstName = user.first_name
+    const lastName = user.last_name
     
     if (firstName && lastName) {
       return `${firstName} ${lastName}`
@@ -126,7 +138,10 @@ export function CubeIntelSidebar() {
         open ? "w-64" : "w-16",
       )}
     >
-      <div className="relative flex h-[92px] items-center justify-center border-b border-sidebar-border px-4">
+      <div className={cn(
+        "relative flex h-[92px] items-center border-b border-sidebar-border",
+        open ? "justify-start pl-4 pr-2" : "justify-center pl-3 pr-2"
+      )}>
         <Button
           variant="ghost"
           size="icon"
@@ -136,22 +151,23 @@ export function CubeIntelSidebar() {
         >
           <PanelLeft className={cn("h-4 w-4 transition", open ? "" : "-scale-x-100")} />
         </Button>
-        <div className={cn("flex items-center justify-center transition-opacity", open ? "opacity-100" : "sr-only")}>
-          <Image 
-            src="/cybercube-logo-console.svg" 
-            alt="CyberCube" 
-            width={199} 
-            height={84}
-            className="h-12 w-auto"
-            style={theme === "cyber-light" ? {
-              filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
-            } : undefined}
-            priority
-          />
-        </div>
+        <Image
+          src={open ? "/cybercube-logo-console.svg" : "/cybercube-logo-icon.png"}
+          alt="CyberCube"
+          width={open ? 199 : 25}
+          height={open ? 84 : 25}
+          className={cn(
+            "transition-all",
+            open ? "h-12 w-auto opacity-100" : "h-7 w-7 opacity-90 mt-8"
+          )}
+          style={theme === "cyber-light" ? {
+            filter: "invert(1) hue-rotate(180deg) saturate(0.8) brightness(0.9)",
+          } : undefined}
+          priority
+        />
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto p-4">
+      <nav className="flex-1 space-y-6 overflow-y-auto p-4 scrollbar-no-arrows">
         {navGroups.map((group) => (
           <div key={group.title} className="space-y-2">
             <p
@@ -164,7 +180,14 @@ export function CubeIntelSidebar() {
             </p>
             <div className="space-y-1">
               {group.items
-                .filter((item) => isInternal || isModuleAllowed(allowedByProduct, CUBEINTEL_PRODUCT, item.moduleKey ?? ""))
+                .filter((item) => {
+                  if (!canAccessPlatform(CUBEINTEL_PRODUCT)) return false
+                  if ("productOnly" in item && item.productOnly) {
+                    return canManageApiKeys
+                  }
+                  const moduleKey = item.moduleKey ?? ""
+                  return canAccessModule(CUBEINTEL_PRODUCT, moduleKey, allowedByProduct)
+                })
                 .map((item) => {
                 const Icon = item.icon
                 const isActive = pathname === item.href || (pathname === "/cubeintel" && item.href === "/cubeintel") || (item.href !== "/cubeintel" && pathname.startsWith(item.href + "/"))
@@ -190,9 +213,12 @@ export function CubeIntelSidebar() {
       </nav>
 
       {/* Footer */}
-      <div className="border-t border-sidebar-border p-4">
-        <div className={cn("flex items-center gap-3 rounded-lg bg-sidebar-accent p-3", open ? "" : "justify-center")}>
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
+      <div className={cn("border-t border-sidebar-border", open ? "p-4" : "p-2")}>
+        <div className={cn(
+          "flex items-center gap-3 rounded-lg bg-sidebar-accent",
+          open ? "p-3" : "justify-center rounded-full p-1.5"
+        )}>
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground" suppressHydrationWarning>
             {userInitials}
           </div>
           <div className={cn("flex-1 overflow-hidden", open ? "opacity-100" : "sr-only")}>

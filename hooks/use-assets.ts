@@ -11,34 +11,26 @@ import {
   selectAssets,
   selectAssetsLoading,
   selectAssetsError,
+  selectAssetsTotal,
   selectIsCacheValid,
   selectIsPending,
   type AssetType,
 } from "@/store/slices/assetsSlice"
 
-export type AssetType =
-  | "domains"
-  | "hosts"
-  | "ips"
-  | "portsServices"
-  | "certificates"
-  | "webAssets"
-  | "technologies"
-  | "dns"
-  | "bins"
-  | "executives"
-  | "thirdPartyWebsites"
-  | "social"
+export type { AssetType }
 
 interface UseAssetsOptions {
   assetType: AssetType
   enabled?: boolean
   orgId?: string // Deprecated: use orgIds instead
-  orgIds?: string[] // Array of organization IDs. If empty or undefined, show all organizations
+  /** Numeric organization IDs (e.g. organization.id). If empty or undefined, show all organizations. */
+  orgIds?: number[]
 }
 
 interface UseAssetsReturn<T = any> {
   data: T[] | null
+  /** Total count from API (when backend returns paginated response). Use for tab counts. */
+  total: number | null
   loading: boolean
   error: string | null
   refetch: () => Promise<void>
@@ -47,6 +39,9 @@ interface UseAssetsReturn<T = any> {
   remove: (id: number) => Promise<boolean>
   getOne: (id: number) => Promise<T | null>
 }
+
+// Asset list APIs return only assets for the authenticated user's subscription organizations (backend
+// enforces this via findAllForUser). Optional organization_id further restricts to a subset of those orgs.
 
 // Map asset types to API endpoints
 const getApiEndpoint = (assetType: AssetType): string => {
@@ -67,14 +62,14 @@ const getApiEndpoint = (assetType: AssetType): string => {
   return endpointMap[assetType] || "cs-domains"
 }
 
-// Map asset types to API client methods
-const getApiMethods = (assetType: AssetType) => {
+// Map asset types to API client methods. Pass orgId so API returns org-scoped data and total for tab counts.
+const getApiMethods = (assetType: AssetType, orgId?: string) => {
   const endpoint = getApiEndpoint(assetType)
   
   switch (assetType) {
     case "domains":
       return {
-        getAll: () => apiClient.getDomains(),
+        getAll: () => apiClient.getDomains(orgId),
         getOne: (id: number) => apiClient.getDomain(id),
         create: (data: any) => apiClient.createDomain(data),
         update: (id: number, data: any) => apiClient.updateDomain(id, data),
@@ -82,7 +77,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "hosts":
       return {
-        getAll: () => apiClient.getHostnames(),
+        getAll: () => apiClient.getHostnames(orgId),
         getOne: (id: number) => apiClient.getHostname(id),
         create: (data: any) => apiClient.createHostname(data),
         update: (id: number, data: any) => apiClient.updateHostname(id, data),
@@ -90,7 +85,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "ips":
       return {
-        getAll: () => apiClient.getIps(),
+        getAll: () => apiClient.getIps(orgId),
         getOne: (id: number) => apiClient.getIp(id),
         create: (data: any) => apiClient.createIp(data),
         update: (id: number, data: any) => apiClient.updateIp(id, data),
@@ -98,7 +93,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "portsServices":
       return {
-        getAll: () => apiClient.getOpenPorts(),
+        getAll: () => apiClient.getOpenPorts(orgId),
         getOne: (id: number) => apiClient.getOpenPort(id),
         create: (data: any) => apiClient.createOpenPort(data),
         update: (id: number, data: any) => apiClient.updateOpenPort(id, data),
@@ -106,7 +101,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "certificates":
       return {
-        getAll: () => apiClient.getCertificates(),
+        getAll: () => apiClient.getCertificates(orgId),
         getOne: (id: number) => apiClient.getCertificate(id),
         create: (data: any) => apiClient.createCertificate(data),
         update: (id: number, data: any) => apiClient.updateCertificate(id, data),
@@ -114,7 +109,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "webAssets":
       return {
-        getAll: () => apiClient.getWebsites(),
+        getAll: () => apiClient.getWebsites(orgId),
         getOne: (id: number) => apiClient.getWebsite(id),
         create: (data: any) => apiClient.createWebsite(data),
         update: (id: number, data: any) => apiClient.updateWebsite(id, data),
@@ -122,7 +117,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "thirdPartyWebsites":
       return {
-        getAll: () => apiClient.getThirdPartyWebsites(),
+        getAll: () => apiClient.getThirdPartyWebsites(orgId),
         getOne: (id: number) => apiClient.getThirdPartyWebsite(id),
         create: (data: any) => apiClient.createThirdPartyWebsite(data),
         update: (id: number, data: any) => apiClient.updateThirdPartyWebsite(id, data),
@@ -130,7 +125,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "technologies":
       return {
-        getAll: () => apiClient.getTechnologies(),
+        getAll: () => apiClient.getTechnologies(orgId),
         getOne: (id: number) => apiClient.getTechnology(id),
         create: (data: any) => apiClient.createTechnology(data),
         update: (id: number, data: any) => apiClient.updateTechnology(id, data),
@@ -138,7 +133,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "dns":
       return {
-        getAll: () => apiClient.getDnsRecords(),
+        getAll: () => apiClient.getDnsRecords(orgId),
         getOne: (id: number) => apiClient.getDnsRecord(id),
         create: (data: any) => apiClient.createDnsRecord(data),
         update: (id: number, data: any) => apiClient.updateDnsRecord(id, data),
@@ -146,7 +141,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "bins":
       return {
-        getAll: () => apiClient.getCardBins(),
+        getAll: () => apiClient.getCardBins(orgId),
         getOne: (id: number) => apiClient.getCardBin(id),
         create: (data: any) => apiClient.createCardBin(data),
         update: (id: number, data: any) => apiClient.updateCardBin(id, data),
@@ -154,7 +149,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "executives":
       return {
-        getAll: () => apiClient.getExecutives(),
+        getAll: () => apiClient.getExecutives(orgId),
         getOne: (id: number) => apiClient.getExecutive(id),
         create: (data: any) => apiClient.createExecutive(data),
         update: (id: number, data: any) => apiClient.updateExecutive(id, data),
@@ -162,7 +157,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     case "social":
       return {
-        getAll: () => apiClient.getSocialMediaProfiles(),
+        getAll: () => apiClient.getSocialMediaProfiles(orgId),
         getOne: (id: number) => apiClient.getSocialMediaProfile(id),
         create: (data: any) => apiClient.createSocialMediaProfile(data),
         update: (id: number, data: any) => apiClient.updateSocialMediaProfile(id, data),
@@ -170,7 +165,7 @@ const getApiMethods = (assetType: AssetType) => {
       }
     default:
       return {
-        getAll: () => apiClient.getDomains(),
+        getAll: () => apiClient.getDomains(orgId),
         getOne: (id: number) => apiClient.getDomain(id),
         create: (data: any) => apiClient.createDomain(data),
         update: (id: number, data: any) => apiClient.updateDomain(id, data),
@@ -183,18 +178,21 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
   const { assetType, enabled = true, orgId, orgIds } = options
   const dispatch = useAppDispatch()
   
-  // Memoize selectedOrgIds to prevent unnecessary re-fetches when array reference changes but values are the same
-  // Use orgIds if provided, otherwise fall back to orgId (for backward compatibility)
+  // Memoize selectedOrgIds (numeric). Empty array = show all orgs (no organization_id in API).
   const selectedOrgIds = useMemo(() => {
     if (orgIds !== undefined) {
-      // If orgIds is an empty array, return undefined (show all)
       return orgIds.length > 0 ? orgIds : undefined
     }
-    return orgId ? [orgId] : undefined
+    if (orgId != null && orgId !== "") {
+      const n = Number(orgId)
+      return !Number.isNaN(n) ? [n] : undefined
+    }
+    return undefined
   }, [orgIds, orgId])
   
-  // Get cached data from Redux
+  // Get cached data from Redux (same org or same set of orgs = cache key match = use cache, no refetch)
   const cachedData = useAppSelector(selectAssets(assetType, selectedOrgIds))
+  const cachedTotal = useAppSelector(selectAssetsTotal(assetType, selectedOrgIds))
   const cachedLoading = useAppSelector(selectAssetsLoading(assetType, selectedOrgIds))
   const cachedError = useAppSelector(selectAssetsError(assetType, selectedOrgIds))
   const isCacheValid = useAppSelector(selectIsCacheValid(assetType, selectedOrgIds))
@@ -202,15 +200,22 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
   
   // Use Redux state as primary source, maintain local state for backward compatibility
   const [data, setData] = useState<T[] | null>(cachedData)
+  const [total, setTotal] = useState<number | null>(null)
   const [loading, setLoading] = useState<boolean>(cachedLoading)
   const [error, setError] = useState<string | null>(cachedError)
   
-  // Sync Redux state to local state
+  // Sync Redux state to local state. When cache key changes and we have no valid cache (cachedData null),
+  // clear local data/total so we don't show stale data for the previous org selection (e.g. switching to "All").
   useEffect(() => {
     if (cachedData !== null) {
       setData(cachedData)
+    } else {
+      setData(null)
     }
   }, [cachedData])
+  useEffect(() => {
+    setTotal(cachedTotal ?? null)
+  }, [cachedTotal])
   
   useEffect(() => {
     setLoading(cachedLoading)
@@ -220,77 +225,57 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     setError(cachedError)
   }, [cachedError])
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (force = false) => {
     if (!enabled) return
 
     // Check if we have valid cached data
-    if (isCacheValid && cachedData) {
+    if (!force && isCacheValid && cachedData) {
       return // Use cached data, no need to fetch
     }
 
     // Prevent duplicate concurrent requests using Redux state
-    if (isPending) {
+    if (!force && isPending) {
       return // Already fetching, skip
     }
     dispatch(setAssetsLoading({ assetType, loading: true, orgIds: selectedOrgIds }))
     dispatch(setAssetsError({ assetType, error: null, orgIds: selectedOrgIds }))
 
     try {
-      // Get API methods inside the callback to avoid dependency issues
-      const apiMethods = getApiMethods(assetType)
+      // Pass comma-separated org ids when filtering by orgs. Backend accepts organization_id query param.
+      const orgIdForApi =
+        selectedOrgIds && selectedOrgIds.length > 0
+          ? selectedOrgIds.map(String).join(",")
+          : undefined
+      const apiMethods = getApiMethods(assetType, orgIdForApi)
       const response = await apiMethods.getAll()
       
       if (response.error) {
         dispatch(setAssetsError({ assetType, error: response.error, orgIds: selectedOrgIds }))
-        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
+        setTotal(null)
       } else if (response.data) {
-        // Handle different response structures
+        // Capture total from API when present (paginated response)
+        const apiTotal = (response as { total?: number }).total
+
+        // Handle different response structures. Backend already filters by organization_id when we pass it.
         let rawData = response.data
-        
-        // If response.data is an object with a 'data' property, extract it
         if (typeof rawData === 'object' && rawData !== null && !Array.isArray(rawData) && 'data' in rawData) {
           rawData = (rawData as any).data
         }
-        
-        // Ensure we have an array
-        let filteredData = Array.isArray(rawData) ? rawData : []
-        
-        // Filter by orgIds if provided and we have data
-        // If selectedOrgIds is undefined or empty array, show all organizations
-        if (selectedOrgIds && selectedOrgIds.length > 0 && Array.isArray(filteredData) && filteredData.length > 0) {
-          filteredData = filteredData.filter((item: any) => {
-            // Collect all possible organization identifiers (any may be null; match if one matches)
-            const possibleIds: (string | number | null | undefined)[] = [
-              item.org_id,
-              item.organization_id,
-              item.organizationId,
-              item.organization?.id,
-              item.organization?.org_id,
-              item.organization?.organization_id,
-              item.organization?.organizationId,
-            ].filter((v) => v != null && v !== "")
+        const data = Array.isArray(rawData) ? rawData : []
+        const totalToCache = typeof apiTotal === 'number' ? apiTotal : (data.length > 0 ? data.length : null)
+        if (typeof apiTotal === 'number') setTotal(apiTotal)
+        else setTotal(totalToCache)
 
-            const normalizedItemIds = possibleIds.map((v) => String(v).toLowerCase().trim())
-
-            const matches = selectedOrgIds.some((selectedId) => {
-              const selectedIdStr = (selectedId ?? "").toString().toLowerCase().trim()
-              if (!selectedIdStr) return false
-              return normalizedItemIds.some((itemId) => itemId === selectedIdStr)
-            })
-
-            return matches
-          })
-        }
-        
-        // Update Redux cache
-        dispatch(setAssets({ assetType, data: filteredData, orgIds: selectedOrgIds }))
+        dispatch(setAssets({ assetType, data, total: totalToCache, orgIds: selectedOrgIds }))
       } else {
-        dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+        setTotal(null)
+        dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
       }
     } catch (err: any) {
       const errorMessage = err.message || "Failed to fetch assets"
       dispatch(setAssetsError({ assetType, error: errorMessage, orgIds: selectedOrgIds }))
-      dispatch(setAssets({ assetType, data: [], orgIds: selectedOrgIds }))
+      dispatch(setAssets({ assetType, data: [], total: null, orgIds: selectedOrgIds }))
     } finally {
       dispatch(setAssetsLoading({ assetType, loading: false, orgIds: selectedOrgIds }))
     }
@@ -318,9 +303,12 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
     try {
       // Get API methods inside the callback
       const apiMethods = getApiMethods(assetType)
-      // Add org_id if provided (use first orgId from orgIds if available, otherwise fall back to orgId)
-      const orgIdToUse = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : orgId
-      const dataWithOrg = orgIdToUse ? { ...createData, org_id: orgIdToUse } : createData
+      // Add organization_id if provided (numeric; backend expects organization_id)
+      const orgIdToUse = selectedOrgIds?.length ? selectedOrgIds[0] : (orgId != null && orgId !== "" ? Number(orgId) : undefined)
+      const dataWithOrg =
+        orgIdToUse != null && !Number.isNaN(orgIdToUse)
+          ? { ...createData, organization_id: orgIdToUse }
+          : createData
       
       const response = await apiMethods.create(dataWithOrg)
       
@@ -332,7 +320,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       if (response.data) {
         // Invalidate cache and refresh the list
         dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-        await fetchData()
+        await fetchData(true)
         return response.data as T
       }
 
@@ -362,7 +350,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
       if (response.data) {
         // Invalidate cache and refresh the list
         dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-        await fetchData()
+        await fetchData(true)
         return response.data as T
       }
 
@@ -391,7 +379,7 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
       // Invalidate cache and refresh the list
       dispatch(invalidateCache({ assetType, orgIds: selectedOrgIds }))
-      await fetchData()
+      await fetchData(true)
       return true
     } catch (err: any) {
       setError(err.message || "Failed to delete asset")
@@ -430,9 +418,10 @@ export function useAssets<T = any>(options: UseAssetsOptions): UseAssetsReturn<T
 
   return {
     data,
+    total,
     loading,
     error,
-    refetch: fetchData,
+    refetch: () => fetchData(true),
     create,
     update,
     remove,

@@ -1,8 +1,9 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
@@ -91,9 +92,13 @@ export type TimelineEvent = {
 export type Incident = {
   id: string
   findingId: string
+  tagTargetIds?: string[]
   title: string
   summary: string
   url: string
+  platformSource: string
+  platformSourceLabel?: string
+  platformSourceIconUrl?: string
   organizationId: string
   organizationName: string
   severity: "Critical" | "High" | "Medium" | "Low"
@@ -101,6 +106,7 @@ export type Incident = {
   type: string
   tags: string[]
   source: string
+  mttr: string
   added: string
   modified: string
   screenshots: string[]
@@ -109,72 +115,446 @@ export type Incident = {
   timeline: TimelineEvent[]
 }
 
-export function useThreats() {
+export type UseThreatsOptions = {
+  enableUnscopedAllOrganizations?: boolean
+  allOrganizationsQueryParams?: Record<string, string>
+}
+
+const THREATS_CACHE_STORAGE_KEY = "cubex.threats-cache.v2"
+const THREATS_CACHE_TTL_MS = 5 * 60 * 1000
+const THREAT_TAG_OVERRIDES_STORAGE_KEY = "cubex.threats-tag-overrides.v1"
+const THREAT_TAG_OVERRIDE_TTL_MS = 5 * 60 * 1000
+
+type ThreatsCacheEntry = {
+  key: string
+  timestamp: number
+  incidents: Incident[]
+}
+
+type ThreatTagOverrideEntry = {
+  tags: string[]
+  timestamp: number
+}
+
+type ThreatTagOverrides = Record<string, ThreatTagOverrideEntry>
+
+function getThreatsCacheKey(orgIds: string[]): string {
+  return orgIds.slice().sort().join(",")
+}
+
+function readThreatsCache(cacheKey: string): Incident[] | null {
+  if (typeof window === "undefined" || !cacheKey) return null
+
+  try {
+    const raw = window.localStorage.getItem(THREATS_CACHE_STORAGE_KEY)
+    if (!raw) return null
+
+    const parsed = JSON.parse(raw) as Partial<ThreatsCacheEntry>
+    if (!parsed || parsed.key !== cacheKey || !Array.isArray(parsed.incidents) || typeof parsed.timestamp !== "number") {
+      return null
+    }
+
+    if (Date.now() - parsed.timestamp > THREATS_CACHE_TTL_MS) {
+      window.localStorage.removeItem(THREATS_CACHE_STORAGE_KEY)
+      return null
+    }
+
+    return parsed.incidents as Incident[]
+  } catch {
+    return null
+  }
+}
+
+function writeThreatsCache(cacheKey: string, incidents: Incident[]): void {
+  if (typeof window === "undefined" || !cacheKey) return
+
+  try {
+    const entry: ThreatsCacheEntry = {
+      key: cacheKey,
+      timestamp: Date.now(),
+      incidents,
+    }
+    window.localStorage.setItem(THREATS_CACHE_STORAGE_KEY, JSON.stringify(entry))
+  } catch {
+    // Ignore cache write failures (e.g. storage quota) and keep live fetch behavior.
+  }
+}
+
+function normalizeIncidentTags(tags: string[] | undefined | null): string[] {
+  return Array.from(
+    new Set(
+      (tags || [])
+        .map((tag) => String(tag || "").trim())
+        .filter((tag) => tag.length > 0),
+    ),
+  )
+}
+
+function areIncidentTagsEqual(left: string[] | undefined | null, right: string[] | undefined | null): boolean {
+  const leftNormalized = normalizeIncidentTags(left).map((tag) => tag.toLowerCase()).sort()
+  const rightNormalized = normalizeIncidentTags(right).map((tag) => tag.toLowerCase()).sort()
+  if (leftNormalized.length !== rightNormalized.length) return false
+  return leftNormalized.every((tag, index) => tag === rightNormalized[index])
+}
+
+function readThreatTagOverrides(): ThreatTagOverrides {
+  if (typeof window === "undefined") return {}
+
+  try {
+    const raw = window.localStorage.getItem(THREAT_TAG_OVERRIDES_STORAGE_KEY)
+    if (!raw) return {}
+
+    const parsed = JSON.parse(raw) as Record<string, Partial<ThreatTagOverrideEntry>>
+    const now = Date.now()
+    const nextOverrides: ThreatTagOverrides = {}
+
+    Object.entries(parsed || {}).forEach(([incidentId, override]) => {
+      const normalizedIncidentId = String(incidentId || "").trim()
+      const timestamp = Number(override?.timestamp)
+      if (!normalizedIncidentId || !Number.isFinite(timestamp)) {
+        return
+      }
+      if (now - timestamp > THREAT_TAG_OVERRIDE_TTL_MS) {
+        return
+      }
+
+      nextOverrides[normalizedIncidentId] = {
+        tags: normalizeIncidentTags(Array.isArray(override?.tags) ? override.tags : []),
+        timestamp,
+      }
+    })
+
+    return nextOverrides
+  } catch {
+    return {}
+  }
+}
+
+function writeThreatTagOverrides(overrides: ThreatTagOverrides): void {
+  if (typeof window === "undefined") return
+
+  try {
+    if (Object.keys(overrides).length === 0) {
+      window.localStorage.removeItem(THREAT_TAG_OVERRIDES_STORAGE_KEY)
+      return
+    }
+
+    window.localStorage.setItem(THREAT_TAG_OVERRIDES_STORAGE_KEY, JSON.stringify(overrides))
+  } catch {
+    // Ignore override write failures and keep live behavior.
+  }
+}
+
+function applyThreatTagOverrides(incidents: Incident[]): Incident[] {
+  const overrides = readThreatTagOverrides()
+  const overrideEntries = Object.entries(overrides)
+  if (overrideEntries.length === 0 || incidents.length === 0) {
+    return incidents
+  }
+
+  let didApply = false
+  let didPrune = false
+  const nextIncidents = incidents.map((incident) => {
+    const override = overrides[incident.id]
+    if (!override) {
+      return incident
+    }
+
+    const normalizedOverrideTags = normalizeIncidentTags(override.tags)
+    if (areIncidentTagsEqual(incident.tags, normalizedOverrideTags)) {
+      delete overrides[incident.id]
+      didPrune = true
+      return incident
+    }
+
+    didApply = true
+    return {
+      ...incident,
+      tags: normalizedOverrideTags,
+    }
+  })
+
+  if (didPrune) {
+    writeThreatTagOverrides(overrides)
+  }
+
+  return didApply ? nextIncidents : incidents
+}
+
+function extractPaginatedThreats<T>(response: { data?: T[] | { data?: T[]; total?: number }; total?: number }) {
+  const items = extractArrayData(response as { data?: T[] })
+  const wrappedTotal =
+    response.data && typeof response.data === "object" && !Array.isArray(response.data)
+      ? Number((response.data as { total?: number }).total)
+      : NaN
+  const directTotal = Number(response.total)
+  const total = Number.isFinite(directTotal)
+    ? directTotal
+    : Number.isFinite(wrappedTotal)
+      ? wrappedTotal
+      : items.length
+
+  return { items, total }
+}
+
+function normalizeDetectionSource(value?: string | null): "CyberCube" | "Member Submitted" {
+  return value === "Member" || value === "Member submitted" || value === "Member Submitted"
+    ? "Member Submitted"
+    : "CyberCube"
+}
+
+function buildAllOrganizationsThreatsEndpoint(params: {
+  page: number
+  limit: number
+  queryParams?: Record<string, string>
+  cacheBust?: string | null
+}) {
+  const searchParams = new URLSearchParams()
+  searchParams.set("page", String(params.page))
+  searchParams.set("limit", String(params.limit))
+  searchParams.set("status", "APPROVED")
+
+  Object.entries(params.queryParams ?? {}).forEach(([key, value]) => {
+    const normalizedValue = typeof value === "string" ? value.trim() : ""
+    if (normalizedValue) {
+      searchParams.set(key, normalizedValue)
+    }
+  })
+
+  if (params.cacheBust) {
+    searchParams.set("_", params.cacheBust)
+  }
+
+  return `/organizations/threats?${searchParams.toString()}`
+}
+
+export function useThreats(hookOptions?: UseThreatsOptions) {
   const { organizations } = useOrganizations()
-  const { selectedOrganizations } = useThreatHubUI()
+  const { selectedOrganizations, hasHydratedSelectedOrganizations } = useThreatHubUI()
+  const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
   const [incidents, setIncidents] = useState<Incident[]>([])
+  const [totalItems, setTotalItems] = useState(0)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fetchingRef = useRef(false)
+  const latestRequestIdRef = useRef(0)
+  const inFlightScopeKeyRef = useRef<string | null>(null)
+  const previousScopeKeyRef = useRef("")
+  const isAllOrganizationsMode = selectedOrganizations.length === 0
+  const shouldUseUnscopedAllOrganizations =
+    hookOptions?.enableUnscopedAllOrganizations === true && isAllOrganizationsMode && isInternalUser
+  const effectiveOrgIdsToFetch = useMemo(() => {
+    if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
+      return []
+    }
+
+    if (selectedOrganizations.length > 0) {
+      return getOrgIdsToFetch(organizations, selectedOrganizations)
+    }
+
+    if (hookOptions?.enableUnscopedAllOrganizations === true && !isInternalUser) {
+      return organizations
+        .map((organization) => organization.id)
+        .filter((organizationId): organizationId is string => Boolean(organizationId))
+    }
+
+    return getOrgIdsToFetch(organizations, selectedOrganizations)
+  }, [
+    hasHydratedSelectedOrganizations,
+    hookOptions?.enableUnscopedAllOrganizations,
+    isInternalUser,
+    organizations,
+    selectedOrganizations,
+  ])
+
+  const currentScopeKey = useMemo(() => {
+    if (organizations.length === 0 || !hasHydratedSelectedOrganizations) {
+      return ""
+    }
+
+    if (hookOptions?.enableUnscopedAllOrganizations === true && isAllOrganizationsMode && isProfileLoading) {
+      return ""
+    }
+
+    if (shouldUseUnscopedAllOrganizations) {
+      const queryKey = JSON.stringify(hookOptions?.allOrganizationsQueryParams ?? {})
+      return `all:${queryKey}`
+    }
+
+    if (effectiveOrgIdsToFetch.length === 0) {
+      return ""
+    }
+
+    return `scoped:${getThreatsCacheKey(effectiveOrgIdsToFetch)}`
+  }, [
+    effectiveOrgIdsToFetch,
+    organizations,
+    hasHydratedSelectedOrganizations,
+    hookOptions?.allOrganizationsQueryParams,
+    hookOptions?.enableUnscopedAllOrganizations,
+    isAllOrganizationsMode,
+    isProfileLoading,
+    shouldUseUnscopedAllOrganizations,
+  ])
 
   // Fetch threats from API. Pass { bustCache: true } to skip cache (e.g. after user clicks Refresh).
-  const fetchThreats = useCallback(async (options?: { bustCache?: boolean }) => {
-    if (fetchingRef.current || organizations.length === 0) {
+  const fetchThreats = useCallback(async (fetchOptions?: { bustCache?: boolean }) => {
+    if (organizations.length === 0 || !hasHydratedSelectedOrganizations || !currentScopeKey) {
       if (process.env.NODE_ENV === 'development') {
-        console.log("[useThreats] fetchThreats skipped:", { fetchingRef: fetchingRef.current, orgsLength: organizations.length })
+        console.log("[useThreats] fetchThreats skipped:", {
+          orgsLength: organizations.length,
+          hasHydratedSelectedOrganizations,
+          currentScopeKey,
+        })
       }
       return
     }
-    
-    // Determine which organizations to fetch threats for
-    // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
-    const orgsToFetch = getOrgIdsToFetch(organizations, selectedOrganizations)
-    
-    if (orgsToFetch.length === 0) {
+
+    if (inFlightScopeKeyRef.current === currentScopeKey) {
       if (process.env.NODE_ENV === 'development') {
-        console.log("[useThreats] No organizations to fetch")
+        console.log("[useThreats] fetchThreats skipped for in-flight scope:", currentScopeKey)
       }
       return
     }
+
+    const requestId = latestRequestIdRef.current + 1
+    latestRequestIdRef.current = requestId
+    inFlightScopeKeyRef.current = currentScopeKey
     
-    if (process.env.NODE_ENV === 'development') {
-      console.log("[useThreats] fetchThreats called for orgs:", orgsToFetch)
-    }
-    fetchingRef.current = true
     setIsLoading(true)
     setError(null)
     
     try {
-      // Fetch threats for all selected organizations
-      const cacheBust = options?.bustCache ? `&_=${Date.now()}` : ""
-      const allThreatsPromises = orgsToFetch.map(async (orgId) => {
-        // Set current org ID for API client
-        apiClient.setCurrentOrgId(orgId)
-        
-        // Stable URL for normal load (allows client cache); add cacheBust only on explicit refetch
-        const endpoint = `/organizations/threats/${orgId}?status=APPROVED${cacheBust}`
-        if (process.env.NODE_ENV === 'development') {
-          console.log("[useThreats] Fetching from endpoint:", endpoint)
+      const cacheBust = fetchOptions?.bustCache ? String(Date.now()) : null
+      const scopedCacheBustSuffix = cacheBust ? `&_=${cacheBust}` : ""
+      let allThreats: any[] = []
+      let cacheKey: string | null = null
+
+      if (shouldUseUnscopedAllOrganizations) {
+        const limit = 100
+        const firstPageEndpoint = buildAllOrganizationsThreatsEndpoint({
+          page: 1,
+          limit,
+          queryParams: hookOptions?.allOrganizationsQueryParams,
+          cacheBust,
+        })
+        const firstPageResponse = await apiClient.get<any>(firstPageEndpoint, undefined, true)
+
+        if (firstPageResponse.error) {
+          throw new Error(firstPageResponse.error)
         }
-        const response = await apiClient.get<any[]>(endpoint, undefined, true) // skipOrgId = true since org is in path
-        
-        if (response.error) {
+
+        const { items: firstPageItems, total } = extractPaginatedThreats<any>(firstPageResponse)
+        const totalPages = Math.max(1, Math.ceil(total / limit))
+
+        if (process.env.NODE_ENV === 'development') {
+          console.log("[useThreats] Fetching all-org filtered threats:", {
+            total,
+            limit,
+            totalPages,
+            queryParams: hookOptions?.allOrganizationsQueryParams,
+          })
+        }
+
+        if (totalPages > 1) {
+          const remainingPageResponses = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, index) => index + 2).map(async (page) => {
+              const endpoint = buildAllOrganizationsThreatsEndpoint({
+                page,
+                limit,
+                queryParams: hookOptions?.allOrganizationsQueryParams,
+                cacheBust,
+              })
+              const response = await apiClient.get<any>(endpoint, undefined, true)
+
+              if (response.error) {
+                throw new Error(response.error)
+              }
+
+              return extractPaginatedThreats<any>(response).items
+            }),
+          )
+
+          allThreats = [firstPageItems, ...remainingPageResponses].flat()
+        } else {
+          allThreats = firstPageItems
+        }
+        if (latestRequestIdRef.current !== requestId) {
+          return
+        }
+        setTotalItems(total)
+      } else {
+        // Determine which organizations to fetch threats for
+        // For client users in all-org mode, mimic explicit multi-org selection
+        // by fetching each organization already available in their scoped org list.
+        const orgsToFetch = effectiveOrgIdsToFetch
+        cacheKey = getThreatsCacheKey(orgsToFetch)
+
+        if (orgsToFetch.length === 0) {
           if (process.env.NODE_ENV === 'development') {
-            console.warn(`[useThreats] Error fetching threats for org ${orgId}:`, response.error)
+            console.log("[useThreats] No organizations to fetch")
           }
-          return []
+          return
         }
-        
-        const threatsList = extractArrayData(response)
+
         if (process.env.NODE_ENV === 'development') {
-          console.log(`[useThreats] Extracted ${threatsList.length} threats for org ${orgId}`)
+          console.log("[useThreats] fetchThreats called for orgs:", orgsToFetch)
         }
-        return threatsList
-      })
-      
-      // Wait for all requests to complete
-      const allThreatsArrays = await Promise.all(allThreatsPromises)
-      const allThreats = allThreatsArrays.flat()
+
+        const allThreatsPromises = orgsToFetch.map(async (orgId) => {
+          apiClient.setCurrentOrgId(orgId)
+
+          const limit = 100
+          const firstPageEndpoint = `/organizations/threats/${orgId}?status=APPROVED&page=1&limit=${limit}${scopedCacheBustSuffix}`
+          if (process.env.NODE_ENV === 'development') {
+            console.log("[useThreats] Fetching from endpoint:", firstPageEndpoint)
+          }
+          const response = await apiClient.get<any>(firstPageEndpoint, undefined, true) // skipOrgId = true since org is in path
+
+          if (response.error) {
+            if (process.env.NODE_ENV === 'development') {
+              console.warn(`[useThreats] Error fetching threats for org ${orgId}:`, response.error)
+            }
+            return []
+          }
+
+          const { items: firstPageItems, total } = extractPaginatedThreats<any>(response)
+          const totalPages = Math.max(1, Math.ceil(total / limit))
+
+          if (totalPages === 1) {
+            if (process.env.NODE_ENV === 'development') {
+              console.log(`[useThreats] Extracted ${firstPageItems.length} threats for org ${orgId}`)
+            }
+            return firstPageItems
+          }
+
+          const remainingPageResponses = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, index) => index + 2).map(async (page) => {
+              const endpoint = `/organizations/threats/${orgId}?status=APPROVED&page=${page}&limit=${limit}${scopedCacheBustSuffix}`
+              const nextResponse = await apiClient.get<any>(endpoint, undefined, true)
+
+              if (nextResponse.error) {
+                throw new Error(nextResponse.error)
+              }
+
+              return extractPaginatedThreats<any>(nextResponse).items
+            }),
+          )
+
+          const threatsList = [firstPageItems, ...remainingPageResponses].flat()
+          if (process.env.NODE_ENV === 'development') {
+            console.log(`[useThreats] Extracted ${threatsList.length} threats for org ${orgId}`)
+          }
+          return threatsList
+        })
+
+        const allThreatsArrays = await Promise.all(allThreatsPromises)
+        allThreats = allThreatsArrays.flat()
+        if (latestRequestIdRef.current !== requestId) {
+          return
+        }
+        setTotalItems(allThreats.length)
+      }
+
       if (process.env.NODE_ENV === 'development') {
         console.log("[useThreats] Total threats fetched:", allThreats.length)
       }
@@ -236,12 +616,52 @@ export function useThreats() {
         const rawFindingId = threat.findingId || threat.id || fallbackFindingId
         const safeFindingId = String(rawFindingId)
         
+        const resolvedIncidentId = String(threat.incidentId || threat.id || fallbackId)
+        const rawTagCandidates = [
+          resolvedIncidentId,
+          safeFindingId,
+          threat.incidentId != null ? String(threat.incidentId) : null,
+          threat.findingId != null ? String(threat.findingId) : null,
+          threat.id != null ? String(threat.id) : null,
+          threat.incident_id != null ? String(threat.incident_id) : null,
+          threat.finding_id != null ? String(threat.finding_id) : null,
+          threat.incidentUUID != null ? String(threat.incidentUUID) : null,
+          threat.incidentUuid != null ? String(threat.incidentUuid) : null,
+          threat.uuid != null ? String(threat.uuid) : null,
+          threat.threatId != null ? String(threat.threatId) : null,
+          threat.threat_id != null ? String(threat.threat_id) : null,
+          threat.recordId != null ? String(threat.recordId) : null,
+          threat.incident?.id != null ? String(threat.incident.id) : null,
+          threat.finding?.id != null ? String(threat.finding.id) : null,
+        ]
+          .filter((value): value is string => Boolean(value && String(value).trim().length > 0))
+          .flatMap((value) => {
+            const normalized = value.trim()
+            const stripped = normalized.replace(/^(INC-|FND-)/i, "")
+            return stripped && stripped !== normalized ? [normalized, stripped] : [normalized]
+          })
+        const tagTargetIds = Array.from(new Set(rawTagCandidates))
+
         return {
-          id: String(threat.incidentId || threat.id || fallbackId),
+          id: resolvedIncidentId,
           findingId: safeFindingId,
+          tagTargetIds,
           title: threat.title || threat.type || "Threat",
           summary: threat.description || threat.summary || "No description available",
           url: resolveThreatUrl(threat) || threat.url || "",
+          platformSource: String(threat.platformSource || threat.platform_source || threat.platform || "unknown"),
+          platformSourceLabel:
+            typeof threat.platformSourceLabel === "string"
+              ? threat.platformSourceLabel
+              : typeof threat.platform_source_label === "string"
+                ? threat.platform_source_label
+                : undefined,
+          platformSourceIconUrl:
+            typeof threat.platformSourceIconUrl === "string"
+              ? threat.platformSourceIconUrl
+              : typeof threat.platform_source_icon_url === "string"
+                ? threat.platform_source_icon_url
+                : undefined,
           organizationId: finalOrgId,
           organizationName: orgName,
           severity: normalizeSeverity(threat.severity || "Medium"),
@@ -254,7 +674,11 @@ export function useThreats() {
           )
             .filter((t: any) => typeof t === "string" && t.trim().length > 0)
             .map((t: string) => t.trim()),
-          source: threat.source || "System",
+          source: normalizeDetectionSource(threat.reportedBy),
+          mttr:
+            threat.mttr != null && String(threat.mttr).trim().length > 0
+              ? String(threat.mttr).trim()
+              : "-",
           added: displayDate,
           modified: modifiedAtDate,
           screenshots: screenshots,
@@ -267,16 +691,107 @@ export function useThreats() {
       if (process.env.NODE_ENV === 'development') {
         console.log("[useThreats] Transformed incidents:", transformedIncidents.length)
       }
-      setIncidents(transformedIncidents)
+      if (latestRequestIdRef.current !== requestId) {
+        return
+      }
+      const incidentsWithTagOverrides = applyThreatTagOverrides(transformedIncidents)
+      setIncidents(incidentsWithTagOverrides)
+      if (cacheKey) {
+        writeThreatsCache(cacheKey, incidentsWithTagOverrides)
+      }
     } catch (err: any) {
+      if (latestRequestIdRef.current !== requestId) {
+        return
+      }
       console.error("Error fetching threats:", err)
       setError(err.message || "Failed to fetch threats")
       setIncidents([])
+      setTotalItems(0)
     } finally {
-      setIsLoading(false)
-      fetchingRef.current = false
+      if (latestRequestIdRef.current === requestId) {
+        setIsLoading(false)
+      }
+      if (inFlightScopeKeyRef.current === currentScopeKey) {
+        inFlightScopeKeyRef.current = null
+      }
     }
-  }, [selectedOrganizations, organizations])
+  }, [
+    currentScopeKey,
+    effectiveOrgIdsToFetch,
+    organizations,
+    hasHydratedSelectedOrganizations,
+    shouldUseUnscopedAllOrganizations,
+    hookOptions?.allOrganizationsQueryParams,
+  ])
+
+  const applyLocalTagOverrides = useCallback((tagUpdates: Record<string, string[]>) => {
+    const normalizedEntries = Array.from(
+      new Map(
+        Object.entries(tagUpdates || {}).flatMap(([incidentId, tags]) => {
+          const normalizedIncidentId = String(incidentId || "").trim()
+          if (!normalizedIncidentId) {
+            return []
+          }
+
+          return [[normalizedIncidentId, normalizeIncidentTags(tags)]]
+        }),
+      ).entries(),
+    )
+
+    if (normalizedEntries.length === 0) {
+      return
+    }
+
+    const now = Date.now()
+    const nextOverrides = readThreatTagOverrides()
+    normalizedEntries.forEach(([incidentId, tags]) => {
+      nextOverrides[incidentId] = { tags, timestamp: now }
+    })
+    writeThreatTagOverrides(nextOverrides)
+
+    const cacheKey =
+      !shouldUseUnscopedAllOrganizations && effectiveOrgIdsToFetch.length > 0
+        ? getThreatsCacheKey(effectiveOrgIdsToFetch)
+        : null
+
+    setIncidents((prev) => {
+      let didChange = false
+      const nextIncidents = prev.map((incident) => {
+        const updatedTags = normalizedEntries.find(([incidentId]) => incidentId === incident.id)?.[1]
+        if (!updatedTags || areIncidentTagsEqual(incident.tags, updatedTags)) {
+          return incident
+        }
+
+        didChange = true
+        return {
+          ...incident,
+          tags: updatedTags,
+        }
+      })
+
+      if (didChange && cacheKey) {
+        writeThreatsCache(cacheKey, nextIncidents)
+      }
+
+      return didChange ? nextIncidents : prev
+    })
+  }, [effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
+
+  useEffect(() => {
+    if (!currentScopeKey) {
+      return
+    }
+
+    if (previousScopeKeyRef.current === currentScopeKey) {
+      return
+    }
+
+    previousScopeKeyRef.current = currentScopeKey
+    setIncidents([])
+    setTotalItems(0)
+    setError(null)
+    setIsLoading(true)
+  }, [currentScopeKey])
 
   // Merge promoted incidents
   useEffect(() => {
@@ -300,27 +815,59 @@ export function useThreats() {
     }
   }, [])
 
-  // Fetch threats when organization is selected or organizations are loaded.
-  // No delay: selectedOrganizations is already synced from localStorage in useThreatHubUI.
+  // Hydrate recent threats from a small local cache so dashboard and Threats Hub can
+  // paint quickly on first load / hard refresh, then refresh in the background.
+  useEffect(() => {
+    if (organizations.length === 0 || !hasHydratedSelectedOrganizations) {
+      return
+    }
+
+    if (shouldUseUnscopedAllOrganizations) {
+      return
+    }
+
+    const cacheKey = getThreatsCacheKey(effectiveOrgIdsToFetch)
+    const cachedIncidents = readThreatsCache(cacheKey)
+
+    if (cachedIncidents && cachedIncidents.length > 0) {
+      const incidentsWithTagOverrides = applyThreatTagOverrides(cachedIncidents)
+      setIncidents(incidentsWithTagOverrides)
+      setTotalItems(incidentsWithTagOverrides.length)
+      if (incidentsWithTagOverrides !== cachedIncidents) {
+        writeThreatsCache(cacheKey, incidentsWithTagOverrides)
+      }
+    }
+  }, [effectiveOrgIdsToFetch, organizations, hasHydratedSelectedOrganizations, shouldUseUnscopedAllOrganizations, currentScopeKey])
+
+  // Fetch threats only after organizations are ready and the Threat Hub org selection
+  // has finished hydrating from localStorage. This prevents refresh-time fetches from
+  // running with an empty selection before the real selected orgs are restored.
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
-      console.log("[useThreats] useEffect triggered:", { orgsLength: organizations.length, selectedOrgs: selectedOrganizations })
+      console.log("[useThreats] useEffect triggered:", {
+        orgsLength: organizations.length,
+        selectedOrgs: selectedOrganizations,
+        hasHydratedSelectedOrganizations,
+        currentScopeKey,
+      })
     }
-    if (organizations.length > 0) {
+    if (organizations.length > 0 && hasHydratedSelectedOrganizations && currentScopeKey) {
       fetchThreats()
     } else {
       if (process.env.NODE_ENV === 'development') {
-        console.log("[useThreats] Not fetching - organizations not loaded yet")
+        console.log("[useThreats] Not fetching - organizations or Threat Hub selection not ready yet")
       }
     }
-  }, [selectedOrganizations, organizations.length, fetchThreats])
+  }, [selectedOrganizations, organizations.length, hasHydratedSelectedOrganizations, currentScopeKey, fetchThreats])
 
   const refetch = useCallback(() => fetchThreats({ bustCache: true }), [fetchThreats])
 
   return {
     incidents,
+    totalItems,
     isLoading,
     error,
     refetch,
+    applyLocalTagOverrides,
   }
 }

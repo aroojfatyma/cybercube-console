@@ -22,10 +22,11 @@ const severityColor: Record<string, string> = {
 type LatestIncidentsProps = {
   incidents: LatestIncidentItem[]
   viewAllHref: string
-  baseLinkParams: { orgIds?: string[]; from?: string; to?: string }
+  baseLinkParams: { orgIds?: Array<string | number>; from?: string; to?: string }
+  isLoading?: boolean
 }
 
-export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: LatestIncidentsProps) {
+export function LatestIncidents({ incidents, viewAllHref, baseLinkParams, isLoading = false }: LatestIncidentsProps) {
   const router = useRouter()
 
   return (
@@ -36,8 +37,14 @@ export function LatestIncidents({ incidents, viewAllHref, baseLinkParams }: Late
       </div>
 
       <div className="space-y-2 flex-1">
-        {incidents.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-4">No recent incidents</p>
+        {isLoading ? (
+          <div className="flex h-full min-h-[180px] items-center justify-center">
+            <div className="h-6 w-6 rounded-full border-2 border-primary/50 border-t-primary animate-spin" />
+          </div>
+        ) : incidents.length === 0 ? (
+          <div className="flex h-full min-h-[180px] items-center justify-center text-center">
+            <p className="text-sm text-muted-foreground">No recent incidents</p>
+          </div>
         ) : (
           incidents.map((incident) => (
             <div

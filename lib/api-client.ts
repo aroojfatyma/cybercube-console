@@ -4,22 +4,115 @@
  */
 
 import { getApiUrl } from './api-config'
+import {
+  buildLoginRedirectUrl,
+  shouldTreatUnauthorizedAsSubscriptionExpired,
+} from '@/lib/auth-access-messages'
+import type {
+  OrganizationSecurityScoreHistoryPoint,
+  TprmDashboardResponse,
+  TprmOrganizationVendor,
+  TprmVendorDetailsResponse,
+  TprmVendorRequest,
+} from './tprm-types'
+import {
+  normalizeTprmDashboard,
+  normalizeTprmOrganizationVendor,
+  normalizeTprmOrganizationVendorList,
+  normalizeTprmVendorDetails,
+  normalizeTprmVendorRequest,
+  normalizeTprmVendorRequestList,
+} from './tprm-normalize'
 import { store } from '@/store'
 import { setToken, clearAuth } from '@/store/slices/authSlice'
-import { setPendingRequest, removePendingRequest, selectIsPending, selectCachedData, selectIsCacheStale, setCache } from '@/store/slices/apiCacheSlice'
+import {
+  setPendingRequest,
+  removePendingRequest,
+  selectIsPending,
+  selectCachedData,
+  selectIsCacheStale,
+  setCache,
+  clearCacheByPattern,
+} from '@/store/slices/apiCacheSlice'
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
+import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 
 // Store promises outside of Redux (non-serializable)
 // This Map is used for request deduplication
 const pendingRequestPromises = new Map<string, Promise<any>>()
 const refreshPromises = new Map<string, Promise<any>>() // Background refresh promises
 
+/** Drop Redux GET cache for TPRM after writes so the next read always misses (belt-and-suspenders with NO_CACHE). */
+function invalidateTprmApiCache(): void {
+  try {
+    store.dispatch(clearCacheByPattern({ pattern: 'tprm' }))
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * drp-be `/tprm` accepts multiple client org ids as either:
+ * - comma in one value: `clientOrganizationId=1%2C2`, or
+ * - repeated keys (the `&` between pairs): `clientOrganizationId=1&clientOrganizationId=2`
+ *
+ * Controllers use `split(',')` on each string and flatten arrays (`tprm.controller.ts`, `TprmDashboardGetQueryDto`).
+ * We use `append` so the wire format matches the repeated-key branch.
+ */
+function appendTprmClientOrganizationQuery(params: URLSearchParams, ids: number[]): void {
+  const seen = new Set<number>()
+  for (const id of ids) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('clientOrganizationId', String(id))
+    }
+  }
+}
+
+/** Repeated `vendorIds` matches drp-be TprmDashboardGetQueryDto (comma-separated also accepted server-side). */
+function appendTprmVendorIdsQuery(params: URLSearchParams, vendorIds: number[]): void {
+  const seen = new Set<number>()
+  for (const id of vendorIds) {
+    if (Number.isInteger(id) && id >= 1 && !seen.has(id)) {
+      seen.add(id)
+      params.append('vendorIds', String(id))
+    }
+  }
+}
+
+/** drp-be requires `startDate` (ISO 8601 date); default = 90 days ago UTC (YYYY-MM-DD). */
+function defaultTprmDashboardStartDate(): string {
+  const d = new Date()
+  d.setUTCDate(d.getUTCDate() - 90)
+  return d.toISOString().slice(0, 10)
+}
+
 export interface ApiResponse<T = any> {
   data?: T
+  /** Total count from paginated API (for asset list endpoints) */
+  total?: number
   error?: string
   message?: string
   status?: number
+}
+
+/** Paginated response shape from drp-be CubeSight asset list endpoints (cs-domains, cs-hostnames, etc.) */
+export interface PaginatedAssetsResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+}
+
+export interface PaginatedApiResponse<T = any> {
+  data: T[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  hasNext: boolean
+  hasPrevious: boolean
 }
 
 // Performance optimization constants
@@ -126,6 +219,13 @@ class ApiClient {
       const [path, queryString] = endpoint.split('?')
       const query = queryString ? `?${queryString}` : ''
       
+      if (path === '/auth/send-otp') {
+        return `/api/auth/send-otp${query}`
+      }
+      if (path === '/auth/verify-otp') {
+        return `/api/auth/verify-otp${query}`
+      }
+
       // Special handling for auth endpoints - route to specific API routes
       if (path.startsWith('/auth/login') || path.startsWith('/auth/totp')) {
         if (path === '/auth/login/totp') {
@@ -190,7 +290,7 @@ class ApiClient {
         return `/api/invites${invitePath}${query}`
       }
       
-      // Cubex identifiers & VVIP profiles – route to Next.js API (Neon hz_cubex_* tables)
+      // CubeX – same URLs as before: /api/cubex/... on this origin; app route proxies to drp-be /cubex/...
       if (path.startsWith('/cubex/')) {
         return `/api${path}${query}`
       }
@@ -223,8 +323,19 @@ class ApiClient {
     return text ? { message: text } : {}
   }
 
-  private handleUnauthorizedRedirect(): void {
+  private isPublicAuthRoute(): boolean {
+    if (typeof window === 'undefined') return false
+    const path = window.location.pathname
+    return path.startsWith('/login') || path.startsWith('/complete-invite')
+  }
+
+  private handleUnauthorizedRedirect(errorPayload?: unknown): void {
     if (typeof window === 'undefined' || this.isRedirectingToLogin) {
+      return
+    }
+
+    // Invite onboarding uses short-lived tokens; let the page handle 401s locally.
+    if (this.isPublicAuthRoute()) {
       return
     }
 
@@ -233,6 +344,7 @@ class ApiClient {
     try {
       // Clear Redux auth state
       store.dispatch(clearAuth())
+      store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
       
       this.removeAuthToken()
       localStorage.removeItem('cybercube_user')
@@ -250,9 +362,14 @@ class ApiClient {
       return
     }
 
-    // Redirect to login with session expired flag to prevent redirect loop
     const currentPath = window.location.pathname + window.location.search
-    window.location.href = `/login?sessionExpired=true&redirect=${encodeURIComponent(currentPath)}`
+    const reason = shouldTreatUnauthorizedAsSubscriptionExpired(errorPayload)
+      ? 'subscriptionExpired'
+      : 'sessionExpired'
+    window.location.href = buildLoginRedirectUrl({
+      reason,
+      redirectPath: currentPath,
+    })
   }
 
   // Retry mechanism with exponential backoff
@@ -297,19 +414,26 @@ class ApiClient {
             errorMessage = `HTTP ${response.status}: ${response.statusText}`
           }
 
+          const rawMessage = Array.isArray(data?.message) ? data.message.join('. ') : data?.message
+          const friendlyError = formatUserFacingErrorMessage(errorMessage)
+          const friendlyMessage =
+            typeof rawMessage === 'string'
+              ? formatUserFacingErrorMessage(rawMessage)
+              : rawMessage
+
           if (response.status === 401) {
-            this.handleUnauthorizedRedirect()
+            this.handleUnauthorizedRedirect(data)
             return {
-              error: errorMessage,
-              message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
+              error: friendlyError,
+              message: friendlyMessage,
               status: response.status,
               data,
             }
           }
 
           return {
-            error: errorMessage,
-            message: Array.isArray(data?.message) ? data.message.join('. ') : data?.message,
+            error: friendlyError,
+            message: friendlyMessage,
             status: response.status,
             data,
           }
@@ -390,7 +514,7 @@ class ApiClient {
     }
 
     // Handle organization ID (opt-in when skipOrgId=false)
-    // Skip org_id for auth-related endpoints
+    // Skip organization_id for auth-related endpoints
     const isAuthEndpoint = endpoint.startsWith('/auth/') || 
                            endpoint.startsWith('/api/auth/') ||
                            endpoint.startsWith('/api/login') ||
@@ -398,80 +522,81 @@ class ApiClient {
                            endpoint.includes('/auth/totp')
     
     const shouldSkipOrgId = skipOrgId || isAuthEndpoint
-    const orgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    const rawOrgId = shouldSkipOrgId ? null : this.getCurrentOrgId()
+    // Backend expects organization_id as numeric id only (not org_id string). Only use when value is numeric.
+    const orgId = rawOrgId != null && /^\d+$/.test(String(rawOrgId).trim()) ? String(rawOrgId).trim() : null
 
-    // Add org_id to query parameters for GET requests
-    // Skip org_id for organizations endpoints (to get all organizations)
+    // Add organization_id to query parameters for GET requests
     const isOrganizationsEndpoint = endpoint === '/organizations' || 
                                     endpoint.startsWith('/organizations/') ||
                                     url.includes('/organizations') && !url.includes('/organizations/threats') && !url.includes('/organizations/incidents')
-    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint) {
+    const isNotificationsEndpoint = endpoint.startsWith('/notifications')
+    if (orgId && (method === 'GET' || !method) && !isOrganizationsEndpoint && !isNotificationsEndpoint) {
       const separator = url.includes('?') ? '&' : '?'
-      url = `${url}${separator}org_id=${encodeURIComponent(orgId)}`
+      url = `${url}${separator}organization_id=${encodeURIComponent(orgId)}`
     }
     
     // Create cache key for request deduplication (only for GET requests)
     // Do this AFTER URL is fully constructed with query params
     const cacheKey = method === 'GET' ? `${method}:${url}` : null
-    
-    // Check for pending request (deduplication)
+    const endpointForCachePolicy = cacheKey ? cacheKey.split('?')[0].replace(/^GET:/, '') : ''
+    const skipClientResponseCache =
+      cacheKey != null && getCacheDuration(endpointForCachePolicy) === 0
+
+    // Check for pending request (deduplication) — always for GET
     if (cacheKey) {
-      // Check if there's already a pending promise (outside Redux)
       const existingPromise = pendingRequestPromises.get(cacheKey)
       if (existingPromise) {
-        // Return existing pending request
         return existingPromise
       }
-      
-      // Check for cached data
-      const cachedData = selectCachedData(cacheKey)(store.getState())
-      
-      if (cachedData) {
-        // Check if stale and trigger background refresh (stale-while-revalidate)
-        const isStale = selectIsCacheStale(cacheKey)(store.getState())
-        
-        if (isStale && !refreshPromises.has(cacheKey)) {
-          // Start background refresh without blocking
-          const refreshPromise = this.requestWithRetry<T>(
-            url,
-            {
-              ...options,
-              headers,
-              body,
-            },
-            MAX_RETRIES
-          ).then((response) => {
-            if (response.data && !response.error) {
-              store.dispatch(setCache({ key: cacheKey, data: response.data }))
-            }
-            refreshPromises.delete(cacheKey)
-          }).catch(() => {
-            refreshPromises.delete(cacheKey)
-          })
-          
-          refreshPromises.set(cacheKey, refreshPromise)
+
+      // Redux response cache (skipped for NO_CACHE endpoints e.g. TPRM)
+      if (!skipClientResponseCache) {
+        const cachedData = selectCachedData(cacheKey)(store.getState())
+
+        if (cachedData) {
+          const isStale = selectIsCacheStale(cacheKey)(store.getState())
+
+          if (isStale && !refreshPromises.has(cacheKey)) {
+            const refreshPromise = this.requestWithRetry<T>(
+              url,
+              {
+                ...options,
+                headers,
+                body,
+              },
+              MAX_RETRIES,
+            )
+              .then((response) => {
+                if (response.data && !response.error) {
+                  store.dispatch(setCache({ key: cacheKey, data: response.data }))
+                }
+                refreshPromises.delete(cacheKey)
+              })
+              .catch(() => {
+                refreshPromises.delete(cacheKey)
+              })
+
+            refreshPromises.set(cacheKey, refreshPromise)
+          }
+
+          return { data: cachedData, status: 200 }
         }
-        
-        // Return cached data immediately (even if stale)
-        return { data: cachedData, status: 200 }
       }
     }
 
-    // Add org_id to request body for POST, PUT, PATCH requests
-    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+    // Add organization_id to request body (numeric id only; do not use org_id string)
+    if (orgId && body && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
       try {
         const bodyObj = typeof body === 'string' ? JSON.parse(body) : body
-        // Only add org_id if not already present
-        if (!bodyObj.org_id && !bodyObj.organizationId && !bodyObj.organization_id) {
-          body = JSON.stringify({ ...bodyObj, org_id: orgId })
+        if (!bodyObj.organization_id && !bodyObj.organizationId && !bodyObj.org_id) {
+          body = JSON.stringify({ ...bodyObj, organization_id: Number(orgId) || orgId })
         }
       } catch (error) {
-        // If body is not JSON, create new body with org_id
-        body = JSON.stringify({ org_id: orgId })
+        body = JSON.stringify({ organization_id: Number(orgId) || orgId })
       }
-    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
-      // If no body exists, create one with org_id
-      body = JSON.stringify({ org_id: orgId })
+    } else if (orgId && (method === 'POST' || method === 'PUT' || method === 'PATCH') && !isNotificationsEndpoint) {
+      body = JSON.stringify({ organization_id: Number(orgId) || orgId })
     }
 
     // Create the request with retry logic
@@ -496,7 +621,11 @@ class ApiClient {
       // Clean up and cache result when request completes
       requestPromise
         .then((response) => {
-          if (response.data && !response.error) {
+          if (
+            response.data &&
+            !response.error &&
+            !skipClientResponseCache
+          ) {
             store.dispatch(setCache({ key: cacheKey, data: response.data }))
           }
           // Remove from both Map and Redux
@@ -552,15 +681,19 @@ class ApiClient {
   }
 
   // Helper method to set auth token
-  setAuthToken(token: string): void {
+  setAuthToken(token: string, options?: { syncRedux?: boolean }): void {
     if (typeof window !== 'undefined') {
-      try {
-        // Update Redux store (primary source of truth)
-        store.dispatch(setToken(token))
-      } catch (error) {
-        console.warn('[API] Failed to update token in Redux store:', error)
+      const syncRedux = options?.syncRedux !== false
+      if (syncRedux) {
+        try {
+          // Update Redux store (primary source of truth)
+          store.dispatch(setToken(token))
+          store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
+        } catch (error) {
+          console.warn('[API] Failed to update token in Redux store:', error)
+        }
       }
-      
+
       // Also store in localStorage for backward compatibility
       localStorage.setItem('cybercube_token', token) // DRP format
       localStorage.setItem('cyber_cube_auth_token', token) // ESM format
@@ -574,6 +707,25 @@ class ApiClient {
       localStorage.removeItem('cybercube_token') // DRP format
       localStorage.removeItem('cyber_cube_auth_token') // ESM format
     }
+  }
+
+  /** Clear Redux auth state and persisted session tokens (e.g. after invite onboarding). */
+  clearAuthSession(): void {
+    if (typeof window === 'undefined') return
+
+    try {
+      store.dispatch(clearAuth())
+      store.dispatch(clearCacheByPattern({ pattern: 'auth/profile' }))
+    } catch (error) {
+      console.warn('[API] Failed to clear auth state:', error)
+    }
+
+    this.removeAuthToken()
+    localStorage.removeItem('cybercube_user')
+    localStorage.removeItem('cybercube_organizations')
+    localStorage.removeItem('cyber_cube_login_data')
+    localStorage.removeItem('persisted_organization')
+    localStorage.removeItem('cybercube_refresh_token')
   }
 
   /**
@@ -595,10 +747,142 @@ class ApiClient {
   }
 
   // ==================== Asset APIs ====================
-  
+
+  /**
+   * Build query string for asset list.
+   * When all organizations are selected: pass no orgId → no organization param (backend returns all allowed).
+   * Single org: organization_id=104. Multiple: organization_ids=104,138.
+   */
+  private assetListQuery(orgId?: string, pagination?: { page?: number; limit?: number }): string {
+    const params = new URLSearchParams()
+    if (orgId != null && orgId !== '') {
+      const ids = orgId.split(',').map((s) => s.trim()).filter((s) => /^\d+$/.test(s))
+      if (ids.length === 1) {
+        params.append('organization_id', ids[0])
+      } else if (ids.length > 1) {
+        params.append('organization_ids', ids.join(','))
+      }
+      // ids.length === 0: "all" or invalid → add no org param (same as no orgId)
+    }
+    if (pagination?.page != null) params.append('page', String(pagination.page))
+    if (pagination?.limit != null) params.append('limit', String(pagination.limit))
+    const q = params.toString()
+    return q ? `?${q}` : ''
+  }
+
+  /** Fetch any asset list endpoint with page/limit and return normalized { data, total }. */
+  private async getAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const query = this.assetListQuery(orgId, { page: 1, limit: 100 })
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res as ApiResponse<any[]>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Fetch all pages for dashboards that derive sensitive aggregate metrics from the full API dataset. */
+  private async getCompleteAssetListWithTotal(endpoint: string, orgId?: string): Promise<ApiResponse<any[]>> {
+    const limit = 100
+    const firstQuery = this.assetListQuery(orgId, { page: 1, limit })
+    const firstResponse = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${firstQuery}`, undefined, true)
+    if (firstResponse.error || firstResponse.data === undefined) return firstResponse as ApiResponse<any[]>
+
+    const firstPage = this.normalizeAssetListResponse(firstResponse.data)
+    const total = firstPage.total ?? firstPage.data.length
+    const totalPages = Math.ceil(total / limit)
+    if (totalPages <= 1) {
+      return { ...firstResponse, data: firstPage.data, total }
+    }
+
+    const remainingResponses = await Promise.all(
+      Array.from({ length: totalPages - 1 }, async (_, index) => {
+        const page = index + 2
+        const query = this.assetListQuery(orgId, { page, limit })
+        const response = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+        if (response.error || response.data === undefined) {
+          return { error: response.error || `Failed to fetch page ${page}`, data: [] }
+        }
+        return { error: null, data: this.normalizeAssetListResponse(response.data).data }
+      }),
+    )
+    const failedPage = remainingResponses.find((page) => page.error)
+    if (failedPage?.error) {
+      return { ...firstResponse, data: undefined, error: failedPage.error } as ApiResponse<any[]>
+    }
+
+    return {
+      ...firstResponse,
+      data: [firstPage.data, ...remainingResponses.map((page) => page.data)].flat(),
+      total,
+    }
+  }
+
+  /** Fetch a single page from any asset list endpoint. Query includes page & limit (e.g. page=2, limit=50). */
+  async getAssetListPaginated(
+    endpoint: string,
+    orgId?: string,
+    page: number = 1,
+    limit: number = 50
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    // Skip get() adding organization_id: we already put organization_id in query when needed; avoid duplicate from getCurrentOrgId()
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`${endpoint}${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
+  }
+
+  /** Normalize asset list response: backend may return paginated { data, total, page, limit } or legacy array. */
+  private normalizeAssetListResponse<T>(raw: any): { data: T[]; total?: number; page?: number; limit?: number } {
+    if (raw && typeof raw === 'object' && Array.isArray(raw.data) && typeof raw.total === 'number') {
+      return { data: raw.data, total: raw.total, page: raw.page, limit: raw.limit }
+    }
+    const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : []
+    return { data: arr }
+  }
+
   // Domains
-  async getDomains(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-domains', undefined, !orgId)
+  async getDomains(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 100 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Get cs-domains with pagination. Returns { data, total, page, limit }. */
+  async getDomainsPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-domains${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getDomain(id: number): Promise<ApiResponse<any>> {
@@ -622,7 +906,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -633,11 +917,9 @@ class ApiClient {
 
   // Website discovery (domain -> discover websites)
   async discoverWebsites(domain: string, orgId?: string): Promise<ApiResponse<any>> {
-    // Backend expects domain (and optional org_id) as query parameters on the POST.
     const qs = new URLSearchParams()
     qs.append('domain', domain)
-    if (orgId) qs.append('org_id', orgId)
-    // POST with empty body; skipOrgId=true to avoid auto-injecting org_id into body
+    if (orgId) qs.append('organization_id', orgId)
     return this.post(`/cs-domains/websites/discover?${qs.toString()}`, {}, undefined, true)
   }
 
@@ -652,10 +934,10 @@ class ApiClient {
     return this.post('/asset-requests', body)
   }
 
-  async getAssetRequests(params?: { status?: string; org_id?: string }): Promise<ApiResponse<any[]>> {
+  async getAssetRequests(params?: { status?: string; organization_id?: string | number }): Promise<ApiResponse<any[]>> {
     const qs = new URLSearchParams()
     if (params?.status) qs.append('status', params.status)
-    if (params?.org_id) qs.append('org_id', params.org_id)
+    if (params?.organization_id != null) qs.append('organization_id', String(params.organization_id))
     const query = qs.toString() ? `?${qs.toString()}` : ''
     return this.get(`/asset-requests${query}`)
   }
@@ -673,8 +955,39 @@ class ApiClient {
   }
 
   // Hostnames
-  async getHostnames(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-hostnames', undefined, !orgId)
+  async getHostnames(
+    orgId?: string,
+    pagination?: { page?: number; limit?: number }
+  ): Promise<ApiResponse<any[] | PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, pagination ?? { page: 1, limit: 100 })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
+    if (res.error || res.data === undefined) return res
+    const normalized = this.normalizeAssetListResponse(res.data)
+    if (pagination) {
+      return { ...res, data: { data: normalized.data, total: normalized.total ?? normalized.data.length, page: normalized.page ?? 1, limit: normalized.limit ?? 10 } }
+    }
+    return { ...res, data: normalized.data, total: normalized.total }
+  }
+
+  /** Get cs-hostnames with pagination. Returns { data, total, page, limit }. */
+  async getHostnamesPaginated(
+    orgId?: string,
+    page: number = 1,
+    limit: number = 10
+  ): Promise<ApiResponse<PaginatedAssetsResponse>> {
+    const query = this.assetListQuery(orgId, { page, limit })
+    const res = await this.get<PaginatedAssetsResponse | any[]>(`/cs-hostnames${query}`, undefined, true)
+    if (res.error) return res as ApiResponse<PaginatedAssetsResponse>
+    const normalized = this.normalizeAssetListResponse(res.data)
+    return {
+      ...res,
+      data: {
+        data: normalized.data,
+        total: normalized.total ?? normalized.data.length,
+        page: normalized.page ?? page,
+        limit: normalized.limit ?? limit,
+      },
+    }
   }
 
   async getHostname(id: number): Promise<ApiResponse<any>> {
@@ -698,7 +1011,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', hostname)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-hostnames/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -709,7 +1022,7 @@ class ApiClient {
 
   // IPs
   async getIps(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-ips', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-ips', orgId)
   }
 
   async getIp(id: number): Promise<ApiResponse<any>> {
@@ -733,7 +1046,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-ips/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -744,7 +1057,7 @@ class ApiClient {
 
   // Open Ports
   async getOpenPorts(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-open-ports', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-open-ports', orgId)
   }
 
   async getOpenPort(id: number): Promise<ApiResponse<any>> {
@@ -768,7 +1081,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('ip', ip)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-open-ports/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -779,7 +1092,7 @@ class ApiClient {
 
   // Certificates
   async getCertificates(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-certificates', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-certificates', orgId)
   }
 
   async getCertificate(id: number): Promise<ApiResponse<any>> {
@@ -803,7 +1116,7 @@ class ApiClient {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
-      queryParams.append('org_id', orgId)
+      queryParams.append('organization_id', orgId)
     }
     return this.get(`/cs-certificates/scan/complete?${queryParams.toString()}`, undefined, true)
   }
@@ -814,7 +1127,8 @@ class ApiClient {
 
   // Websites
   async getWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-websites', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-websites', orgId)
+    return this.get('/cs-websites', undefined, true)
   }
 
   async getWebsite(id: number): Promise<ApiResponse<any>> {
@@ -835,7 +1149,7 @@ class ApiClient {
 
   // Third-Party Website URLs
   async getThirdPartyWebsites(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-website-urls', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-website-urls', orgId)
   }
 
   async getThirdPartyWebsite(id: number): Promise<ApiResponse<any>> {
@@ -856,7 +1170,7 @@ class ApiClient {
 
   // Technologies
   async getTechnologies(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-technologies', undefined, !orgId)
+    return this.getCompleteAssetListWithTotal('/cs-technologies', orgId)
   }
 
   async getTechnology(id: number): Promise<ApiResponse<any>> {
@@ -877,7 +1191,7 @@ class ApiClient {
 
   // DNS Records
   async getDnsRecords(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-dns-records', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-dns-records', orgId)
   }
 
   async getDnsRecord(id: number): Promise<ApiResponse<any>> {
@@ -896,9 +1210,121 @@ class ApiClient {
     return this.delete(`/cs-dns-records/${id}`)
   }
 
+  // DNS Monitoring
+  async getDnsMonitors(params?: {
+    page?: number
+    limit?: number
+    domain?: string
+    healthStatus?: 'healthy' | 'warning' | 'error' | 'unknown'
+    resolutionMode?: 'recursive' | 'authoritative' | 'both'
+    isPaused?: boolean
+    organizationId?: number
+  }): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    if (params?.domain) query.set('domain', params.domain)
+    if (params?.healthStatus) query.set('healthStatus', params.healthStatus)
+    if (params?.resolutionMode) query.set('resolutionMode', params.resolutionMode)
+    if (params?.isPaused !== undefined) query.set('isPaused', String(params.isPaused))
+    if (params?.organizationId != null) query.set('organizationId', String(params.organizationId))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async createDnsMonitor(payload: {
+    organizationId: number
+    name?: string
+    domain: string
+    recordTypes: string[]
+    resolutionMode: 'recursive' | 'authoritative' | 'both'
+    resolvers?: string[]
+    intervalValue: number
+    intervalUnit: 'seconds' | 'minutes' | 'hours'
+    timeoutSeconds: number
+    notificationEmail?: string | null
+  }, options?: RequestInit): Promise<ApiResponse<any>> {
+    return this.post('/dns-monitoring', payload, options, true)
+  }
+
+  async getDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorState(id: number): Promise<ApiResponse<any>> {
+    return this.get(`/dns-monitoring/${id}/state`, undefined, true)
+  }
+
+  async updateDnsMonitor(
+    id: number,
+    payload: Partial<{
+      organizationId: number
+      name?: string
+      domain: string
+      recordTypes: string[]
+      resolutionMode: 'recursive' | 'authoritative' | 'both'
+      resolvers: string[]
+      intervalValue: number
+      intervalUnit: 'seconds' | 'minutes' | 'hours'
+      timeoutSeconds: number
+      notificationEmail?: string | null
+    }>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}`, payload, undefined, true)
+  }
+
+  async pauseDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/pause`, {}, undefined, true)
+  }
+
+  async resumeDnsMonitor(id: number): Promise<ApiResponse<any>> {
+    return this.patch(`/dns-monitoring/${id}/resume`, {}, undefined, true)
+  }
+
+  async runDnsMonitorNow(id: number): Promise<ApiResponse<any>> {
+    return this.post(`/dns-monitoring/${id}/run`, {}, undefined, true)
+  }
+
+  async deleteDnsMonitor(id: number): Promise<ApiResponse<void>> {
+    return this.delete(`/dns-monitoring/${id}`, undefined, true)
+  }
+
+  async getDnsMonitorChecks(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/checks${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorChanges(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/changes${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  async getDnsMonitorAlerts(
+    id: number,
+    params?: { page?: number; limit?: number },
+  ): Promise<ApiResponse<PaginatedApiResponse<any>>> {
+    const query = new URLSearchParams()
+    if (params?.page != null) query.set('page', String(params.page))
+    if (params?.limit != null) query.set('limit', String(params.limit))
+    const qs = query.toString()
+    return this.get(`/dns-monitoring/${id}/alerts${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
   // Card BINs
   async getCardBins(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-card-bins', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-card-bins', orgId)
   }
 
   async getCardBin(id: number): Promise<ApiResponse<any>> {
@@ -919,7 +1345,8 @@ class ApiClient {
 
   // Executives
   async getExecutives(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-executives', undefined, !orgId)
+    if (orgId != null) return this.getAssetListWithTotal('/cs-executives', orgId)
+    return this.get('/cs-executives', undefined, true)
   }
 
   async getExecutive(id: number): Promise<ApiResponse<any>> {
@@ -940,7 +1367,7 @@ class ApiClient {
 
   // Social Media Profiles
   async getSocialMediaProfiles(orgId?: string): Promise<ApiResponse<any[]>> {
-    return this.get('/cs-social-media-profiles', undefined, !orgId)
+    return this.getAssetListWithTotal('/cs-social-media-profiles', orgId)
   }
 
   async getSocialMediaProfile(id: number): Promise<ApiResponse<any>> {
@@ -957,6 +1384,350 @@ class ApiClient {
 
   async deleteSocialMediaProfile(id: number): Promise<ApiResponse<void>> {
     return this.delete(`/cs-social-media-profiles/${id}`)
+  }
+
+  // ==================== Notification Center (drp-be) ====================
+
+  /** GET /notifications/rules — list notification rules for current user */
+  async getNotificationRules(limit = 50, offset = 0): Promise<ApiResponse<{ rules: any[]; total: number }>> {
+    return this.get(`/notifications/rules?limit=${limit}&offset=${offset}`, undefined, true)
+  }
+
+  /** POST /notifications/rules — create a notification rule */
+  async createNotificationRule(body: {
+    platform: string
+    orgScopeType?: string
+    orgIds?: number[]
+    events: string[]
+    channels: string[]
+    cubeIntelConditions?: {
+      adversaryClaim?: {
+        countries?: string[]
+        industries?: string[]
+        regions?: string[]
+        textTerms?: string[]
+      }
+      news?: {
+        textTerms?: string[]
+      }
+    }
+    isEnabled?: boolean
+  }): Promise<ApiResponse<any>> {
+    return this.post('/notifications/rules', body, undefined, true)
+  }
+
+  /** PUT /notifications/rules/:id — update a notification rule */
+  async updateNotificationRule(id: string, body: Record<string, unknown>): Promise<ApiResponse<any>> {
+    return this.put(`/notifications/rules/${id}`, body, undefined, true)
+  }
+
+  /** DELETE /notifications/rules/:id — delete a notification rule */
+  async deleteNotificationRule(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/rules/${id}`, undefined, true)
+  }
+
+  /** PATCH /notifications/rules/:id/toggle — enable/disable a rule */
+  async toggleNotificationRule(id: string, isEnabled: boolean): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/rules/${id}/toggle`, { isEnabled }, undefined, true)
+  }
+
+  /** GET /notifications — list inbox notifications (query: platform?, orgId?, isRead?, from?, to?, search?, limit?, offset?) */
+  async getNotifications(query?: {
+    platform?: string
+    orgId?: number
+    isRead?: boolean
+    from?: string
+    to?: string
+    search?: string
+    limit?: number
+    offset?: number
+  }): Promise<ApiResponse<{ items: any[]; total: number; limit: number; offset: number }>> {
+    const params = new URLSearchParams()
+    if (query?.platform) params.append('platform', query.platform)
+    if (query?.orgId != null) params.append('orgId', String(query.orgId))
+    if (query?.isRead !== undefined) params.append('isRead', String(query.isRead))
+    if (query?.from) params.append('from', query.from)
+    if (query?.to) params.append('to', query.to)
+    if (query?.search) params.append('search', query.search)
+    if (query?.limit != null) params.append('limit', String(query.limit))
+    if (query?.offset != null) params.append('offset', String(query.offset))
+    const qs = params.toString()
+    return this.get(`/notifications${qs ? `?${qs}` : ''}`, undefined, true)
+  }
+
+  /** GET /notifications/unread-count — unread count */
+  async getNotificationUnreadCount(): Promise<ApiResponse<{ count: number }>> {
+    return this.get('/notifications/unread-count', undefined, true)
+  }
+
+  /** PATCH /notifications/read-all — mark all as read */
+  async markAllNotificationsRead(): Promise<ApiResponse<{ count: number }>> {
+    return this.patch('/notifications/read-all', {}, undefined, true)
+  }
+
+  /** PATCH /notifications/:id/read — mark one as read */
+  async markNotificationRead(id: string): Promise<ApiResponse<any>> {
+    return this.patch(`/notifications/${id}/read`, {}, undefined, true)
+  }
+
+  /** DELETE /notifications/:id — soft delete a notification */
+  async deleteNotification(id: string): Promise<ApiResponse<{ ok: boolean }>> {
+    return this.delete(`/notifications/${id}`, undefined, true)
+  }
+
+  /** GET /notifications/catalog?platform= — event catalog for platform (filtered by role) */
+  async getNotificationCatalog(platform: string): Promise<ApiResponse<{ platform: string; events: { key: string; label: string; internalOnly?: boolean }[] }>> {
+    return this.get(`/notifications/catalog?platform=${encodeURIComponent(platform)}`, undefined, true)
+  }
+
+  /** GET /notifications/me/organizations — organizations for notification rule scope */
+  async getNotificationMeOrganizations(): Promise<ApiResponse<{ id: number; org_id: string; brandName: string }[]>> {
+    return this.get('/notifications/me/organizations', undefined, true)
+  }
+
+  // ==================== TPRM (/tprm) — skipOrgId: query/body carry client org ====================
+
+  async getSubscriptionsByOrganization(organizationId: number): Promise<ApiResponse<any[]>> {
+    return this.get(`/subscriptions/by-organization/${organizationId}`, undefined, true)
+  }
+
+  /** GET /organizations/:id/score-history — EASM security score samples (up to ~90 days). */
+  async getOrganizationScoreHistory(
+    organizationId: string | number,
+  ): Promise<ApiResponse<OrganizationSecurityScoreHistoryPoint[]>> {
+    const id = encodeURIComponent(String(organizationId))
+    return this.get<OrganizationSecurityScoreHistoryPoint[]>(`/organizations/${id}/score-history`, undefined, true)
+  }
+
+  async createTprmVendorRequests(body: {
+    clientOrganizationId: number
+    domainsText: string
+    note?: string
+  }): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const res = await this.post<TprmVendorRequest[]>('/tprm/vendor-requests', body, undefined, true)
+    if (!res.error && res.data != null) {
+      res.data = normalizeTprmVendorRequestList(res.data)
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET /tprm/vendor-requests — omit filter for all accessible orgs; else repeated `clientOrganizationId` (equivalent to comma-separated on drp-be).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
+   */
+  async getTprmVendorRequests(clientOrganizationIds?: number | number[]): Promise<ApiResponse<TprmVendorRequest[]>> {
+    const fetchList = async (path: string): Promise<ApiResponse<TprmVendorRequest[]>> => {
+      const res = await this.get<TprmVendorRequest[]>(path, undefined, true)
+      if (!res.error && res.data != null) {
+        res.data = normalizeTprmVendorRequestList(res.data)
+      }
+      return res
+    }
+    if (clientOrganizationIds == null) {
+      return fetchList('/tprm/vendor-requests')
+    }
+    const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+    if (ids.length === 0) {
+      return fetchList('/tprm/vendor-requests')
+    }
+    const params = new URLSearchParams()
+    appendTprmClientOrganizationQuery(params, ids)
+    const q = params.toString()
+    return fetchList(`/tprm/vendor-requests${q ? `?${q}` : ''}`)
+  }
+
+  async approveTprmVendorRequest(requestId: number): Promise<ApiResponse<TprmVendorRequest>> {
+    const res = await this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/approve`,
+      {},
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /** Body matches RejectVendorRequestDto: { reason } */
+  async rejectTprmVendorRequest(
+    requestId: number,
+    body: { reason: string },
+  ): Promise<ApiResponse<TprmVendorRequest>> {
+    const res = await this.patch<TprmVendorRequest>(
+      `/tprm/vendor-requests/${requestId}/reject`,
+      body,
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const row = normalizeTprmVendorRequest(res.data)
+      if (row) res.data = row
+    }
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET /tprm/vendors — optional filter by client org(s). Omit or pass [] for all accessible orgs.
+   * Multiple IDs: repeated `clientOrganizationId` (drp-be also accepts one comma-separated value).
+   * @see {@link buildCubeSightNumericOrgScope} in `lib/cubesight-org-scope.ts`
+   */
+  async getTprmVendors(
+    clientOrganizationIds?: number | number[],
+  ): Promise<ApiResponse<TprmOrganizationVendor[]>> {
+    let path = '/tprm/vendors'
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        const params = new URLSearchParams()
+        appendTprmClientOrganizationQuery(params, ids)
+        const qs = params.toString()
+        path = qs ? `/tprm/vendors?${qs}` : '/tprm/vendors'
+      }
+    }
+    return this.get<TprmOrganizationVendor[]>(path, undefined, true)
+  }
+
+  async updateTprmVendorRiskTier(
+    vendorRowId: number,
+    riskTier: 'Low' | 'Medium' | 'High' | 'Critical',
+  ): Promise<ApiResponse<TprmOrganizationVendor>> {
+    const res = await this.patch<TprmOrganizationVendor>(
+      `/tprm/vendors/${vendorRowId}/risk-tier`,
+      { riskTier },
+      undefined,
+      true,
+    )
+    if (!res.error) invalidateTprmApiCache()
+    return res
+  }
+
+  /**
+   * GET `/tprm/dashboard` or `/tprm/vendor-dashboard` — same query contract.
+   * Omit `clientOrganizationIds` for all accessible orgs; else repeated `clientOrganizationId` (drp-be also accepts comma-separated).
+   * drp-be requires query `startDate` (ISO date/datetime). When omitted here, defaults to 90 days ago UTC.
+   * @see appendTprmClientOrganizationQuery
+   */
+  private async getTprmDashboardAtPath(
+    path: '/tprm/dashboard' | '/tprm/vendor-dashboard',
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    const params = new URLSearchParams()
+    const start = dateRange?.startDate?.trim() || defaultTprmDashboardStartDate()
+    params.set('startDate', start)
+    const end = dateRange?.endDate?.trim()
+    if (end) params.set('endDate', end)
+    if (clientOrganizationIds != null) {
+      const ids = Array.isArray(clientOrganizationIds) ? clientOrganizationIds : [clientOrganizationIds]
+      if (ids.length > 0) {
+        appendTprmClientOrganizationQuery(params, ids)
+      }
+    }
+    if (vendorIds?.length) {
+      appendTprmVendorIdsQuery(params, vendorIds)
+    }
+    const q = params.toString()
+    const res = await this.get<TprmDashboardResponse>(`${path}${q ? `?${q}` : ''}`, undefined, true)
+    if (!res.error && res.data != null) {
+      const dash = normalizeTprmDashboard(res.data)
+      if (dash) {
+        res.data = dash
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid TPRM dashboard response'
+      }
+    }
+    return res
+  }
+
+  /** GET /tprm/dashboard — client-org–scoped aggregates (CubeSight / nuclei for the client profile). */
+  async getTprmDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/dashboard', clientOrganizationIds, vendorIds, dateRange)
+  }
+
+  /**
+   * GET /tprm/vendor-dashboard — same response shape as `/tprm/dashboard`; nuclei findings and CubeX counts
+   * are filtered for **vendor** organization profiles (TPRM vendor risk page).
+   */
+  async getTprmVendorDashboard(
+    clientOrganizationIds?: number | number[],
+    vendorIds?: number[],
+    dateRange?: { startDate?: string; endDate?: string },
+  ): Promise<ApiResponse<TprmDashboardResponse>> {
+    return this.getTprmDashboardAtPath('/tprm/vendor-dashboard', clientOrganizationIds, vendorIds, dateRange)
+  }
+
+  async getTprmVendorDetails(vendorRowId: number): Promise<ApiResponse<TprmVendorDetailsResponse>> {
+    const res = await this.get<TprmVendorDetailsResponse>(
+      `/tprm/vendors/${vendorRowId}/details`,
+      undefined,
+      true,
+    )
+    if (!res.error && res.data != null) {
+      const d = normalizeTprmVendorDetails(res.data)
+      if (d) {
+        res.data = d
+      } else {
+        res.data = undefined
+        res.error = res.error ?? 'Invalid vendor details response'
+      }
+    }
+    return res
+  }
+
+  // Domain Discovery (urlscan Hostname Search)
+  async listDomainDiscoveryQueries(orgId: string | number): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries`, undefined, true)
+  }
+
+  async getDomainDiscoveryQuery(orgId: string | number, queryId: string): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async createDomainDiscoveryQuery(
+    orgId: string | number,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries`, body, undefined, true)
+  }
+
+  async updateDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, body, undefined, true)
+  }
+
+  async deleteDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.delete(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async runDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries/${queryId}/run`, {}, undefined, true)
+  }
+
+  async listDomainDiscoveryQueryRuns(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}/runs`, undefined, true)
   }
 }
 

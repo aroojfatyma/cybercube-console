@@ -64,7 +64,13 @@ export async function GET(
     const { data, status } = result
     console.log('[Proxy GET] Response:', { status, hasData: !!data })
 
-    return NextResponse.json(data, { status })
+    // TPRM mutates often (approve/reject/tier); avoid browser/CDN caching of GET proxy responses
+    const tprmHeaders =
+      fullEndpoint.startsWith('/tprm') || path.startsWith('tprm')
+        ? { 'Cache-Control': 'no-store, max-age=0' }
+        : undefined
+
+    return NextResponse.json(data, { status, headers: tprmHeaders })
   } catch (error: any) {
     // Handle Next.js 15 where params might be a Promise
     const resolvedParams = params instanceof Promise ? await params : params
@@ -228,8 +234,16 @@ export async function PATCH(
     const resolvedParams = params instanceof Promise ? await params : params
     const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
-    
-    const body = await request.json()
+
+    let body: unknown = undefined
+    try {
+      const text = await request.text()
+      if (text && text.trim()) {
+        body = JSON.parse(text)
+      }
+    } catch {
+      body = undefined
+    }
 
     const { data, status } = await safeFetchWithAuth(
       request,
@@ -239,7 +253,9 @@ export async function PATCH(
         headers: {
           'accept': 'application/json',
         },
-        body: JSON.stringify(body),
+        ...(body !== undefined
+          ? { body: JSON.stringify(body) }
+          : {}),
       }
     )
 
@@ -270,9 +286,24 @@ export async function DELETE(
     const path = resolvedParams.path.join('/')
     const endpoint = `/${path}`
 
+    // Forward query parameters for DELETE requests as well
+    let queryString = ''
+    try {
+      const { searchParams } = new URL(request.url)
+      queryString = searchParams.toString()
+    } catch (urlError) {
+      console.error('Failed to parse request.url for DELETE proxy:', {
+        url: request.url,
+        error: urlError instanceof Error ? urlError.message : String(urlError),
+      })
+      // Continue without query string if URL parsing fails
+    }
+
+    const fullEndpoint = queryString ? `${endpoint}?${queryString}` : endpoint
+
     const { data, status } = await safeFetchWithAuth(
       request,
-      endpoint,
+      fullEndpoint,
       {
         method: 'DELETE',
       }
