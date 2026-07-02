@@ -1,7 +1,8 @@
 // Configuration for all finding types - handles different endpoints, fields, and transformations
 import { 
   normalizeUrl, 
-  extractDomainFromUrl, 
+  extractDomainFromUrl,
+  extractDomainWatchHostname,
   parseTags,
   extractFindingId,
   extractOrgIdFromFinding 
@@ -9,7 +10,7 @@ import {
 import { 
   isValidUrl, 
   isValidDomain, 
-  isValidEmail 
+  isValidEmail,
 } from "../utils/finding-validators"
 import { 
   severityToApiMap, 
@@ -65,18 +66,10 @@ export const FINDING_CONFIG: Record<string, Record<string, FindingConfig>> = {
       endpoint: createEndpoints("/domain-watch/impersonated-domains"),
       fields: {
         url: {
-          transform: (url: string) => {
-            const normalized = normalizeUrl(url.trim())
-            return extractDomainFromUrl(normalized)
-          },
+          transform: (url: string) => extractDomainWatchHostname(url) ?? "",
           validate: (url: string) => {
             if (!url || !url.trim()) return false
-            // Normalize URL (adds protocol if missing)
-            const normalized = normalizeUrl(url.trim())
-            // Extract domain from URL (handles both URLs with protocol and plain domains)
-            const domain = extractDomainFromUrl(normalized)
-            // Validate that we got a valid domain
-            return domain !== null && isValidDomain(domain)
+            return extractDomainWatchHostname(url) !== null
           },
           apiField: "domain",
           required: true,

@@ -1,6 +1,6 @@
 // Transformation functions for finding data
 
-import { isValidDomain } from "./finding-validators"
+import { isValidDomain, isDomainWatchHostname, normalizeDomainWatchHostname } from "./finding-validators"
 
 // Normalize URL - adds https:// if missing, but preserves http:// if explicitly provided
 export const normalizeUrl = (url: string): string => {
@@ -43,6 +43,27 @@ export const extractDomainFromUrl = (url: string): string | null => {
   }
   
   return null
+}
+
+/** Extract hostname for Domain Watch (standard domains + urlscan wildcards like *.example.com). */
+export function extractDomainWatchHostname(raw: string): string | null {
+  const bare = normalizeDomainWatchHostname(raw)
+  return bare && isDomainWatchHostname(bare) ? bare : null
+}
+
+/** Best-effort domain for Domain Watch PATCH (bulk tag/severity/status updates). */
+export function resolveDomainWatchUpdateValue(finding: {
+  domain?: string
+  url?: string
+}): string {
+  const candidates = [finding.domain, finding.url].filter(Boolean) as string[]
+
+  for (const candidate of candidates) {
+    const extracted = extractDomainWatchHostname(candidate)
+    if (extracted) return extracted
+  }
+
+  return ""
 }
 
 // Parse tags from comma-separated string to array

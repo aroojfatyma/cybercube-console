@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import {
   Bar,
   BarChart,
-  CartesianGrid,
   Legend,
   Tooltip as RechartsTooltip,
   XAxis,
@@ -27,14 +26,13 @@ import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
-import { cn } from "@/lib/utils"
+import { cn, fetchWithAuth } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
-import { buildExportTimestamp, exportLeakRowsToXlsx } from "../utils/export-leaks"
 
 // Status mapping between UI and API
 const statusMap: Record<string, BreachRecord["status"]> = {
@@ -53,8 +51,16 @@ const reverseStatusMap: Record<BreachRecord["status"], string> = {
 }
 
 const statusOptions = ["All Status", "New", "Under Review", "False Positive", "Resolved"]
+const POLL_INTERVAL_MS = 3000
+const MAX_POLL_MS = 10 * 60 * 1000
+const MAX_CONSECUTIVE_ERRORS = 3
 
 type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+type BreachTooltipPayload = Array<{
+  dataKey: string
+  name: string
+  value: number | string
+}>
 
 const formatLocalDate = (date: Date) => {
   const year = date.getFullYear()
@@ -274,9 +280,6 @@ export default function BreachedCredentialsPage() {
   const [exportScope, setExportScope] = useState<LeakExportScope>("current_view")
   
   const fetchingRef = useRef(false)
-  const POLL_INTERVAL_MS = 3000
-  const MAX_POLL_MS = 10 * 60 * 1000
-  const MAX_CONSECUTIVE_ERRORS = 3
   const { effectiveStartDate, effectiveEndDate } = useMemo(() => {
     if (datePreset === "custom") {
       return {
@@ -338,14 +341,15 @@ export default function BreachedCredentialsPage() {
       setBreachRecords(sortedBreaches)
       setTotalRecords(totalCount)
       setCurrentPage(currentPage)
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to fetch breaches"
       console.error("Failed to fetch breaches:", err)
-      setError(err.message || 'Failed to fetch breaches')
+      setError(message)
       setBreachRecords([])
       setTotalRecords(0)
       toast({
         title: "Error",
-        description: err.message || "Failed to fetch breaches",
+        description: message,
         variant: "destructive",
       })
     } finally {
@@ -381,13 +385,21 @@ export default function BreachedCredentialsPage() {
 
   // Fetch breaches when dependencies change
   useEffect(() => {
-    if (orgsToFetch.length > 0) {
-      fetchBreaches()
-    }
+    const timer = window.setTimeout(() => {
+      if (orgsToFetch.length > 0) {
+        void fetchBreaches()
+      }
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [orgsToFetch, currentPage, pageSize, sourceFilter, effectiveStartDate, effectiveEndDate, fetchBreaches])
 
   useEffect(() => {
-    fetchFilterSources()
+    const timer = window.setTimeout(() => {
+      void fetchFilterSources()
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [fetchFilterSources])
 
   // Save pageSize to localStorage whenever it changes
@@ -404,15 +416,23 @@ export default function BreachedCredentialsPage() {
 
   // Reset page when organization, page size, or source filter changes
   useEffect(() => {
-    if (orgsToFetch.length > 0) {
-      setCurrentPage(1)
-      setPageInput("1")
-    }
+    const timer = window.setTimeout(() => {
+      if (orgsToFetch.length > 0) {
+        setCurrentPage(1)
+        setPageInput("1")
+      }
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [orgsToFetch, pageSize, sourceFilter, effectiveStartDate, effectiveEndDate])
 
   // Sync pageInput with page when page changes externally
   useEffect(() => {
-    setPageInput(String(currentPage))
+    const timer = window.setTimeout(() => {
+      setPageInput(String(currentPage))
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [currentPage])
 
   const handleSort = (column: "Breach ID" | "Email" | "Source" | "Status") => {
@@ -526,33 +546,13 @@ export default function BreachedCredentialsPage() {
   }
 
   useEffect(() => {
-    setSelectedRows([])
-    setBulkStatus("")
+    const timer = window.setTimeout(() => {
+      setSelectedRows([])
+      setBulkStatus("")
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [currentPage, pageSize, searchTerm, statusFilter, sourceFilter, effectiveStartDate, effectiveEndDate, orgsToFetch])
-
-  const fetchBreachesPageForExport = useCallback(async (pageToFetch: number, limit: number) => {
-    return breachService.getBreaches({
-      orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
-      page: pageToFetch,
-      limit,
-      source: sourceFilter !== "all" ? sourceFilter : undefined,
-      startDate: effectiveStartDate || undefined,
-      endDate: effectiveEndDate || undefined,
-    })
-  }, [effectiveEndDate, effectiveStartDate, orgsToFetch, sourceFilter, useAllOrgReadMode])
-
-  const buildBreachExportRows = useCallback((records: BreachRecord[]) => {
-    return records.map((record) => ({
-      "Record ID": record.id,
-      "Breach ID": record.breach_id,
-      "Email": record.email ?? "",
-      "Password": record.password ?? "",
-      "Source": record.source ?? "",
-      "Domain": record.domain ?? "",
-      "Status": reverseStatusMap[record.status] ?? record.status,
-      "Date": record.date ?? "",
-    }))
-  }, [])
 
   const handleExport = useCallback(async () => {
     if (orgsToFetch.length === 0) {
@@ -575,55 +575,44 @@ export default function BreachedCredentialsPage() {
 
     setIsExporting(true)
     try {
-      let rowsToExport: BreachRecord[] = []
-
-      if (exportScope === "current_view") {
-        rowsToExport = [...displayData]
-      } else {
-        const exportPageSize = 100
-        const firstPage = await fetchBreachesPageForExport(1, exportPageSize)
-        rowsToExport = [...firstPage.items]
-        const totalPagesForExport = Math.max(1, Math.ceil((firstPage.total ?? firstPage.items.length) / exportPageSize))
-
-        for (let pageNumber = 2; pageNumber <= totalPagesForExport; pageNumber += 1) {
-          const response = await fetchBreachesPageForExport(pageNumber, exportPageSize)
-          rowsToExport.push(...response.items)
-        }
-
-        rowsToExport = filterAndSortBreaches(rowsToExport)
-      }
-
-      if (rowsToExport.length === 0) {
-        toast({
-          title: "No data to export",
-          description: "There are no records matching the selected export scope.",
-        })
-        return
-      }
-
-      const headers = [
-        "Record ID",
-        "Breach ID",
-        "Email",
-        "Password",
-        "Source",
-        "Domain",
-        "Status",
-        "Date",
-      ]
-
-      const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
-
-      await exportLeakRowsToXlsx({
-        rows: buildBreachExportRows(rowsToExport),
-        headers,
-        sheetName: "Breaches",
-        filename: `breached-credentials-${scopeSlug}-${buildExportTimestamp()}.xlsx`,
+      const response = await fetchWithAuth("/api/export/breached-credentials-xlsx", {
+        method: "POST",
+        body: JSON.stringify({
+          exportScope,
+          orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
+          page: currentPage,
+          pageSize,
+          source: sourceFilter !== "all" ? sourceFilter : undefined,
+          startDate: effectiveStartDate || undefined,
+          endDate: effectiveEndDate || undefined,
+          search: searchTerm,
+          status: statusFilter,
+          sortColumn,
+          sortDirection,
+        }),
       })
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({ error: "Export failed" }))
+        throw new Error(error?.error ?? "Could not export breached credential records.")
+      }
+
+      const blob = await response.blob()
+      const disposition = response.headers.get("Content-Disposition")
+      const match = disposition?.match(/filename="?([^";\n]+)"?/)
+      const filename = match?.[1] ?? "breached-credentials-export.xlsx"
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
 
       toast({
         title: "Export ready",
-        description: `Exported ${rowsToExport.length} breached credential record${rowsToExport.length === 1 ? "" : "s"}.`,
+        description: "Breached credentials export downloaded.",
       })
       setIsExportDialogOpen(false)
     } catch (error) {
@@ -636,14 +625,20 @@ export default function BreachedCredentialsPage() {
       setIsExporting(false)
     }
   }, [
-    buildBreachExportRows,
-    displayData,
+    currentPage,
+    effectiveEndDate,
+    effectiveStartDate,
     exportScope,
-    fetchBreachesPageForExport,
-    filterAndSortBreaches,
     hasInvalidDateRange,
-    orgsToFetch.length,
+    orgsToFetch,
+    pageSize,
+    searchTerm,
+    sortColumn,
+    sortDirection,
+    sourceFilter,
+    statusFilter,
     toast,
+    useAllOrgReadMode,
   ])
 
   const handlePageInputChange = (value: string) => {
@@ -722,9 +717,6 @@ export default function BreachedCredentialsPage() {
     try {
       const response = await breachService.updateStatus(record.id, apiStatus)
       
-      // Update with response data if available
-      // Preserve existing date if response doesn't include it or it's invalid
-      const existingRecord = breachRecords.find((r) => r.id === record.id)
       const updatedRecord = {
         ...record,
         status: response.status,
@@ -734,7 +726,8 @@ export default function BreachedCredentialsPage() {
       )
       
       toast({ title: "Status updated", description: `Status set to ${reverseStatusMap[apiStatus] || newStatus}.` })
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to update status"
       console.error('Failed to update status:', err)
       // Revert on error
       setBreachRecords((prev) =>
@@ -745,7 +738,7 @@ export default function BreachedCredentialsPage() {
       }
       toast({
         title: "Error",
-        description: err.message || "Failed to update status",
+        description: message,
         variant: "destructive",
       })
     } finally {
@@ -917,16 +910,20 @@ export default function BreachedCredentialsPage() {
 
   // Update selected breach when records change
   useEffect(() => {
-    if (breachRecords.length > 0) {
-      if (!selectedBreach || !breachRecords.some(record => record.breach_id === selectedBreach.breach_id)) {
-        setSelectedBreach(breachRecords[0])
+    const timer = window.setTimeout(() => {
+      if (breachRecords.length > 0) {
+        if (!selectedBreach || !breachRecords.some(record => record.breach_id === selectedBreach.breach_id)) {
+          setSelectedBreach(breachRecords[0])
+        }
+      } else {
+        setSelectedBreach(null)
       }
-    } else {
-      setSelectedBreach(null)
-    }
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [breachRecords, selectedBreach])
 
-  const renderTooltip = ({ active, payload, label }: { active?: boolean; payload?: any[]; label?: string }) => {
+  const renderTooltip = ({ active, payload, label }: { active?: boolean; payload?: BreachTooltipPayload; label?: string }) => {
     if (!active || !payload?.length) return null
     const total = payload.reduce((sum, item) => sum + (Number(item.value) || 0), 0)
     return (

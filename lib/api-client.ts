@@ -219,6 +219,13 @@ class ApiClient {
       const [path, queryString] = endpoint.split('?')
       const query = queryString ? `?${queryString}` : ''
       
+      if (path === '/auth/send-otp') {
+        return `/api/auth/send-otp${query}`
+      }
+      if (path === '/auth/verify-otp') {
+        return `/api/auth/verify-otp${query}`
+      }
+
       // Special handling for auth endpoints - route to specific API routes
       if (path.startsWith('/auth/login') || path.startsWith('/auth/totp')) {
         if (path === '/auth/login/totp') {
@@ -1676,6 +1683,51 @@ class ApiClient {
       }
     }
     return res
+  }
+
+  // Domain Discovery (urlscan Hostname Search)
+  async listDomainDiscoveryQueries(orgId: string | number): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries`, undefined, true)
+  }
+
+  async getDomainDiscoveryQuery(orgId: string | number, queryId: string): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async createDomainDiscoveryQuery(
+    orgId: string | number,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries`, body, undefined, true)
+  }
+
+  async updateDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+    body: Record<string, unknown>,
+  ): Promise<ApiResponse<any>> {
+    return this.patch(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, body, undefined, true)
+  }
+
+  async deleteDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.delete(`/organizations/${orgId}/domain-discovery/queries/${queryId}`, undefined, true)
+  }
+
+  async runDomainDiscoveryQuery(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.post(`/organizations/${orgId}/domain-discovery/queries/${queryId}/run`, {}, undefined, true)
+  }
+
+  async listDomainDiscoveryQueryRuns(
+    orgId: string | number,
+    queryId: string,
+  ): Promise<ApiResponse<any>> {
+    return this.get(`/organizations/${orgId}/domain-discovery/queries/${queryId}/runs`, undefined, true)
   }
 }
 

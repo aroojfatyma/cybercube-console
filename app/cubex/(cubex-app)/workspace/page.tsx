@@ -49,10 +49,11 @@ import {
 import { WorkspaceSidebar, type WorkspaceSection } from "./components/WorkspaceSidebar"
 import { WorkspaceFilters } from "./components/WorkspaceFilters"
 import { FindingTable } from "./components/FindingTable"
+import { DomainWatchFindingTable } from "./components/DomainWatchFindingTable"
 import { FindingDetailPanel } from "./components/FindingDetailPanel"
 import { FindingFormDialog } from "./components/FindingFormDialog"
 import { createFinding, updateFinding, deleteFinding, updateFindingStatus } from "./services/finding-service"
-import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, normalizeUrl } from "./utils/finding-transformers"
+import { extractFindingId, extractOrgIdFromFinding, extractDomainFromUrl, normalizeUrl, resolveDomainWatchUpdateValue } from "./utils/finding-transformers"
 import { getFindingConfig } from "./config/finding-config"
 import { apiToStatusMap, statusOptions } from "./utils/finding-helpers"
 import { mockFindings } from "./data/mock-findings"
@@ -1332,8 +1333,7 @@ function WorkspacePageContent() {
     // For Domain Watch, use domain field (or extract from url if domain not available); for Email Fraud, use emailAddress; otherwise use url
     let urlValue = ""
     if (finding.section === "Domain Watch") {
-      urlValue = finding.domain || ""
-      // If domain field is empty but url exists, extract domain from url
+      urlValue = resolveDomainWatchUpdateValue(finding)
       if (!urlValue && finding.url) {
         const extracted = extractDomainFromUrl(normalizeUrl(finding.url))
         urlValue = extracted || finding.url
@@ -1543,7 +1543,7 @@ function WorkspacePageContent() {
         // Get the correct URL/domain value based on section
         let urlValue = ""
         if (finding.section === "Domain Watch") {
-          urlValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : "") || ""
+          urlValue = resolveDomainWatchUpdateValue(finding)
         } else if (finding.section === "Email Fraud") {
           urlValue = finding.emailAddress || finding.url || ""
         } else {
@@ -1728,7 +1728,7 @@ function WorkspacePageContent() {
 
           let urlValue = ""
           if (finding.section === "Domain Watch") {
-            urlValue = finding.domain || (finding.url ? extractDomainFromUrl(normalizeUrl(finding.url)) : "") || ""
+            urlValue = resolveDomainWatchUpdateValue(finding)
           } else if (finding.section === "Email Fraud") {
             urlValue = finding.emailAddress || finding.url || ""
           } else {
@@ -2056,6 +2056,44 @@ function WorkspacePageContent() {
             />
             <CardContent className="space-y-6 -mt-1 pt-0">
               <div className="space-y-4">
+                {currentSection.label === "Domain Watch" ? (
+                  <DomainWatchFindingTable
+                    findings={sortedFindings}
+                    selectedFindingId={selectedFindingId}
+                    onFindingSelect={(id) => {
+                      setSelectedFindingId(id)
+                      setIsDetailsOpen(true)
+                    }}
+                    statusOverrides={statusOverrides}
+                    onStatusChange={handleFindingStatusChange}
+                    isUpdatingStatus={isUpdatingStatus}
+                    onEdit={handleEditFinding}
+                    onDelete={handleDeleteFinding}
+                    isDeletingFinding={isDeletingFinding}
+                    isLoading={isLoadingCurrentSection}
+                    canEdit={canEditFinding}
+                    canApproveReject={canApproveRejectWorkspaceFindings}
+                    getFindingTags={getFindingTags}
+                    getTagColor={getTagColor}
+                    paginationMode={isAllOrganizationsMode ? "server" : "client"}
+                    currentPage={serverCurrentPage}
+                    itemsPerPage={serverItemsPerPage}
+                    totalItems={currentSectionTotalItems}
+                    onPageChange={setServerCurrentPage}
+                    onItemsPerPageChange={(value) => {
+                      setServerItemsPerPage(value)
+                      setServerCurrentPage(1)
+                    }}
+                    onBulkDelete={handleBulkDeleteRequest}
+                    onBulkSeverityChange={handleBulkSeverityChange}
+                    onBulkStatusChange={handleBulkStatusChange}
+                    onBulkTagChange={handleBulkTagChange}
+                    bulkTagOptions={inventoryTagOptions}
+                    isLoadingBulkTagOptions={isLoadingTagInventory}
+                    isBulkDeleting={isBulkDeleting}
+                    isBulkUpdating={isBulkUpdating}
+                  />
+                ) : (
                 <FindingTable
                   findings={sortedFindings}
                   selectedFindingId={selectedFindingId}
@@ -2102,6 +2140,7 @@ function WorkspacePageContent() {
                     setServerCurrentPage(1)
                   }}
                 />
+                )}
               </div>
             </CardContent>
           </Card>

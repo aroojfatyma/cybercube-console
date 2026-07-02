@@ -8,6 +8,18 @@ export const isValidDomain = (domain: string): boolean => {
   return domainPattern.test(domain.trim())
 }
 
+/** Hostname stored on Domain Watch findings, including urlscan wildcard patterns (*.example.com). */
+export function isDomainWatchHostname(value: string): boolean {
+  const host = value.trim()
+  if (!host || host.includes("://") || host.includes("/")) return false
+  if (isValidDomain(host)) return true
+  return /^\*\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/.test(host)
+}
+
+export function normalizeDomainWatchHostname(raw: string): string {
+  return raw.trim().replace(/^https?:\/\//i, "").split("/")[0]?.split("?")[0]?.split("#")[0]?.trim() ?? ""
+}
+
 export const isValidUrl = (url: string): boolean => {
   if (!url || !url.trim()) return false
   
