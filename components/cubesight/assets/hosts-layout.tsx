@@ -1,16 +1,25 @@
 "use client"
 
-import React from "react"
+import React, { useMemo, useState } from "react"
 import {
-  ArrowRight,
-  CheckCircle2,
+  BarChart3,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Edit,
+  GitCompare,
   Globe,
   MapPin,
   Monitor,
   MoreHorizontal,
+  Network,
+  PanelRightOpen,
+  Search,
   Server,
-  ShieldAlert,
-  XCircle,
+  Shield,
+  Trash2,
+  X,
 } from "lucide-react"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
@@ -21,20 +30,34 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
-import { ASSET_CARD_CLASS } from "@/components/cubesight/assets/domains-layout"
+import {
+  ASSET_CARD_CLASS,
+  ASSET_FACT_TILE_CLASS,
+  ASSET_INSET_CLASS,
+} from "@/components/cubesight/assets/domains-layout"
+import type { useRouter } from "next/navigation"
 
 export const HOST_CARD_CLASS = ASSET_CARD_CLASS
 
-const PORT_CHIP_COLORS = [
-  "border-rose-500/40 bg-rose-500/15 text-rose-300",
-  "border-violet-500/40 bg-violet-500/15 text-violet-300",
-  "border-fuchsia-500/40 bg-fuchsia-500/15 text-fuchsia-300",
-  "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  "border-amber-500/40 bg-amber-500/15 text-amber-300",
+const CHIP_COLORS = [
+  "bg-chart-1",
+  "bg-chart-3",
+  "bg-chart-2",
+  "bg-chart-5",
+  "bg-chart-4",
+  "bg-primary",
+  "bg-chart-4",
 ]
 
-const TECH_CHIP_CLASS = "border-violet-500/35 bg-violet-500/12 text-violet-200"
+const PORT_CHIP_COLORS = [
+  "border-sky-500/40 bg-sky-500/12 text-sky-200",
+  "border-violet-500/40 bg-violet-500/12 text-violet-200",
+  "border-fuchsia-500/40 bg-fuchsia-500/12 text-fuchsia-200",
+  "border-amber-500/40 bg-amber-500/12 text-amber-200",
+  "border-rose-500/40 bg-rose-500/12 text-rose-200",
+]
 
 function str(value: unknown): string {
   return typeof value === "string" ? value.trim() : ""
@@ -42,6 +65,17 @@ function str(value: unknown): string {
 
 function arr(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
+}
+
+const formatDate = (dateString: string | null | undefined): string => {
+  if (!dateString) return "—"
+  try {
+    const date = new Date(dateString)
+    if (Number.isNaN(date.getTime())) return dateString
+    return date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
+  } catch {
+    return dateString
+  }
 }
 
 export function formatRelativeTime(dateString: string | null | undefined): string {
@@ -130,7 +164,7 @@ export function getHostPtr(row: AssetRow): string | null {
 export function getHostStatusDotClass(status: string): string {
   const normalized = status.toLowerCase()
   if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
-    return "bg-chart-4"
+    return "bg-chart-3"
   }
   if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
     return "bg-muted-foreground/50"
@@ -138,7 +172,27 @@ export function getHostStatusDotClass(status: string): string {
   return "bg-chart-4"
 }
 
-function deriveHealthScore(row: AssetRow): number {
+function statusBadgeClass(status: string) {
+  const normalized = status.toLowerCase()
+  if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
+    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
+  }
+  if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
+    return "border-destructive/40 bg-destructive/10 text-destructive"
+  }
+  if (normalized.includes("monitor") || normalized.includes("pending")) {
+    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  }
+  return "border-border/70 bg-muted/30 text-muted-foreground"
+}
+
+function riskBadgeClass(risk: string) {
+  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
+  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  return "border-primary/40 bg-primary/10 text-primary"
+}
+
+export function deriveHostHealthScore(row: AssetRow): number {
   const risk = str(row.risk).toLowerCase()
   if (risk === "high") return 42
   if (risk === "medium") return 68
@@ -152,317 +206,510 @@ function deriveHealthScore(row: AssetRow): number {
   return 78
 }
 
-function HostHealthGauge({ score }: { score: number }) {
+function HealthRing({ score, compact }: { score: number; compact?: boolean }) {
   const clamped = Math.max(0, Math.min(100, score))
-  const angle = -90 + (clamped / 100) * 180
+  const size = compact ? 64 : 88
+  const radius = compact ? 26 : 36
+  const stroke = compact ? 5 : 7
+  const circumference = 2 * Math.PI * radius
+  const offset = circumference - (clamped / 100) * circumference
+  const tone =
+    clamped >= 80 ? "text-chart-3" : clamped >= 60 ? "text-chart-4" : "text-destructive"
+  const center = size / 2
 
   return (
-    <div className="flex flex-col items-center">
-      <div className="relative h-[88px] w-[140px]">
-        <svg viewBox="0 0 140 88" className="h-full w-full" aria-hidden>
-          <defs>
-            <linearGradient id="hostGaugeGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="var(--chart-5)" />
-              <stop offset="50%" stopColor="var(--chart-4)" />
-              <stop offset="100%" stopColor="var(--chart-3)" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M 16 78 A 54 54 0 0 1 124 78"
-            fill="none"
-            stroke="url(#hostGaugeGradient)"
-            strokeWidth="10"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 16 78 A 54 54 0 0 1 124 78"
-            fill="none"
-            stroke="color-mix(in oklch, var(--muted-foreground) 18%, transparent)"
-            strokeWidth="10"
-            strokeLinecap="round"
-            strokeDasharray="4 6"
-            opacity="0.35"
-          />
-          <g transform={`rotate(${angle} 70 78)`}>
-            <line x1="70" y1="78" x2="70" y2="30" stroke="var(--foreground)" strokeWidth="2" strokeLinecap="round" />
-            <circle cx="70" cy="78" r="4" fill="var(--foreground)" />
-          </g>
-        </svg>
-        <div className="absolute inset-x-0 bottom-0 text-center">
-          <span className="text-2xl font-bold tabular-nums text-foreground">{clamped}%</span>
-        </div>
+    <div
+      className="relative flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+    >
+      <svg className="h-full w-full -rotate-90" viewBox={`0 0 ${size} ${size}`} aria-hidden>
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke="color-mix(in oklch, var(--muted-foreground) 18%, transparent)"
+          strokeWidth={stroke}
+        />
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className={tone}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className={cn("font-bold tabular-nums", compact ? "text-base" : "text-xl", tone)}>{clamped}</span>
+        {!compact && (
+          <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground">Health</span>
+        )}
       </div>
     </div>
   )
 }
 
-type HostAssetCardProps = {
-  row: AssetRow
-  portsByHostname?: Map<string, Set<string>>
-  onSelect: (row: AssetRow) => void
-  onQuickFilterNavigate: (targetType: "hosts" | "ips" | "portsServices" | "domains", filterKey: string, value: string) => void
-  canEdit?: boolean
-  canDelete?: boolean
-  canRequestRemoval?: boolean
-  onDeleteClick?: (assetId: string, assetName: string) => void
-  onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
-  onEdit?: (assetId: string) => void
+export function HostsTopBar({
+  browseCount,
+  totalCount,
+  focusedName,
+  viewMode = "summary",
+  onViewModeChange,
+  sidebarOpen = true,
+  onOpenSidebar,
+}: {
+  browseCount: number
+  totalCount?: number
+  focusedName?: string | null
+  viewMode?: "summary" | "comparison"
+  onViewModeChange?: (mode: "summary" | "comparison") => void
+  sidebarOpen?: boolean
+  onOpenSidebar?: () => void
+}) {
+  const showingFiltered = totalCount != null && totalCount !== browseCount
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-0.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1">
+          <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="text-sm text-foreground/90">
+            {browseCount} hostname{browseCount === 1 ? "" : "s"}
+            {showingFiltered ? ` of ${totalCount} filtered` : ""}
+          </span>
+        </div>
+        {focusedName && viewMode === "summary" && (
+          <span className="inline-flex max-w-[min(100%,320px)] items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/15 px-2.5 py-1 font-mono text-xs font-medium text-foreground">
+            <span className={cn("h-2 w-2 shrink-0 rounded-full", CHIP_COLORS[0])} />
+            <span className="truncate">{focusedName}</span>
+          </span>
+        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {!sidebarOpen && browseCount > 0 && onOpenSidebar && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 border-border/70 bg-card text-xs text-foreground hover:bg-card/80"
+            onClick={onOpenSidebar}
+          >
+            <PanelRightOpen className="h-3.5 w-3.5" />
+            Switch hostname
+          </Button>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1 border-border/70 bg-card text-xs text-foreground hover:bg-card/80"
+            >
+              {viewMode === "comparison" ? "Comparison" : "Overview"}
+              <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => onViewModeChange?.("summary")}
+              className={viewMode === "summary" ? "bg-muted/50" : undefined}
+            >
+              Overview
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => onViewModeChange?.("comparison")}
+              disabled={browseCount < 2}
+              className={viewMode === "comparison" ? "bg-muted/50" : undefined}
+            >
+              Comparison
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
+  )
 }
 
-export function HostAssetCard({
+export function HostsSwitchSidebar({
+  rows,
+  focusedId,
+  onFocus,
+  onClose,
+  onCompareAll,
+  portsByHostname,
+}: {
+  rows: AssetRow[]
+  focusedId: string | null
+  onFocus: (id: string) => void
+  onClose?: () => void
+  onCompareAll?: () => void
+  portsByHostname?: Map<string, Set<string>>
+}) {
+  const [search, setSearch] = useState("")
+
+  const filteredRows = useMemo(() => {
+    if (!search.trim()) return rows
+    const q = search.toLowerCase()
+    return rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        str(r.domain).toLowerCase().includes(q) ||
+        str((r as { resolvedIp?: string }).resolvedIp).toLowerCase().includes(q),
+    )
+  }, [rows, search])
+
+  return (
+    <aside className={cn(HOST_CARD_CLASS, "flex max-h-[min(70vh,560px)] w-full flex-col overflow-hidden lg:max-h-[calc(100vh-9rem)]")}>
+      <div className="flex shrink-0 items-center justify-between px-3 py-3">
+        <h3 className="text-sm font-semibold text-foreground">Switch Hostname</h3>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-muted-foreground transition hover:text-foreground"
+            aria-label="Close sidebar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="px-3 pb-2">
+        <div className="relative">
+          <Input
+            placeholder="Search hostnames..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={cn(
+              ASSET_INSET_CLASS,
+              "h-8 border border-border/60 pr-9 pl-3 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground",
+            )}
+          />
+          <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        <div className="flex flex-col">
+          {filteredRows.map((row, index) => {
+            const isFocused = focusedId === row.id
+            const lastSeen = formatRelativeTime(str(row.lastSeen))
+            const isLast = index === filteredRows.length - 1
+            const portCount = getHostPorts(row, portsByHostname).length
+            const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => onFocus(row.id)}
+                className={cn(
+                  "flex w-full items-start gap-2 py-2 text-left transition",
+                  isFocused
+                    ? "mb-0.5 rounded-lg border border-primary bg-primary/10 px-2.5"
+                    : cn("px-1", !isLast && "border-b border-border/70"),
+                )}
+              >
+                <span
+                  className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", CHIP_COLORS[index % CHIP_COLORS.length])}
+                />
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-sm font-semibold text-foreground">{row.name}</span>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                    {resolvedIp ? <span className="font-mono">{resolvedIp}</span> : null}
+                    {portCount > 0 ? <span>{portCount} port{portCount === 1 ? "" : "s"}</span> : null}
+                    {lastSeen !== "—" ? <span>{lastSeen}</span> : null}
+                  </div>
+                </div>
+                {row.risk && (
+                  <Badge
+                    variant="outline"
+                    className={cn("mt-0.5 h-5 shrink-0 px-2 text-[10px] font-medium", riskBadgeClass(row.risk))}
+                  >
+                    {row.risk}
+                  </Badge>
+                )}
+                {isFocused && <Check className="mt-1 h-4 w-4 shrink-0 text-foreground" strokeWidth={2.5} />}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {rows.length > 1 && (
+        <div className="shrink-0 p-3 pt-1">
+          <button
+            type="button"
+            onClick={onCompareAll}
+            className="group flex w-full items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-2 text-left transition hover:border-primary/40"
+          >
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20">
+              <GitCompare className="h-3.5 w-3.5 text-primary" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-primary">
+                Compare {rows.length} hostname{rows.length === 1 ? "" : "s"}
+              </p>
+            </div>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary/60 transition group-hover:text-primary" />
+          </button>
+        </div>
+      )}
+    </aside>
+  )
+}
+
+export function HostHeroCard({
   row,
   portsByHostname,
-  onSelect,
-  onQuickFilterNavigate,
   canEdit,
   canDelete,
   canRequestRemoval,
   onDeleteClick,
   onRequestRemovalClick,
-  onEdit,
-}: HostAssetCardProps) {
-  const ports = getHostPorts(row, portsByHostname)
-  const technologies = getHostTechnologies(row)
-  const visiblePorts = ports.slice(0, 3)
-  const hiddenPortCount = Math.max(0, ports.length - visiblePorts.length)
-  const visibleTech = technologies.slice(0, 3)
-  const hiddenTechCount = Math.max(0, technologies.length - visibleTech.length)
-
-  const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+  onViewComparison,
+  onRescan,
+  rescanning,
+  onQuickFilterNavigate,
+  router,
+  rowOrganizationId,
+}: {
+  row: AssetRow
+  portsByHostname?: Map<string, Set<string>>
+  canEdit?: boolean
+  canDelete?: boolean
+  canRequestRemoval?: boolean
+  onDeleteClick?: (assetId: string, assetName: string) => void
+  onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
+  onViewComparison?: () => void
+  onRescan?: () => void
+  rescanning?: boolean
+  onQuickFilterNavigate?: (targetType: "hosts" | "ips" | "portsServices" | "domains", filterKey: string, value: string) => void
+  router?: ReturnType<typeof useRouter>
+  rowOrganizationId?: number
+}) {
+  const status = str(row.status) || "Unknown"
   const domain = str(row.domain)
-  const country = str((row as { country?: string }).country)
-  const region = str((row as { region?: string }).region)
+  const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+  const httpStatus = str((row as { httpStatus?: string }).httpStatus)
+  const asn = str((row as { asn?: string }).asn)
+  const asnOrg = str((row as { asnOrg?: string }).asnOrg) || str((row as { asnOwner?: string }).asnOwner)
   const provider =
     str((row as { hostingInfo?: string }).hostingInfo) ||
     str((row as { ispName?: string }).ispName) ||
     str((row as { isp?: string }).isp) ||
-    str((row as { registrarOrg?: string }).registrarOrg) ||
     str((row as { cloudProvider?: string }).cloudProvider)
+  const country = str((row as { country?: string }).country)
+  const region = str((row as { region?: string }).region)
+  const isResolvable = str((row as { isResolvable?: string }).isResolvable)
+  const firstSeen = str(row.firstSeen)
+  const lastSeen = str(row.lastSeen)
+  const portCount = getHostPorts(row, portsByHostname).length
+  const techCount = getHostTechnologies(row).length
+  const healthScore = deriveHostHealthScore(row)
 
-  const ptr = getHostPtr(row)
-  const cnameChain = getHostCnameChain(row)
-  const status = str(row.status) || "Unknown"
-  const healthScore = deriveHealthScore(row)
-  const hasCertificate = Boolean(str((row as { certificateId?: string }).certificateId))
-  const httpStatus = str((row as { httpStatus?: string }).httpStatus)
-  const missedHeaders = httpStatus && Number(httpStatus) >= 400 ? 1 : httpStatus ? 0 : 1
+  const facts: {
+    label: string
+    value: string
+    icon: React.ComponentType<{ className?: string }>
+    mono?: boolean
+    onClick?: () => void
+  }[] = [
+    {
+      label: "Resolved IP",
+      value: resolvedIp || "—",
+      icon: Globe,
+      mono: true,
+      onClick:
+        resolvedIp && onQuickFilterNavigate
+          ? () => onQuickFilterNavigate("ips", "ip", resolvedIp)
+          : undefined,
+    },
+    {
+      label: "Parent Domain",
+      value: domain || "—",
+      icon: Network,
+      onClick:
+        domain && onQuickFilterNavigate ? () => onQuickFilterNavigate("hosts", "domain", domain) : undefined,
+    },
+    {
+      label: "HTTP Status",
+      value: httpStatus || "—",
+      icon: Monitor,
+      mono: true,
+    },
+    {
+      label: "ASN",
+      value: asn ? (asnOrg ? `AS${asn} · ${asnOrg}` : `AS${asn}`) : "—",
+      icon: Server,
+    },
+    {
+      label: "Provider",
+      value: provider || "—",
+      icon: MapPin,
+    },
+    {
+      label: "Location",
+      value: [country, region].filter(Boolean).join(", ") || "—",
+      icon: MapPin,
+    },
+  ]
 
-  const rowOrganizationId =
-    (row as { organizationId?: number }).organizationId ??
-    ((row as { orgId?: number }).orgId != null ? Number((row as { orgId?: number }).orgId) : undefined)
+  const subtitleParts = [
+    domain ? domain : null,
+    lastSeen ? `Last seen ${formatRelativeTime(lastSeen)}` : null,
+    portCount > 0 ? `${portCount} open port${portCount === 1 ? "" : "s"}` : null,
+    techCount > 0 ? `${techCount} technolog${techCount === 1 ? "y" : "ies"}` : null,
+  ].filter(Boolean)
 
   return (
-    <article
-      className={cn(
-        HOST_CARD_CLASS,
-        "group grid grid-cols-1 overflow-hidden transition hover:border-primary/30 lg:grid-cols-[minmax(0,1fr)_220px]",
-      )}
-    >
-      <div className="min-w-0 p-4 sm:p-5">
-        <div className="flex gap-3 sm:gap-4">
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-muted/40 sm:h-16 sm:w-16">
-            <Monitor className="h-6 w-6 text-muted-foreground/80" />
+    <div className={cn(HOST_CARD_CLASS, "overflow-hidden")}>
+      <div className="p-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-chart-3/10">
+            <Server className="h-5 w-5 text-chart-3" />
           </div>
-
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", getHostStatusDotClass(status))} />
-                <h3 className="truncate text-base font-semibold text-foreground sm:text-lg">{row.name}</h3>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(status))}>
+                {status}
+              </Badge>
+              {row.risk && (
+                <Badge variant="outline" className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(row.risk))}>
+                  <Shield className="h-2.5 w-2.5" />
+                  {row.risk} Risk
+                </Badge>
+              )}
+              {isResolvable && (
+                <Badge variant="outline" className="h-5 border-border/70 bg-muted/30 px-2 text-[10px] text-muted-foreground">
+                  {isResolvable === "Yes" ? "Resolvable" : isResolvable === "No" ? "Not resolvable" : isResolvable}
+                </Badge>
+              )}
+            </div>
+            <h2 className="break-all font-mono text-lg font-bold tracking-tight text-foreground">
+              {row.name}
+            </h2>
+            {subtitleParts.length > 0 && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitleParts.join(" · ")}</p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <HealthRing score={healthScore} compact />
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onViewComparison && (
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
-                  className="h-7 px-3 text-[11px] font-semibold"
-                  onClick={(event) => event.stopPropagation()}
+                  className="h-8 gap-1.5 border-border/70 bg-muted px-2.5 text-[11px] text-foreground hover:bg-muted/80"
+                  onClick={onViewComparison}
                 >
-                  Rescan
+                  <BarChart3 className="h-3 w-3 text-muted-foreground" />
+                  Compare
                 </Button>
-                {(canEdit || canDelete || canRequestRemoval) && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-muted-foreground"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <MoreHorizontal className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {canEdit && onEdit && (
-                        <DropdownMenuItem onClick={() => onEdit(row.id)}>Edit</DropdownMenuItem>
-                      )}
-                      {canRequestRemoval && onRequestRemovalClick && (
-                        <DropdownMenuItem onClick={() => onRequestRemovalClick(row.id, row.name, rowOrganizationId)}>
-                          Request removal
-                        </DropdownMenuItem>
-                      )}
-                      {canDelete && onDeleteClick && (
-                        <DropdownMenuItem
-                          onClick={() => onDeleteClick(row.id, row.name)}
-                          className="text-destructive focus:text-destructive"
-                        >
-                          Delete
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Ports</span>
-                {visiblePorts.length > 0 ? (
-                  <>
-                    {visiblePorts.map((port, index) => (
-                      <button
-                        key={port}
-                        type="button"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onQuickFilterNavigate("portsServices", "port", port)
-                        }}
-                        className={cn(
-                          "rounded-md border px-2 py-0.5 text-[11px] font-medium transition hover:opacity-90",
-                          PORT_CHIP_COLORS[index % PORT_CHIP_COLORS.length],
-                        )}
-                      >
-                        {port}
-                      </button>
-                    ))}
-                    {hiddenPortCount > 0 && (
-                      <span className="rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
-                        +{hiddenPortCount}
-                      </span>
+              )}
+              {onRescan && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 border-border/70 bg-muted px-2.5 text-[11px] text-foreground hover:bg-muted/80"
+                  onClick={onRescan}
+                  disabled={rescanning}
+                >
+                  {rescanning ? "Rescanning…" : "Rescan"}
+                </Button>
+              )}
+              {(canEdit || canDelete || canRequestRemoval) && router && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {canEdit && (
+                      <DropdownMenuItem onClick={() => router.push(`/cubesight/assets/${row.id}/edit?type=hosts`)}>
+                        <Edit className="mr-2 h-4 w-4" />
+                        Edit
+                      </DropdownMenuItem>
                     )}
-                  </>
-                ) : (
-                  <span className="text-xs text-muted-foreground">—</span>
-                )}
-              </div>
-
-              <div className="grid gap-1.5 text-xs sm:grid-cols-2">
-                <div className="min-w-0">
-                  <span className="font-semibold text-muted-foreground">PTR </span>
-                  {ptr ? (
-                    <span className="font-mono text-primary">{ptr}</span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <span className="font-semibold text-muted-foreground">CNAME </span>
-                  {cnameChain ? (
-                    <span className="text-primary">{cnameChain}</span>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                {resolvedIp ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onQuickFilterNavigate("ips", "ip", resolvedIp)
-                    }}
-                  >
-                    <Globe className="h-3 w-3" />
-                    {resolvedIp}
-                  </button>
-                ) : null}
-                {provider ? <span className="text-foreground/85">{provider}</span> : null}
-                {(country || region) && (
-                  <span className="inline-flex items-center gap-1 text-foreground/85">
-                    <MapPin className="h-3 w-3 text-muted-foreground" />
-                    {[country, region].filter(Boolean).join(", ")}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Technologies</span>
-                {visibleTech.length > 0 ? (
-                  <>
-                    {visibleTech.map((tech) => (
-                      <Badge key={tech} variant="outline" className={cn("h-6 px-2 text-[10px] font-medium", TECH_CHIP_CLASS)}>
-                        {tech}
-                      </Badge>
-                    ))}
-                    {hiddenTechCount > 0 && (
-                      <Badge variant="outline" className="h-6 border-border/70 bg-muted/30 px-2 text-[10px] text-muted-foreground">
-                        +{hiddenTechCount}
-                      </Badge>
+                    {canRequestRemoval && onRequestRemovalClick && (
+                      <DropdownMenuItem onClick={() => onRequestRemovalClick(row.id, row.name, rowOrganizationId)}>
+                        Request removal
+                      </DropdownMenuItem>
                     )}
-                  </>
-                ) : (
-                  <span className="text-xs text-muted-foreground">—</span>
-                )}
-              </div>
+                    {canDelete && onDeleteClick && (
+                      <DropdownMenuItem
+                        onClick={() => onDeleteClick(row.id, row.name)}
+                        className="text-destructive focus:text-destructive"
+                      >
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
             </div>
-
-            <p className="mt-3 text-[11px] text-muted-foreground">
-              Last seen: {formatRelativeTime(str(row.lastSeen))}
-              {domain ? (
-                <>
-                  {" · "}
-                  <button
-                    type="button"
-                    className="text-primary hover:underline"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onQuickFilterNavigate("hosts", "domain", domain)
-                    }}
-                  >
-                    {domain}
-                  </button>
-                </>
-              ) : null}
-            </p>
           </div>
         </div>
-      </div>
 
-      <div className="flex flex-col justify-between border-t border-border/60 bg-muted/15 p-4 lg:border-t-0 lg:border-l">
-        <HostHealthGauge score={healthScore} />
-        <div className="mt-3 space-y-2">
-          <div className="flex items-center gap-2 text-xs">
-            {hasCertificate ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-chart-3" />
-            ) : (
-              <ShieldAlert className="h-4 w-4 shrink-0 text-muted-foreground" />
-            )}
-            <span className="text-foreground/90">{hasCertificate ? "1 Valid" : "No certificate"}</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            {missedHeaders > 0 ? (
-              <XCircle className="h-4 w-4 shrink-0 text-destructive" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-chart-3" />
-            )}
-            <span className="text-foreground/90">
-              {missedHeaders > 0 ? `${missedHeaders} Missed` : "Headers OK"}
-            </span>
-          </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
+          {facts.map((fact) => {
+            const Icon = fact.icon
+            const isEmpty = fact.value === "—"
+            const Tag = fact.onClick ? "button" : "div"
+            return (
+              <Tag
+                key={fact.label}
+                {...(fact.onClick ? { type: "button" as const, onClick: fact.onClick } : {})}
+                className={cn(
+                  ASSET_FACT_TILE_CLASS,
+                  "p-3 text-left transition",
+                  fact.onClick && "hover:border-primary/40 hover:bg-muted/35",
+                )}
+              >
+                <div className="mb-1.5 flex items-center gap-1.5">
+                  <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{fact.label}</p>
+                </div>
+                <p
+                  className={cn(
+                    "font-semibold leading-snug text-foreground",
+                    isEmpty && "text-muted-foreground",
+                    !isEmpty && fact.mono && "break-all font-mono text-[11px]",
+                    !isEmpty && !fact.mono && "text-xs",
+                    !isEmpty && fact.onClick && "text-primary",
+                  )}
+                >
+                  {fact.value}
+                </p>
+              </Tag>
+            )
+          })}
         </div>
-        <button
-          type="button"
-          onClick={() => onSelect(row)}
-          className="mt-4 inline-flex items-center gap-1 self-end text-xs font-medium text-primary transition hover:underline"
-        >
-          More Details
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+
+        {(firstSeen || lastSeen) && (
+          <div className="mt-3 flex flex-wrap gap-3 border-t border-border/60 pt-3 text-[11px] text-muted-foreground">
+            {firstSeen ? (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                First seen {formatDate(firstSeen)}
+              </span>
+            ) : null}
+            {lastSeen ? (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                Last seen {formatDate(lastSeen)}
+              </span>
+            ) : null}
+          </div>
+        )}
       </div>
-    </article>
+    </div>
   )
 }
 
@@ -483,5 +730,30 @@ export function HostsEmptyState({ hasFilters }: { hasFilters?: boolean }) {
         </div>
       </div>
     </div>
+  )
+}
+
+export function PortChip({
+  port,
+  index,
+  onClick,
+}: {
+  port: string
+  index: number
+  onClick?: () => void
+}) {
+  const Tag = onClick ? "button" : "span"
+  return (
+    <Tag
+      {...(onClick ? { type: "button" as const, onClick } : {})}
+      className={cn(
+        "inline-flex min-w-[44px] flex-col items-center rounded-md border px-2 py-1.5 transition",
+        PORT_CHIP_COLORS[index % PORT_CHIP_COLORS.length],
+        onClick && "hover:opacity-90",
+      )}
+    >
+      <span className="font-mono text-sm font-bold leading-none">{port}</span>
+      <span className="mt-1 text-[9px] uppercase tracking-wide opacity-80">port</span>
+    </Tag>
   )
 }

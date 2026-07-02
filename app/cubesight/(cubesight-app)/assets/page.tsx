@@ -40,7 +40,11 @@ import {
   DomainsSwitchPanel,
   DomainsViewProvider,
 } from "@/components/cubesight/assets/domains-view"
-import { HostsView } from "@/components/cubesight/assets/hosts-view"
+import {
+  HostsMainPanel,
+  HostsSwitchPanel,
+  HostsViewProvider,
+} from "@/components/cubesight/assets/hosts-view"
 import {
   Dialog,
   DialogContent,
@@ -2225,10 +2229,18 @@ export default function AssetsPage() {
             )}
 
             {activeType === "hosts" && (pageLoading || isSwitching || apiLoading) && (
-              <div className="min-w-0 flex-1 basis-0 space-y-3">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <Skeleton key={index} className="h-44 w-full rounded-2xl" />
-                ))}
+              <div className="min-w-0 flex-1 basis-0 space-y-4">
+                <Skeleton className="h-24 w-full rounded-2xl" />
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+                  <Skeleton className="h-56 rounded-2xl" />
+                  <Skeleton className="h-56 rounded-2xl" />
+                  <Skeleton className="h-56 rounded-2xl" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <Skeleton className="h-48 rounded-2xl" />
+                  <Skeleton className="h-48 rounded-2xl" />
+                  <Skeleton className="h-48 rounded-2xl" />
+                </div>
               </div>
             )}
 
@@ -2249,26 +2261,38 @@ export default function AssetsPage() {
             )}
 
             {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length === 0 && (
-              <div className="min-w-0 flex-1 basis-0">
-                <HostsView rows={[]} onSelect={handleRowClick} onQuickFilterNavigate={handleQuickFilterNavigate} />
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <Server className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No hostnames found</p>
+                    <p className="text-xs text-muted-foreground">No hostname assets available yet.</p>
+                  </div>
+                </div>
               </div>
             )}
 
             {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && activeRows.length > 0 && (
-              <div className="min-w-0 flex-1 basis-0">
-                <HostsView
-                  rows={[]}
-                  onSelect={handleRowClick}
-                  onQuickFilterNavigate={handleQuickFilterNavigate}
-                  hasFilters
-                />
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <FileSearch className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No hostnames match this view</p>
+                    <p className="text-xs text-muted-foreground">Adjust filters or search to continue.</p>
+                  </div>
+                </div>
               </div>
             )}
 
             {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
               <div className="min-w-0 flex-1 basis-0 space-y-4">
-                <HostsView
+                <HostsViewProvider
                   rows={paginatedRows}
+                  allRows={filteredRows}
                   portsByHostname={hostPortsByHostname}
                   onSelect={handleRowClick}
                   onQuickFilterNavigate={handleQuickFilterNavigate}
@@ -2277,8 +2301,13 @@ export default function AssetsPage() {
                   canRequestRemoval={canRequestAssetRemoval}
                   onDeleteClick={handleDeleteClick}
                   onRequestRemovalClick={handleRequestRemovalClick}
-                  onEdit={(assetId) => router.push(`/cubesight/assets/${assetId}/edit?type=hosts`)}
-                />
+                  router={router}
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+                    <HostsMainPanel className="min-w-0 flex-1" />
+                    <HostsSwitchPanel />
+                  </div>
+                </HostsViewProvider>
                 <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
                   <div className="text-xs text-muted-foreground">
                     Showing {hasFilteredRows && totalFromApi > 0 ? startIndex + 1 : 0} to {hasFilteredRows ? endIndex : 0} of {totalFromApi.toLocaleString()} results
