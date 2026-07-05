@@ -6,6 +6,7 @@ import { ArrowRight, ChartPie, FileSearch, Globe, Share2, User } from "lucide-re
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DOMAINS_CARD,
   DomainHeroCard,
@@ -921,5 +922,94 @@ export function DomainsView(props: DomainsViewProps) {
         <DomainsSwitchPanel />
       </div>
     </DomainsViewProvider>
+  )
+}
+
+function DomainHeroCardSkeleton() {
+  return (
+    <div className={cn(DOMAINS_CARD, "p-5 sm:p-6")}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-4">
+          <Skeleton className="h-14 w-14 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <Skeleton className="h-6 w-16 rounded-full" />
+              <Skeleton className="h-6 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-8 w-64 max-w-full" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+        </div>
+        <Skeleton className="h-9 w-28 shrink-0 rounded-md" />
+      </div>
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-20 rounded-xl" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function DomainsViewSkeleton({ sidebarRows = 5 }: { sidebarRows?: number }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
+      <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-7 w-36 rounded-lg" />
+            <Skeleton className="h-7 w-24 rounded-lg" />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Skeleton className="h-8 w-24 rounded-md" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+        </div>
+
+        <DomainHeroCardSkeleton />
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-48 rounded-xl" />
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-4">
+          <Skeleton className="h-72 rounded-xl" />
+          <Skeleton className="h-72 rounded-xl" />
+        </div>
+      </div>
+
+      <aside className="w-full shrink-0 md:w-[280px] md:min-w-[280px] md:max-w-[280px] md:sticky md:top-4 md:self-start">
+        <div className={cn(DOMAINS_CARD, "flex min-h-[480px] flex-col overflow-hidden")}>
+          <div className="flex shrink-0 items-center justify-between px-4 py-4">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-4 w-4 rounded" />
+          </div>
+          <div className="px-4 pb-3">
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+          <div className="min-h-[200px] flex-1 px-3">
+            {Array.from({ length: sidebarRows }).map((_, index) => (
+              <div
+                key={index}
+                className={cn("flex items-center gap-2.5 px-1 py-3", index < sidebarRows - 1 && "border-b border-border/70")}
+              >
+                <Skeleton className="h-2.5 w-2.5 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-[80%]" />
+                  <Skeleton className="h-3 w-[55%]" />
+                </div>
+                <Skeleton className="h-5 w-14 shrink-0 rounded-full" />
+              </div>
+            ))}
+          </div>
+          <div className="shrink-0 p-4 pt-2">
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        </div>
+      </aside>
+    </div>
   )
 }
