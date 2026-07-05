@@ -40,7 +40,7 @@ import {
   DomainsSwitchPanel,
   DomainsViewProvider,
 } from "@/components/cubesight/assets/domains-view"
-import { HostsView } from "@/components/cubesight/assets/hosts-view"
+import { HostsView, HostsViewSkeleton } from "@/components/cubesight/assets/hosts-view"
 import {
   Dialog,
   DialogContent,
@@ -2325,18 +2325,8 @@ export default function AssetsPage() {
             )}
 
             {activeType === "hosts" && (allHostsLoading || isSwitching || apiLoading) && (
-              <div className="min-w-0 flex-1 basis-0 space-y-4">
-                <Skeleton className="h-24 w-full rounded-2xl" />
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-                  <Skeleton className="h-56 rounded-2xl" />
-                  <Skeleton className="h-56 rounded-2xl" />
-                  <Skeleton className="h-56 rounded-2xl" />
-                </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  <Skeleton className="h-48 rounded-2xl" />
-                  <Skeleton className="h-48 rounded-2xl" />
-                  <Skeleton className="h-48 rounded-2xl" />
-                </div>
+              <div className="min-w-0 flex-1 basis-0">
+                <HostsViewSkeleton cardCount={5} />
               </div>
             )}
 

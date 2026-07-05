@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
@@ -26,6 +27,7 @@ import {
   getHostPtr,
   getHostTechnologies,
   HostHeroCard,
+  HOST_CARD_CLASS,
   HostsEmptyState,
   HostsFilterBar,
   HostsSwitchSidebar,
@@ -874,6 +876,101 @@ export function HostsView(props: HostsViewProps & { children?: React.ReactNode }
     <HostsViewProvider key={pageKey} {...providerProps}>
       <HostsViewGrid className={className}>{children}</HostsViewGrid>
     </HostsViewProvider>
+  )
+}
+
+function HostSummaryCardSkeleton() {
+  return (
+    <div className={cn(HOST_CARD_CLASS, "overflow-hidden p-4")}>
+      <div className="flex flex-wrap items-start gap-3">
+        <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap gap-1.5">
+            <Skeleton className="h-5 w-16 rounded-full" />
+            <Skeleton className="h-5 w-20 rounded-full" />
+            <Skeleton className="h-5 w-24 rounded-full" />
+          </div>
+          <Skeleton className="h-6 w-3/4 max-w-sm" />
+          <Skeleton className="h-3 w-2/3 max-w-xs" />
+        </div>
+        <Skeleton className="h-16 w-16 shrink-0 rounded-full" />
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-16 rounded-xl" />
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-3">
+        <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-3 w-24" />
+      </div>
+    </div>
+  )
+}
+
+export function HostsViewSkeleton({ cardCount = 5 }: { cardCount?: number }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
+      <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-8 w-24 rounded-md" />
+        </div>
+
+        <div className="space-y-2.5">
+          <Skeleton className="h-4 w-44" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 min-w-0 flex-1 rounded-lg" />
+            <Skeleton className="h-9 w-10 shrink-0 rounded-lg" />
+          </div>
+          <div className="flex gap-2 overflow-hidden">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <Skeleton key={index} className="h-9 w-24 shrink-0 rounded-md" />
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4">
+          {Array.from({ length: cardCount }).map((_, index) => (
+            <HostSummaryCardSkeleton key={index} />
+          ))}
+        </div>
+
+        <div className={cn(ASSET_CARD_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+          <Skeleton className="h-4 w-44" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-8 w-24 rounded-md" />
+            <Skeleton className="h-8 w-20 rounded-md" />
+          </div>
+        </div>
+      </div>
+
+      <aside className="w-full shrink-0 md:w-[280px] md:min-w-[280px] md:max-w-[280px] md:sticky md:top-4 md:self-start">
+        <div className={cn(HOST_CARD_CLASS, "flex flex-col overflow-hidden")}>
+          <div className="px-4 py-4">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="mt-1.5 h-3 w-24" />
+          </div>
+          <div className="px-4 pb-3">
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+          <div className="px-3 pb-3">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div
+                key={index}
+                className={cn("px-2 py-3", index < 4 && "border-b border-border/70")}
+              >
+                <Skeleton className="h-4 w-[85%]" />
+                <Skeleton className="mt-2 h-3 w-[55%]" />
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-border/70 px-4 py-3">
+            <Skeleton className="h-9 w-full rounded-md" />
+          </div>
+        </div>
+      </aside>
+    </div>
   )
 }
 
