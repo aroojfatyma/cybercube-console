@@ -39,6 +39,7 @@ import {
   DomainsMainPanel,
   DomainsSwitchPanel,
   DomainsViewProvider,
+  DomainsViewSkeleton,
 } from "@/components/cubesight/assets/domains-view"
 import { HostsView, HostsViewSkeleton } from "@/components/cubesight/assets/hosts-view"
 import {
@@ -2202,14 +2203,8 @@ export default function AssetsPage() {
             )}
 
             {activeType === "domains" && (pageLoading || isSwitching || apiLoading) && (
-              <div className="min-w-0 flex-1 basis-0 space-y-4">
-                <Skeleton className="h-24 w-full rounded-2xl" />
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                  <Skeleton className="h-80 rounded-2xl" />
-                  <Skeleton className="h-80 rounded-2xl" />
-                  <Skeleton className="h-80 rounded-2xl" />
-                </div>
-                <Skeleton className="h-64 w-full rounded-2xl" />
+              <div className="min-w-0 flex-1 basis-0">
+                <DomainsViewSkeleton />
               </div>
             )}
 
