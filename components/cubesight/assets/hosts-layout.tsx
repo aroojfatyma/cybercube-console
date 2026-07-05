@@ -298,11 +298,15 @@ export function formatRelativeTime(dateString: string | null | undefined): strin
   }
 }
 
+function countRowEntries(list: unknown): number {
+  return arr(list).filter((item) => item != null && item !== "").length
+}
+
 export function getHostPorts(row: AssetRow, portsByHostname?: Map<string, Set<string>>): string[] {
   const fromMap = portsByHostname?.get(row.name) ? Array.from(portsByHostname.get(row.name)!) : []
   const fromRow = arr((row as { openPorts?: unknown }).openPorts)
     .map((port) => {
-      if (typeof port === "string" || typeof port === "number") return String(port)
+      if (typeof port === "string") return port
       if (port && typeof port === "object") {
         const record = port as { port?: number | string; service_name?: string; service?: string }
         if (record.port != null) return String(record.port)
@@ -320,6 +324,12 @@ export function getHostPorts(row: AssetRow, portsByHostname?: Map<string, Set<st
   })
 }
 
+export function getHostOpenPortCount(row: AssetRow, portsByHostname?: Map<string, Set<string>>): number {
+  const fromMap = portsByHostname?.get(row.name)?.size ?? 0
+  const fromRow = countRowEntries((row as { openPorts?: unknown }).openPorts)
+  return Math.max(fromMap, fromRow, getHostPorts(row, portsByHostname).length)
+}
+
 export function getHostTechnologies(row: AssetRow): string[] {
   return arr((row as { technologies?: unknown }).technologies)
     .map((tech) => {
@@ -331,6 +341,12 @@ export function getHostTechnologies(row: AssetRow): string[] {
       return ""
     })
     .filter(Boolean)
+}
+
+export function getHostTechnologyCount(row: AssetRow): number {
+  const named = getHostTechnologies(row).length
+  const raw = countRowEntries((row as { technologies?: unknown }).technologies)
+  return Math.max(named, raw)
 }
 
 export function getHostCnameChain(row: AssetRow): string | null {
@@ -392,18 +408,99 @@ function riskBadgeClass(risk: string) {
   return "border-primary/40 bg-primary/10 text-primary"
 }
 
-export function deriveHostHealthScore(row: AssetRow): number {
-  const risk = str(row.risk).toLowerCase()
-  if (risk === "high") return 42
-  if (risk === "medium") return 68
-  const httpStatus = Number(str((row as { httpStatus?: string }).httpStatus))
-  if (!Number.isNaN(httpStatus)) {
-    if (httpStatus >= 200 && httpStatus < 300) return 96
-    if (httpStatus >= 300 && httpStatus < 400) return 82
-    if (httpStatus >= 400) return 55
+export function deriveHostHealthScore(
+  row: AssetRow,
+  portsByHostname?: Map<string, Set<string>>,
+): number {
+  const easmRaw = (row as { easmAssetScore?: number | string | null }).easmAssetScore
+  if (easmRaw != null && easmRaw !== "") {
+    const easm = Number(easmRaw)
+    if (!Number.isNaN(easm)) {
+      return Math.max(0, Math.min(100, Math.round(easm)))
+    }
   }
-  if (risk === "low") return 94
-  return 78
+
+  let score = 92
+
+  const risk = str(row.risk).toLowerCase()
+  if (risk === "high") score -= 38
+  else if (risk === "medium") score -= 20
+
+  const httpStatusText = str((row as { httpStatus?: string }).httpStatus)
+  const httpStatus = Number(httpStatusText)
+  if (httpStatusText && !Number.isNaN(httpStatus)) {
+    if (httpStatus >= 500) score -= 22
+    else if (httpStatus >= 400) score -= 16
+    else if (httpStatus >= 300) score -= 4
+    else if (httpStatus >= 200) score += 6
+  } else {
+    score -= 6
+  }
+
+  const isResolvable = str((row as { isResolvable?: string }).isResolvable)
+  if (isResolvable === "No") score -= 24
+  else if (isResolvable !== "Yes") score -= 8
+
+  const resolvedIp =
+    str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+  if (!resolvedIp) score -= 14
+
+  const portCount = getHostOpenPortCount(row, portsByHostname)
+  score -= Math.min(30, portCount * 3)
+
+  const techCount = getHostTechnologyCount(row)
+  score -= Math.min(20, Math.max(0, techCount - 1) * 2)
+
+  const dnsCount = countRowEntries((row as { dnsRecords?: unknown }).dnsRecords)
+  if (dnsCount === 0) score -= 5
+  else score -= Math.min(8, Math.floor(dnsCount / 2))
+
+  if (str((row as { certificateId?: string }).certificateId)) score += 5
+
+  const discoveryCount = countRowEntries((row as { discoverySources?: unknown }).discoverySources)
+  score -= Math.min(12, discoveryCount * 2)
+
+  const lastSeen = str(row.lastSeen)
+  if (lastSeen) {
+    const date = new Date(lastSeen)
+    if (!Number.isNaN(date.getTime())) {
+      const diffDays = Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24))
+      score -= Math.min(20, Math.max(0, diffDays - 7) * 0.2)
+    }
+  } else {
+    score -= 12
+  }
+
+  const firstSeen = str(row.firstSeen)
+  if (firstSeen && lastSeen) {
+    const firstDate = new Date(firstSeen)
+    const lastDate = new Date(lastSeen)
+    if (!Number.isNaN(firstDate.getTime()) && !Number.isNaN(lastDate.getTime())) {
+      const tenureDays = Math.floor((lastDate.getTime() - firstDate.getTime()) / (1000 * 60 * 60 * 24))
+      if (tenureDays > 365) score += 4
+      else if (tenureDays > 90) score += 2
+    }
+  }
+
+  const status = str(row.status).toLowerCase()
+  if (status.includes("expired") || status.includes("deprecated") || status.includes("offline")) {
+    score -= 22
+  } else if (status.includes("monitor") || status.includes("pending")) {
+    score -= 6
+  } else if (status.includes("active") || status.includes("managed")) {
+    score += 3
+  }
+
+  if (row.name.startsWith("*.")) score -= 5
+
+  return Math.max(0, Math.min(100, Math.round(score)))
+}
+
+export function getHealthScoreToneClass(score: number): string {
+  const clamped = Math.max(0, Math.min(100, score))
+  if (clamped >= 80) return "text-green-500 dark:text-green-400"
+  if (clamped >= 60) return "text-yellow-500 dark:text-yellow-400"
+  return "text-red-500 dark:text-red-400"
 }
 
 function HealthRing({ score, compact }: { score: number; compact?: boolean }) {
@@ -413,8 +510,7 @@ function HealthRing({ score, compact }: { score: number; compact?: boolean }) {
   const stroke = compact ? 5 : 7
   const circumference = 2 * Math.PI * radius
   const offset = circumference - (clamped / 100) * circumference
-  const tone =
-    clamped >= 80 ? "text-chart-3" : clamped >= 60 ? "text-chart-4" : "text-destructive"
+  const tone = getHealthScoreToneClass(clamped)
   const center = size / 2
 
   return (
@@ -619,7 +715,7 @@ export function HostsSwitchSidebar({
             filteredRows.map((row, index) => {
             const lastSeen = formatRelativeTime(str(row.lastSeen))
             const isLast = index === filteredRows.length - 1
-            const portCount = getHostPorts(row, portsByHostname).length
+            const portCount = getHostOpenPortCount(row, portsByHostname)
             const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
             const isSelected = selectedCompareIds?.has(row.id) ?? false
 
@@ -763,9 +859,9 @@ export function HostHeroCard({
   const isResolvable = str((row as { isResolvable?: string }).isResolvable)
   const firstSeen = str(row.firstSeen)
   const lastSeen = str(row.lastSeen)
-  const portCount = getHostPorts(row, portsByHostname).length
-  const techCount = getHostTechnologies(row).length
-  const healthScore = deriveHostHealthScore(row)
+  const portCount = getHostOpenPortCount(row, portsByHostname)
+  const techCount = getHostTechnologyCount(row)
+  const healthScore = deriveHostHealthScore(row, portsByHostname)
 
   const facts: {
     label: string
@@ -1060,9 +1156,9 @@ export function HostSummaryCard({
   const lastSeen = str(row.lastSeen)
   const firstSeen = str(row.firstSeen)
   const isResolvable = str((row as { isResolvable?: string }).isResolvable)
-  const portCount = getHostPorts(row, portsByHostname).length
-  const techCount = getHostTechnologies(row).length
-  const healthScore = deriveHostHealthScore(row)
+  const portCount = getHostOpenPortCount(row, portsByHostname)
+  const techCount = getHostTechnologyCount(row)
+  const healthScore = deriveHostHealthScore(row, portsByHostname)
   const facts = buildHostFactTiles(row)
 
   const subtitleParts = [

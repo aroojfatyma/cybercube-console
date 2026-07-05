@@ -105,7 +105,7 @@ function hostComparisonValue(
       return count > 0 ? String(count) : "—"
     }
     case "health":
-      return `${deriveHostHealthScore(row)}%`
+      return `${deriveHostHealthScore(row, portsByHostname)}%`
     case "resolvable": {
       const value = str((row as { isResolvable?: string }).isResolvable)
       return value || "—"
@@ -414,13 +414,19 @@ function TechnologiesCard({ row }: { row: AssetRow }) {
   )
 }
 
-function SecurityPostureCard({ row }: { row: AssetRow }) {
+function SecurityPostureCard({
+  row,
+  portsByHostname,
+}: {
+  row: AssetRow
+  portsByHostname?: Map<string, Set<string>>
+}) {
   const hasCertificate = Boolean(str((row as { certificateId?: string }).certificateId))
   const httpStatus = str((row as { httpStatus?: string }).httpStatus)
   const httpNum = Number(httpStatus)
   const headersOk = httpStatus && !Number.isNaN(httpNum) && httpNum < 400
   const isResolvable = str((row as { isResolvable?: string }).isResolvable)
-  const healthScore = deriveHostHealthScore(row)
+  const healthScore = deriveHostHealthScore(row, portsByHostname)
 
   const checks = [
     { label: hasCertificate ? "Valid TLS certificate" : "No TLS certificate", ok: hasCertificate },
@@ -1050,7 +1056,7 @@ export function HostDetailView({
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <SecurityPostureCard row={row} />
+        <SecurityPostureCard row={row} portsByHostname={portsByHostname} />
         <NetworkContextCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
         <RelatedNavigationCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
       </div>

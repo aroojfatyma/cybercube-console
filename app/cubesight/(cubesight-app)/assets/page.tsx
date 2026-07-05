@@ -1573,24 +1573,78 @@ export default function AssetsPage() {
       let transformed = transformAssets(source, type, orgName) as AssetRow[]
       if (type === "hosts" && transformed.length > 0) {
         const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        const portList = Array.isArray(portsServicesRes?.data) ? portsServicesRes.data : []
+        const techList = Array.isArray(technologiesRes?.data) ? technologiesRes.data : []
+        const portById = new Map<number, any>()
+        for (const port of portList) {
+          if (port?.id != null) portById.set(Number(port.id), port)
+        }
+        const techById = new Map<number, any>()
+        for (const tech of techList) {
+          if (tech?.id != null) techById.set(Number(tech.id), tech)
+        }
+
         transformed = transformed.map((row) => {
+          const rowId = Number(row.id)
+          const openPortEntries = Array.isArray((row as any).openPorts) ? (row as any).openPorts : []
+          const resolvedPorts = openPortEntries
+            .map((entry: unknown) => {
+              if (entry && typeof entry === "object" && "port" in (entry as object)) return entry
+              const id = Number(entry)
+              if (!Number.isNaN(id) && portById.has(id)) return portById.get(id)
+              return null
+            })
+            .filter(Boolean)
+
+          const techEntries = Array.isArray((row as any).technologies) ? (row as any).technologies : []
+          const resolvedTechsFromIds = techEntries
+            .map((entry: unknown) => {
+              if (typeof entry === "string" && entry.trim() && Number.isNaN(Number(entry))) return entry.trim()
+              if (entry && typeof entry === "object") {
+                const record = entry as { name?: string; product_name?: string; technology_name?: string }
+                return record.product_name || record.name || record.technology_name || null
+              }
+              const id = Number(entry)
+              if (!Number.isNaN(id) && techById.has(id)) {
+                const tech = techById.get(id)!
+                return tech.product_name || tech.name || tech.technology_name || null
+              }
+              return null
+            })
+            .filter((value): value is string => typeof value === "string" && value.length > 0)
+
+          const linkedTechs = !Number.isNaN(rowId)
+            ? techList
+                .filter((tech: any) => tech.asset_type === "hostname" && Number(tech.asset_id) === rowId)
+                .map((tech: any) => tech.product_name || tech.name || tech.technology_name)
+                .filter((value: unknown): value is string => typeof value === "string" && value.length > 0)
+            : []
+
+          const mergedTechs = [...new Set([...resolvedTechsFromIds, ...linkedTechs])]
+
           const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
           const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
-          if (!ip) return row
-          const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
+          const ipFields = ip
+            ? {
+                asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
+                asnOwner: ip.asn_org || (row as any).asnOwner,
+                asnOrg: ip.asn_org || (row as any).asnOrg,
+                asnName: ip.completeWhoIsResponse?.network?.asn?.asn_name ?? (row as any).asnName,
+                country: ip.country || (row as any).country,
+                region: ip.region || (row as any).region,
+                cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
+                hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
+                isp: ip.isp_name || (row as any).isp,
+                ispName: ip.isp_name || (row as any).ispName,
+                ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
+              }
+            : {}
+
           return {
             ...row,
-            asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
-            asnOwner: ip.asn_org || (row as any).asnOwner,
-            asnOrg: ip.asn_org || (row as any).asnOrg,
-            asnName: asnName || (row as any).asnName,
-            country: ip.country || (row as any).country,
-            region: ip.region || (row as any).region,
-            cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
-            hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
-            isp: ip.isp_name || (row as any).isp,
-            ispName: ip.isp_name || (row as any).ispName,
-            ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
+            ...ipFields,
+            openPorts: resolvedPorts.length > 0 ? resolvedPorts : (row as any).openPorts,
+            technologies: mergedTechs.length > 0 ? mergedTechs : (row as any).technologies,
           }
         })
       }
@@ -1615,7 +1669,7 @@ export default function AssetsPage() {
       }
       return transformed
     },
-    [activeType, organizations, selectedOrganization, ipsRes?.data],
+    [activeType, organizations, selectedOrganization, ipsRes?.data, portsServicesRes?.data, technologiesRes?.data],
   )
 
   const allHostsRows = useMemo(
