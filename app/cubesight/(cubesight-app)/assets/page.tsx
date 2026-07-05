@@ -40,6 +40,7 @@ import {
   DomainsSwitchPanel,
   DomainsViewProvider,
 } from "@/components/cubesight/assets/domains-view"
+import { HostsView } from "@/components/cubesight/assets/hosts-view"
 import {
   Dialog,
   DialogContent,
@@ -507,7 +508,7 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
 
 const searchFieldsByType: Record<AssetTypeId, string[]> = {
   domains: ["name", "registrar", "dnsProvider"],
-  hosts: ["name", "domain", "ip"],
+  hosts: ["name", "domain", "ip", "resolvedIp"],
   ips: ["name", "asn", "cloudProvider", "country", "asnOrg"],
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry"],
@@ -828,6 +829,7 @@ export default function AssetsPage() {
   const { can } = usePermissions()
   const canAddAsset = can("CubeSight", "Assets", "Add asset")
   const canRequestAssetAddition = can("CubeSight", "Assets", "Request asset addition")
+  const canRequestAssetRemoval = can("CubeSight", "Assets", "Request asset removal")
   const canEditAsset = can("CubeSight", "Assets", "Edit asset")
   const canRemoveAsset = can("CubeSight", "Assets", "Remove asset")
 
@@ -938,11 +940,13 @@ export default function AssetsPage() {
   const refetchAssets = activeResult.refetch
   const remove = activeResult.remove
 
-  const itemsPerPage = 100
+  const itemsPerPage = activeType === "hosts" ? 5 : 100
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
   const [currentPageTotal, setCurrentPageTotal] = useState(0)
   const [pageLoading, setPageLoading] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
+  const [allHostsRawData, setAllHostsRawData] = useState<any[]>([])
+  const [allHostsLoading, setAllHostsLoading] = useState(false)
 
   // Always pass organization_id when we have subscription-scoped org list (backend accepts comma-separated).
   // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
@@ -956,7 +960,13 @@ export default function AssetsPage() {
 
   // Always fetch the current page from API (page 1 → request page 1, page 2 → request page 2, etc.)
   // so that changing page triggers a real request and avoids cache showing wrong data.
+  // Hostnames tab loads the full inventory separately for client-side filter + pagination.
   useEffect(() => {
+    if (activeType === "hosts") {
+      setPageLoading(false)
+      return
+    }
+
     let cancelled = false
     setPageLoading(true)
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -985,6 +995,49 @@ export default function AssetsPage() {
       cancelled = true
     }
   }, [activeType, orgIdForApi, itemsPerPage, currentPage])
+
+  const loadAllHostsInventory = useCallback(async () => {
+    const limit = 100
+    let page = 1
+    let allData: any[] = []
+    let total = 0
+
+    while (true) {
+      const res = await apiClient.getAssetListPaginated(ASSET_TYPE_ENDPOINT.hosts, orgIdForApi, page, limit)
+      if (res.error) {
+        throw new Error(res.error)
+      }
+      const list = Array.isArray(res.data?.data) ? res.data.data : []
+      total = typeof res.data?.total === "number" ? res.data.total : list.length
+      allData = allData.concat(list)
+      if (allData.length >= total || list.length === 0) break
+      page += 1
+    }
+
+    return allData
+  }, [orgIdForApi])
+
+  useEffect(() => {
+    if (activeType !== "hosts") return
+
+    let cancelled = false
+    setAllHostsLoading(true)
+
+    loadAllHostsInventory()
+      .then((allData) => {
+        if (!cancelled) setAllHostsRawData(allData)
+      })
+      .catch(() => {
+        if (!cancelled) setAllHostsRawData([])
+      })
+      .finally(() => {
+        if (!cancelled) setAllHostsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, loadAllHostsInventory])
 
   const refreshCurrentAssetPage = useCallback(async (cacheBust: boolean = false) => {
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -1114,6 +1167,11 @@ export default function AssetsPage() {
         setDeleteModalOpen(false)
         setAssetToDelete(null)
         refetchAssets()
+        if (activeType === "hosts") {
+          loadAllHostsInventory()
+            .then((allData) => setAllHostsRawData(allData))
+            .catch(() => setAllHostsRawData([]))
+        }
       } else {
         setDeleteError("Failed to delete asset")
       }
@@ -1268,6 +1326,7 @@ export default function AssetsPage() {
             hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
             isp: ip.isp_name || (row as any).isp,
             ispName: ip.isp_name || (row as any).ispName,
+            ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
           }
         })
       }
@@ -1505,57 +1564,76 @@ export default function AssetsPage() {
     [activeType, hostPortsByHostname],
   )
 
+  const transformInventoryRows = useCallback(
+    (source: any[], type: AssetTypeId = activeType): AssetRow[] => {
+      if (!Array.isArray(source) || source.length === 0) return []
+
+      const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
+      let transformed = transformAssets(source, type, orgName) as AssetRow[]
+      if (type === "hosts" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
+          const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
+          if (!ip) return row
+          const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
+          return {
+            ...row,
+            asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
+            asnOwner: ip.asn_org || (row as any).asnOwner,
+            asnOrg: ip.asn_org || (row as any).asnOrg,
+            asnName: asnName || (row as any).asnName,
+            country: ip.country || (row as any).country,
+            region: ip.region || (row as any).region,
+            cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
+            hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
+            isp: ip.isp_name || (row as any).isp,
+            ispName: ip.isp_name || (row as any).ispName,
+            ptrRecord: ip.ptr_record != null ? String(ip.ptr_record) : (row as any).ptrRecord,
+          }
+        })
+      }
+      if (type === "portsServices" && transformed.length > 0) {
+        const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
+        transformed = transformed.map((row) => {
+          const ipId = (row as any).ipId != null ? String((row as any).ipId) : ""
+          if (!ipId) return row
+          const ipIdNum = parseInt(ipId, 10)
+          if (Number.isNaN(ipIdNum)) return row
+          const ip = ipList.find((i: any) => i.id === ipIdNum || i.id === ipId)
+          if (!ip) return row
+          const hostnameId = ip.hostname_id ?? ""
+          const ipAddress = ip.ip_address ?? ""
+          return {
+            ...row,
+            host: hostnameId || (row as any).host,
+            asset: hostnameId || (row as any).asset,
+            assetIp: ipAddress || (row as any).assetIp,
+          }
+        })
+      }
+      return transformed
+    },
+    [activeType, organizations, selectedOrganization, ipsRes?.data],
+  )
+
+  const allHostsRows = useMemo(
+    () => transformInventoryRows(allHostsRawData, "hosts"),
+    [allHostsRawData, transformInventoryRows],
+  )
+
   const filterSourceRows = useMemo(() => {
+    if (activeType === "hosts") {
+      return allHostsRows
+    }
+
     const source = Array.isArray(activeResult.data) ? activeResult.data : []
     if (source.length === 0) {
       return activeRows
     }
 
-    const orgName = selectedOrganization?.name || organizations[0]?.name || "Unknown"
-    let transformed = transformAssets(source, activeType, orgName) as AssetRow[]
-    if (activeType === "hosts" && transformed.length > 0) {
-      const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
-      transformed = transformed.map((row) => {
-        const matchingIps = ipList.filter((ip: any) => ip.hostname_id === row.name)
-        const ip = matchingIps.find((i: any) => i.ip_address === (row as any).resolvedIp) || matchingIps[0]
-        if (!ip) return row
-        const asnName = ip.completeWhoIsResponse?.network?.asn?.asn_name ?? ""
-        return {
-          ...row,
-          asn: ip.asn_number?.toString() || ip.asn || (row as any).asn,
-          asnOwner: ip.asn_org || (row as any).asnOwner,
-          asnOrg: ip.asn_org || (row as any).asnOrg,
-          asnName: asnName || (row as any).asnName,
-          country: ip.country || (row as any).country,
-          region: ip.region || (row as any).region,
-          cloudProvider: ip.cloud_provider || (row as any).cloudProvider,
-          hostingInfo: ip.cloud_provider || ip.isp_name || (row as any).hostingInfo,
-          isp: ip.isp_name || (row as any).isp,
-          ispName: ip.isp_name || (row as any).ispName,
-        }
-      })
-    }
-    if (activeType === "portsServices" && transformed.length > 0) {
-      const ipList = Array.isArray(ipsRes?.data) ? ipsRes.data : []
-      transformed = transformed.map((row) => {
-        const ipId = (row as any).ipId != null ? String((row as any).ipId) : ""
-        if (!ipId) return row
-        const ipIdNum = parseInt(ipId, 10)
-        if (Number.isNaN(ipIdNum)) return row
-        const ip = ipList.find((i: any) => i.id === ipIdNum || i.id === ipId)
-        if (!ip) return row
-        const hostnameId = ip.hostname_id ?? ""
-        const ipAddress = ip.ip_address ?? ""
-        return {
-          ...row,
-          host: hostnameId || (row as any).host,
-          asset: hostnameId || (row as any).asset,
-          assetIp: ipAddress || (row as any).assetIp,
-        }
-      })
-    }
-    return transformed
-  }, [activeResult.data, activeRows, activeType, organizations, selectedOrganization, ipsRes?.data])
+    return transformInventoryRows(source, activeType)
+  }, [activeType, allHostsRows, activeResult.data, activeRows, transformInventoryRows])
 
   // Generate dynamic filter options from selected organization(s) data
   const contextFiltersForType = useMemo(() => {
@@ -1618,8 +1696,10 @@ export default function AssetsPage() {
     return ["All", ...values]
   }, [activeRows])
 
+  const inventoryRowsForFilter = activeType === "hosts" ? filterSourceRows : activeRows
+
   const filteredRows = useMemo(() => {
-    return activeRows.filter((row) => {
+    return inventoryRowsForFilter.filter((row) => {
       const matchesStatus = statusFilter === "All" || getAssetStatus(row) === statusFilter
       const matchesRisk = riskFilter === "All" || row.risk === riskFilter
       const rowTags = getAssetTags(row)
@@ -1642,7 +1722,7 @@ export default function AssetsPage() {
       return matchesStatus && matchesRisk && matchesTag && matchesContext && matchesSearch
     })
   }, [
-    activeRows,
+    inventoryRowsForFilter,
     contextFilters,
     contextFiltersForType,
     getAssetTags,
@@ -1654,12 +1734,34 @@ export default function AssetsPage() {
     tagFilter,
   ])
 
-  // Pagination: API returns one page per request; total from response
+  const filteredSwitchRows = useMemo(() => {
+    return filterSourceRows.filter((row) => {
+      const matchesContext = contextFiltersForType.every((filter) => {
+        const selectedValues = contextFilters[filter.key] ?? []
+        if (selectedValues.length === 0) return true
+        const rowTokens = getFilterValuesForRow(filter, row).map(normalizeFilterToken)
+        return selectedValues.some((selectedValue) =>
+          rowTokens.includes(normalizeFilterToken(selectedValue)),
+        )
+      })
+      return matchesContext
+    })
+  }, [filterSourceRows, contextFilters, contextFiltersForType, getFilterValuesForRow])
+
+  const hostsUseClientPagination = activeType === "hosts"
   const totalFromApi = currentPageTotal ?? 0
-  const totalPages = Math.ceil(totalFromApi / itemsPerPage) || 1
+  const listTotal = hostsUseClientPagination ? filteredRows.length : totalFromApi
+  const totalPages = Math.ceil(listTotal / itemsPerPage) || 1
   const startIndex = (currentPage - 1) * itemsPerPage
-  const endIndex = Math.min(startIndex + itemsPerPage, totalFromApi)
-  const paginatedRows = useMemo(() => filteredRows, [filteredRows])
+  const endIndex = hostsUseClientPagination
+    ? Math.min(startIndex + itemsPerPage, filteredRows.length)
+    : Math.min(startIndex + itemsPerPage, listTotal)
+  const paginatedRows = useMemo(() => {
+    if (hostsUseClientPagination) {
+      return filteredRows.slice(startIndex, startIndex + itemsPerPage)
+    }
+    return filteredRows
+  }, [filteredRows, hostsUseClientPagination, startIndex, itemsPerPage])
   const pageAssetIds = useMemo(() => paginatedRows.map((row) => row.id), [paginatedRows])
   const allPageSelected = pageAssetIds.length > 0 && pageAssetIds.every((id) => selectedAssetIds.includes(id))
   const somePageSelected = pageAssetIds.some((id) => selectedAssetIds.includes(id)) && !allPageSelected
@@ -1688,7 +1790,9 @@ export default function AssetsPage() {
     statusFilter !== "All" ||
     riskFilter !== "All" ||
     tagFilter !== "all"
-  const paginationLocked = !hasFilteredRows || hasClientSideFilters
+  const paginationLocked = hostsUseClientPagination
+    ? filteredRows.length === 0
+    : !hasFilteredRows || hasClientSideFilters
 
   // Reset to page 1 when filters change
   useEffect(() => {
@@ -1915,7 +2019,7 @@ export default function AssetsPage() {
       <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
-          {activeType !== "domains" && (
+          {activeType !== "domains" && activeType !== "hosts" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -1945,7 +2049,7 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {activeType !== "domains" && (
+          {activeType !== "domains" && activeType !== "hosts" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
@@ -1985,7 +2089,7 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && (
+          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && activeType !== "hosts" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2171,10 +2275,7 @@ export default function AssetsPage() {
                   onQuickFilterNavigate={handleQuickFilterNavigate}
                   canEdit={canEditAsset}
                   canDelete={canRemoveAsset}
-                  canRequestRemoval={canRequestAssetAddition}
-                  canSelect={canManageAssetTags}
-                  selectedAssetIds={selectedAssetIds}
-                  onToggleSelection={toggleAssetSelection}
+                  canRequestRemoval={canRequestAssetRemoval}
                   router={router}
                 >
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
@@ -2185,7 +2286,147 @@ export default function AssetsPage() {
               </div>
             )}
 
-            {activeType !== "domains" && (
+            {activeType === "hosts" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && (allHostsLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0 space-y-4">
+                <Skeleton className="h-24 w-full rounded-2xl" />
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+                  <Skeleton className="h-56 rounded-2xl" />
+                  <Skeleton className="h-56 rounded-2xl" />
+                  <Skeleton className="h-56 rounded-2xl" />
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <Skeleton className="h-48 rounded-2xl" />
+                  <Skeleton className="h-48 rounded-2xl" />
+                  <Skeleton className="h-48 rounded-2xl" />
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading hostnames</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch hostnames. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && !allHostsLoading && !isSwitching && !apiLoading && !apiError && filteredRows.length === 0 && filterSourceRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <Server className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No hostnames found</p>
+                    <p className="text-xs text-muted-foreground">No hostname assets available yet.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "hosts" && !allHostsLoading && !isSwitching && !apiLoading && !apiError && (filterSourceRows.length > 0 || filteredRows.length > 0) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <HostsView
+                  rows={paginatedRows}
+                  switchRows={filteredRows}
+                  allRows={filterSourceRows}
+                  portsByHostname={hostPortsByHostname}
+                  switchFilters={contextFiltersForType}
+                  contextFilters={contextFilters}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchPlaceholder="Search ..."
+                  onContextFilterChange={(key, values) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [key]: values,
+                    }))
+                  }
+                  onClearContextFilters={() => setContextFilters({})}
+                  hasFilters={
+                    filteredRows.length !== filterSourceRows.length ||
+                    hasContextFiltersApplied ||
+                    searchQuery.trim().length > 0
+                  }
+                >
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="text-xs text-muted-foreground">
+                      Showing {filteredRows.length > 0 ? startIndex + 1 : 0} to {endIndex} of {listTotal.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                        disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </HostsView>
+              </div>
+            )}
+
+            {activeType !== "domains" && activeType !== "hosts" && (
             <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
