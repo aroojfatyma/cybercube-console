@@ -18,15 +18,21 @@ import { useRiskProfileData } from "@/hooks/use-risk-profile-data"
 import { apiClient } from "@/lib/api-client"
 import {
   buildAssetsInventoryReportRequest,
+  buildTechnologyWatchReportRequest,
+  technologyWatchPeriodLabel,
   type CubeSightReportLanguage,
-} from "@/lib/reports/cubesight-assets-inventory-payload"
+} from "@/lib/reports/cubesight-report-requests"
 import {
+  CUBESIGHT_REPORT_TYPE_LABELS,
   CUBESIGHT_SCHEDULE_SUBJECT,
+  cubeSightReportIncludedSectionLabel,
+  cubeSightScheduleSectionId,
   filterCubeSightScheduledReports,
   formatCubeSightScheduledReportTypeLabel,
   isCubeSightScheduledReport,
   mapCubeSightApiReportTypeToUi,
   mapCubeSightUiReportTypeToApi,
+  type CubeSightReportType,
   type CubeSightScheduleReportType,
 } from "@/lib/reports/cubesight-scheduled-reports"
 import {
@@ -47,12 +53,7 @@ import {
 import { fetchWithAuth } from "@/lib/utils"
 import { BarChart3, Building2, CalendarClock, FileText, Globe, Mail, Pencil, TimerReset, Trash2 } from "lucide-react"
 
-type ReportType = "executive-summary" | "assets-inventory"
-
-const REPORT_TYPE_LABELS: Record<ReportType, string> = {
-  "executive-summary": "Executive Summary (EASM)",
-  "assets-inventory": "Assets Inventory Report",
-}
+type ReportType = CubeSightReportType
 
 type SeverityCounts = {
   critical: number
@@ -285,6 +286,9 @@ export default function CubeSightReportingPage() {
   const [scheduleDayOfMonth, setScheduleDayOfMonth] = useState<number>(1)
   const [scheduleRecipients, setScheduleRecipients] = useState("")
   const [confirmScheduleOpen, setConfirmScheduleOpen] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [pendingDeleteScheduleId, setPendingDeleteScheduleId] = useState<string | null>(null)
+  const [isDeletingSchedule, setIsDeletingSchedule] = useState(false)
   const [isSavingSchedule, setIsSavingSchedule] = useState(false)
   const [isLoadingSchedules, setIsLoadingSchedules] = useState(false)
   const [scheduledReports, setScheduledReports] = useState<ScheduledReport[]>([])
@@ -539,17 +543,22 @@ export default function CubeSightReportingPage() {
     selectedReportOrgId,
   ])
 
-  const includedSectionLabel = useMemo(() => {
-    if (reportType === "assets-inventory") {
-      return "Attack surface asset inventory for the selected organization."
+  const includedSectionLabel = useMemo(
+    () => cubeSightReportIncludedSectionLabel(reportType),
+    [reportType],
+  )
+
+  const reportPeriodLabel = useMemo(() => {
+    if (reportType === "technology-watch-report") {
+      return technologyWatchPeriodLabel()
     }
-    return "EASM dashboard summary with AI insights."
-  }, [reportType])
+    return timeRange
+  }, [reportType, timeRange])
 
   const buildReportConfiguration = () => ({
     reportName: CUBESIGHT_SCHEDULE_SUBJECT,
     platform: "cubesight",
-    sections: [scheduleReportType === "assets-inventory" ? "assetsInventory" : "easm"],
+    sections: [cubeSightScheduleSectionId(scheduleReportType)],
     format: mapUiFormatToApi(format),
     language: mapUiLanguageToApi(scheduleLanguage),
     organizationId: selectedReportOrg?.id,
@@ -786,7 +795,8 @@ export default function CubeSightReportingPage() {
   }
 
   const handleDeleteSchedule = async (scheduleId: string | number) => {
-    if (!selectedReportOrgId) return
+    if (!selectedReportOrgId) return false
+    setIsDeletingSchedule(true)
     try {
       const endpoint = `/organizations/${encodeURIComponent(selectedReportOrgId)}/scheduled-reports/${encodeURIComponent(String(scheduleId))}`
       const response = await apiClient.delete(endpoint, undefined, true)
@@ -798,10 +808,19 @@ export default function CubeSightReportingPage() {
         resetScheduleForm()
       }
       await fetchScheduledReports(selectedReportOrgId, { bustCache: true })
+      return true
     } catch (error) {
       const message = error instanceof Error ? error.message : "Failed to delete schedule"
       toastRef.current({ title: "Delete failed", description: message, variant: "destructive" })
+      return false
+    } finally {
+      setIsDeletingSchedule(false)
     }
+  }
+
+  const openDeleteScheduleConfirm = (scheduleId: string | number) => {
+    setPendingDeleteScheduleId(String(scheduleId))
+    setConfirmDeleteOpen(true)
   }
 
   const handleToggleScheduledReport = async (schedule: ScheduledReport, enabled: boolean) => {
@@ -888,6 +907,34 @@ export default function CubeSightReportingPage() {
         toast({
           title: "Report ready",
           description: "Your Assets Inventory report has been downloaded.",
+        })
+        return
+      }
+
+      if (reportType === "technology-watch-report") {
+        const organizationId = selectedReportOrg.numericId
+        if (organizationId == null) {
+          throw new Error("Organization numeric ID is required to generate the Technology Watch report.")
+        }
+        const payload = buildTechnologyWatchReportRequest({
+          organizationId,
+          language,
+          format: "pdf",
+        })
+        const response = await fetchWithAuth("/api/cubex/reports/cubesight-technology-watch", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        })
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}))
+          throw new Error((err as { error?: string }).error || "Failed to generate report")
+        }
+        const safeOrg = selectedReportOrg.name.replace(/[^a-z0-9]/gi, "-").toLowerCase()
+        const langSuffix = language === "Arabic" ? "-ar" : ""
+        await downloadPdfBlob(response, `cubesight-technology-watch-${safeOrg}${langSuffix}.pdf`)
+        toast({
+          title: "Report ready",
+          description: "Your Technology Watch report has been downloaded.",
         })
         return
       }
@@ -979,8 +1026,11 @@ export default function CubeSightReportingPage() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="executive-summary">{REPORT_TYPE_LABELS["executive-summary"]}</SelectItem>
-                        <SelectItem value="assets-inventory">{REPORT_TYPE_LABELS["assets-inventory"]}</SelectItem>
+                        <SelectItem value="executive-summary">{CUBESIGHT_REPORT_TYPE_LABELS["executive-summary"]}</SelectItem>
+                        <SelectItem value="assets-inventory">{CUBESIGHT_REPORT_TYPE_LABELS["assets-inventory"]}</SelectItem>
+                        <SelectItem value="technology-watch-report">
+                          {CUBESIGHT_REPORT_TYPE_LABELS["technology-watch-report"]}
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -1008,23 +1058,29 @@ export default function CubeSightReportingPage() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Time Range</p>
-                    <Select value={timeRange} onValueChange={setTimeRange}>
-                      <SelectTrigger className="h-9 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Last 24 hours">Last 24 hours</SelectItem>
-                        <SelectItem value="Last 7 days">Last 7 days</SelectItem>
-                        <SelectItem value="Last 30 days">Last 30 days</SelectItem>
-                        <SelectItem value="Last 90 days">Last 90 days</SelectItem>
-                        <SelectItem value="Last year">Last year</SelectItem>
-                        <SelectItem value="Custom Range">Custom range</SelectItem>
-                      </SelectContent>
-                    </Select>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {reportType === "technology-watch-report" ? "Period" : "Time Range"}
+                    </p>
+                    {reportType === "technology-watch-report" ? (
+                      <Input value={reportPeriodLabel} readOnly disabled className="h-9" />
+                    ) : (
+                      <Select value={timeRange} onValueChange={setTimeRange}>
+                        <SelectTrigger className="h-9 w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Last 24 hours">Last 24 hours</SelectItem>
+                          <SelectItem value="Last 7 days">Last 7 days</SelectItem>
+                          <SelectItem value="Last 30 days">Last 30 days</SelectItem>
+                          <SelectItem value="Last 90 days">Last 90 days</SelectItem>
+                          <SelectItem value="Last year">Last year</SelectItem>
+                          <SelectItem value="Custom Range">Custom range</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
 
-                  {timeRange === "Custom Range" && (
+                  {reportType !== "technology-watch-report" && timeRange === "Custom Range" && (
                     <div className="grid gap-3 md:grid-cols-2">
                       <div className="space-y-2">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">From</p>
@@ -1112,8 +1168,11 @@ export default function CubeSightReportingPage() {
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="executive-summary">Executive Summary (EASM)</SelectItem>
-                                <SelectItem value="assets-inventory">Assets Inventory Report</SelectItem>
+                                <SelectItem value="executive-summary">{CUBESIGHT_REPORT_TYPE_LABELS["executive-summary"]}</SelectItem>
+                                <SelectItem value="assets-inventory">{CUBESIGHT_REPORT_TYPE_LABELS["assets-inventory"]}</SelectItem>
+                                <SelectItem value="technology-watch-report">
+                                  {CUBESIGHT_REPORT_TYPE_LABELS["technology-watch-report"]}
+                                </SelectItem>
                               </SelectContent>
                             </Select>
                           </div>
@@ -1286,7 +1345,7 @@ export default function CubeSightReportingPage() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        onClick={() => void handleDeleteSchedule(schedule.id)}
+                                        onClick={() => openDeleteScheduleConfirm(schedule.id)}
                                         aria-label="Delete schedule"
                                       >
                                         <Trash2 className="h-4 w-4" />
@@ -1315,7 +1374,7 @@ export default function CubeSightReportingPage() {
                       <BarChart3 className="h-4 w-4 text-muted-foreground" />
                       <span className="text-xs uppercase tracking-wide text-muted-foreground">Report type</span>
                     </div>
-                    <span className="font-semibold text-foreground">{REPORT_TYPE_LABELS[reportType]}</span>
+                    <span className="font-semibold text-foreground">{CUBESIGHT_REPORT_TYPE_LABELS[reportType]}</span>
                   </div>
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <div className="flex items-center gap-2">
@@ -1341,16 +1400,20 @@ export default function CubeSightReportingPage() {
                   <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <div className="flex items-center gap-2">
                       <TimerReset className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-xs uppercase tracking-wide text-muted-foreground">Time Range</span>
+                      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                        {reportType === "technology-watch-report" ? "Period" : "Time Range"}
+                      </span>
                     </div>
-                    <span className="font-semibold text-foreground">{timeRange}</span>
+                    <span className="font-semibold text-foreground">{reportPeriodLabel}</span>
                   </div>
+                  {reportType !== "technology-watch-report" && (
                   <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Date Range</p>
                     <p className="mt-1 font-semibold text-foreground">
                       {dateRange.from} → {dateRange.to}
                     </p>
                   </div>
+                  )}
                   <div className="rounded-lg border border-border/70 bg-muted/10 px-3 py-2">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Included section</p>
                     <p className="mt-1 font-semibold text-foreground">{includedSectionLabel}</p>
@@ -1409,6 +1472,47 @@ export default function CubeSightReportingPage() {
               }}
             >
               {isSavingSchedule ? "Saving..." : "Confirm"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmDeleteOpen}
+        onOpenChange={(open) => {
+          setConfirmDeleteOpen(open)
+          if (!open) setPendingDeleteScheduleId(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete scheduled report?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This will permanently remove the scheduled delivery and stop future report emails to the configured recipients.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setConfirmDeleteOpen(false)
+                setPendingDeleteScheduleId(null)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={isDeletingSchedule || !pendingDeleteScheduleId}
+              onClick={async () => {
+                if (!pendingDeleteScheduleId) return
+                const deleted = await handleDeleteSchedule(pendingDeleteScheduleId)
+                if (deleted) {
+                  setConfirmDeleteOpen(false)
+                  setPendingDeleteScheduleId(null)
+                }
+              }}
+            >
+              {isDeletingSchedule ? "Deleting..." : "Confirm"}
             </Button>
           </div>
         </DialogContent>
