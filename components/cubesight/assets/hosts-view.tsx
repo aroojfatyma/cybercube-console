@@ -1,6 +1,6 @@
 "use client"
 
-import React, { createContext, useContext, useMemo, useState } from "react"
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   ArrowRight,
@@ -27,10 +27,174 @@ import {
   getHostTechnologies,
   HostHeroCard,
   HostsEmptyState,
+  HostsFilterBar,
   HostsSwitchSidebar,
   HostsTopBar,
+  HostSummaryCard,
   PortChip,
+  type HostSwitchFilterDef,
 } from "@/components/cubesight/assets/hosts-layout"
+
+type HostViewMode = "summary" | "comparison"
+
+const HOST_COMPARISON_CHIP_COLORS = [
+  "bg-chart-1",
+  "bg-chart-3",
+  "bg-chart-2",
+  "bg-chart-5",
+  "bg-chart-4",
+]
+
+const HOST_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
+  { key: "status", label: "Status" },
+  { key: "risk", label: "Risk" },
+  { key: "resolvedIp", label: "Resolved IP", mono: true },
+  { key: "domain", label: "Parent Domain" },
+  { key: "httpStatus", label: "HTTP Status", mono: true },
+  { key: "asn", label: "ASN" },
+  { key: "provider", label: "Provider" },
+  { key: "location", label: "Location" },
+  { key: "ports", label: "Open Ports" },
+  { key: "technologies", label: "Technologies" },
+  { key: "health", label: "Health Score" },
+  { key: "resolvable", label: "Resolvable" },
+  { key: "lastSeen", label: "Last Seen" },
+]
+
+function hostComparisonValue(
+  row: AssetRow,
+  key: string,
+  portsByHostname?: Map<string, Set<string>>,
+): string {
+  switch (key) {
+    case "status":
+      return str(row.status) || "—"
+    case "risk":
+      return str(row.risk) || "—"
+    case "resolvedIp":
+      return str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip) || "—"
+    case "domain":
+      return str(row.domain) || "—"
+    case "httpStatus":
+      return str((row as { httpStatus?: string }).httpStatus) || "—"
+    case "asn": {
+      const asn = str((row as { asn?: string }).asn)
+      const asnOrg = str((row as { asnOrg?: string }).asnOrg) || str((row as { asnOwner?: string }).asnOwner)
+      return asn ? `AS${asn}${asnOrg ? ` · ${asnOrg}` : ""}` : "—"
+    }
+    case "provider":
+      return (
+        str((row as { hostingInfo?: string }).hostingInfo) ||
+        str((row as { ispName?: string }).ispName) ||
+        str((row as { isp?: string }).isp) ||
+        "—"
+      )
+    case "location": {
+      const country = str((row as { country?: string }).country)
+      const region = str((row as { region?: string }).region)
+      return [country, region].filter(Boolean).join(", ") || "—"
+    }
+    case "ports": {
+      const count = getHostPorts(row, portsByHostname).length
+      return count > 0 ? String(count) : "—"
+    }
+    case "technologies": {
+      const count = getHostTechnologies(row).length
+      return count > 0 ? String(count) : "—"
+    }
+    case "health":
+      return `${deriveHostHealthScore(row)}%`
+    case "resolvable": {
+      const value = str((row as { isResolvable?: string }).isResolvable)
+      return value || "—"
+    }
+    case "lastSeen":
+      return str(row.lastSeen) || "—"
+    default:
+      return "—"
+  }
+}
+
+function HostsComparisonPanel({
+  rows,
+  portsByHostname,
+}: {
+  rows: AssetRow[]
+  portsByHostname?: Map<string, Set<string>>
+}) {
+  if (rows.length < 2) {
+    return (
+      <div className={cn(ASSET_CARD_CLASS, "py-12 text-center")}>
+        <p className="text-sm font-medium text-foreground">Need at least two hostnames to compare</p>
+        <p className="mt-1 text-xs text-muted-foreground">Select at least two hostnames in the switch panel.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className={cn(ASSET_CARD_CLASS, "overflow-hidden")}>
+      <div className="border-b border-border/70 px-4 py-3 sm:px-5">
+        <h3 className="text-sm font-semibold text-foreground">Hostname Comparison</h3>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          Side-by-side view of {rows.length} selected hostname{rows.length === 1 ? "" : "s"}
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[480px] text-xs">
+          <thead>
+            <tr className="border-b border-border/70 bg-muted/20">
+              <th className="sticky left-0 z-10 min-w-[120px] bg-muted/20 px-4 py-3 text-left font-semibold text-muted-foreground sm:min-w-[140px] sm:px-5">
+                Attribute
+              </th>
+              {rows.map((row, index) => (
+                <th key={row.id} className="min-w-[140px] px-3 py-3 text-left font-semibold text-foreground sm:px-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "h-2 w-2 shrink-0 rounded-full",
+                        HOST_COMPARISON_CHIP_COLORS[index % HOST_COMPARISON_CHIP_COLORS.length],
+                      )}
+                    />
+                    <span className="truncate font-mono">{row.name}</span>
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {HOST_COMPARISON_FIELDS.map((field) => {
+              const values = rows.map((row) => hostComparisonValue(row, field.key, portsByHostname))
+              const allSame = values.every((value) => value === values[0])
+              return (
+                <tr key={field.key} className="border-b border-border/60 last:border-0">
+                  <td className="sticky left-0 z-10 bg-card/95 px-4 py-2.5 font-medium text-muted-foreground sm:px-5">
+                    {field.label}
+                  </td>
+                  {rows.map((row, index) => {
+                    const value = values[index]
+                    const highlight = !allSame && value !== "—"
+                    return (
+                      <td
+                        key={row.id}
+                        className={cn(
+                          "px-3 py-2.5 text-foreground/90 sm:px-4",
+                          field.mono && "font-mono",
+                          highlight && "bg-primary/5",
+                        )}
+                      >
+                        {value}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
 
 type AssetTypeId =
   | "domains"
@@ -174,7 +338,7 @@ function DnsRoutingCard({ row }: { row: AssetRow }) {
         <div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">PTR Record</p>
           {ptr ? (
-            <div className={cn("rounded-lg border border-border/60 bg-muted/25 px-3 py-2.5 font-mono text-xs text-primary")}>
+            <div className="rounded-lg border border-border/60 bg-muted/25 px-3 py-2.5 font-mono text-xs text-primary">
               {ptr}
             </div>
           ) : (
@@ -257,29 +421,35 @@ function SecurityPostureCard({ row }: { row: AssetRow }) {
   const healthScore = deriveHostHealthScore(row)
 
   const checks = [
+    { label: hasCertificate ? "Valid TLS certificate" : "No TLS certificate", ok: hasCertificate },
     {
-      label: hasCertificate ? "Valid TLS certificate" : "No TLS certificate",
-      ok: hasCertificate,
-    },
-    {
-      label: headersOk ? `HTTP ${httpStatus} — healthy response` : httpStatus ? `HTTP ${httpStatus} — check response` : "HTTP status unknown",
+      label: headersOk
+        ? `HTTP ${httpStatus} — healthy response`
+        : httpStatus
+          ? `HTTP ${httpStatus} — check response`
+          : "HTTP status unknown",
       ok: headersOk,
     },
     {
-      label: isResolvable === "Yes" ? "DNS resolves" : isResolvable === "No" ? "DNS does not resolve" : "Resolvability unknown",
+      label:
+        isResolvable === "Yes"
+          ? "DNS resolves"
+          : isResolvable === "No"
+            ? "DNS does not resolve"
+            : "Resolvability unknown",
       ok: isResolvable === "Yes",
     },
-    {
-      label: `Exposure health score: ${healthScore}%`,
-      ok: healthScore >= 70,
-    },
+    { label: `Exposure health score: ${healthScore}%`, ok: healthScore >= 70 },
   ]
 
   return (
     <SectionCard title="Security Posture" subtitle="Certificate, HTTP, and exposure signals" icon={ShieldAlert} compact>
       <div className="space-y-2.5">
         {checks.map((check) => (
-          <div key={check.label} className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5">
+          <div
+            key={check.label}
+            className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
+          >
             {check.ok ? (
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
             ) : (
@@ -314,12 +484,21 @@ function NetworkContextCard({
   const discoverySource = str((row as { discoverySource?: string }).discoverySource)
 
   const lines = [
-    { label: "Resolved IP", value: resolvedIp, mono: true, onClick: resolvedIp ? () => onQuickFilterNavigate("ips", "ip", resolvedIp) : undefined },
+    {
+      label: "Resolved IP",
+      value: resolvedIp,
+      mono: true,
+      onClick: resolvedIp ? () => onQuickFilterNavigate("ips", "ip", resolvedIp) : undefined,
+    },
     { label: "ASN", value: asn ? `AS${asn}${asnOrg ? ` · ${asnOrg}` : ""}` : "" },
     { label: "ASN Name", value: asnName },
     { label: "Provider / ISP", value: provider },
     { label: "Location", value: [country, region].filter(Boolean).join(", ") },
-    { label: "Parent Domain", value: domain, onClick: domain ? () => onQuickFilterNavigate("hosts", "domain", domain) : undefined },
+    {
+      label: "Parent Domain",
+      value: domain,
+      onClick: domain ? () => onQuickFilterNavigate("hosts", "domain", domain) : undefined,
+    },
     { label: "Discovery", value: discoverySource },
   ]
 
@@ -400,243 +579,52 @@ function RelatedNavigationCard({
   )
 }
 
-const COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
-  "bg-primary",
-]
-
-function getComparisonValue(row: AssetRow, key: string, portsByHostname?: Map<string, Set<string>>): string {
-  switch (key) {
-    case "status":
-      return displayOrDash(row.status)
-    case "risk":
-      return displayOrDash(row.risk)
-    case "domain":
-      return displayOrDash(row.domain)
-    case "ip":
-      return displayOrDash((row as { resolvedIp?: string }).resolvedIp) || displayOrDash((row as { ip?: string }).ip)
-    case "httpStatus":
-      return displayOrDash((row as { httpStatus?: string }).httpStatus)
-    case "ports":
-      return getHostPorts(row, portsByHostname).join(", ") || "—"
-    case "technologies":
-      return getHostTechnologies(row).join(", ") || "—"
-    case "ptr":
-      return getHostPtr(row) || "—"
-    case "cname":
-      return getHostCnameChain(row) || "—"
-    case "provider":
-      return (
-        displayOrDash((row as { hostingInfo?: string }).hostingInfo) ||
-        displayOrDash((row as { ispName?: string }).ispName) ||
-        "—"
-      )
-    case "location": {
-      const country = str((row as { country?: string }).country)
-      const region = str((row as { region?: string }).region)
-      return [country, region].filter(Boolean).join(", ") || "—"
-    }
-    case "health":
-      return `${deriveHostHealthScore(row)}%`
-    default:
-      return "—"
-  }
-}
-
-const COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
-  { key: "status", label: "Status" },
-  { key: "risk", label: "Risk" },
-  { key: "domain", label: "Parent Domain" },
-  { key: "ip", label: "Resolved IP", mono: true },
-  { key: "httpStatus", label: "HTTP Status", mono: true },
-  { key: "ports", label: "Open Ports", mono: true },
-  { key: "technologies", label: "Technologies" },
-  { key: "ptr", label: "PTR", mono: true },
-  { key: "cname", label: "CNAME Chain" },
-  { key: "provider", label: "Provider" },
-  { key: "location", label: "Location" },
-  { key: "health", label: "Health Score" },
-]
-
-function HostsComparisonPanel({
-  rows,
-  portsByHostname,
-}: {
-  rows: AssetRow[]
-  portsByHostname?: Map<string, Set<string>>
-}) {
-  if (rows.length < 2) {
-    return (
-      <div className={cn(ASSET_CARD_CLASS, "py-12 text-center")}>
-        <p className="text-sm font-medium text-foreground">Add at least two hostnames to compare</p>
-        <p className="mt-1 text-xs text-muted-foreground">Use &ldquo;Add hostname&rdquo; in the toolbar above.</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className={cn(ASSET_CARD_CLASS, "overflow-hidden")}>
-      <div className="border-b border-border/70 px-4 py-3 sm:px-5">
-        <h3 className="text-sm font-semibold text-foreground">Hostname Comparison</h3>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">
-          Side-by-side exposure view of {rows.length} hostname{rows.length === 1 ? "" : "s"}
-        </p>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] text-xs">
-          <thead>
-            <tr className="border-b border-border/70 bg-muted/20">
-              <th className="sticky left-0 z-10 min-w-[120px] bg-muted/20 px-4 py-3 text-left font-semibold text-muted-foreground sm:min-w-[140px] sm:px-5">
-                Attribute
-              </th>
-              {rows.map((row, index) => (
-                <th key={row.id} className="min-w-[160px] px-3 py-3 text-left font-semibold text-foreground sm:px-4">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={cn(
-                        "h-2 w-2 shrink-0 rounded-full",
-                        COMPARISON_CHIP_COLORS[index % COMPARISON_CHIP_COLORS.length],
-                      )}
-                    />
-                    <span className="truncate font-mono">{row.name}</span>
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {COMPARISON_FIELDS.map((field) => {
-              const values = rows.map((row) => getComparisonValue(row, field.key, portsByHostname))
-              const allSame = values.every((v) => v === values[0])
-              return (
-                <tr key={field.key} className="border-b border-border/60 last:border-0">
-                  <td className="sticky left-0 z-10 bg-card/95 px-4 py-2.5 font-medium text-muted-foreground sm:px-5">
-                    {field.label}
-                  </td>
-                  {rows.map((row, index) => {
-                    const value = values[index]
-                    const highlight = !allSame && value !== "—"
-                    return (
-                      <td
-                        key={row.id}
-                        className={cn(
-                          "px-3 py-2.5 text-foreground/90 sm:px-4",
-                          field.mono && "font-mono",
-                          highlight && "bg-primary/5",
-                        )}
-                      >
-                        {value}
-                      </td>
-                    )
-                  })}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  )
-}
-
-function HostDetailContent({
-  row,
-  portsByHostname,
-  canEdit,
-  canDelete,
-  canRequestRemoval,
-  onDeleteClick,
-  onRequestRemovalClick,
-  onQuickFilterNavigate,
-  onViewComparison,
-  onRescan,
-  rescanning,
-  router,
-}: {
-  row: AssetRow
-  portsByHostname?: Map<string, Set<string>>
-  canEdit: boolean
-  canDelete: boolean
-  canRequestRemoval: boolean
-  onDeleteClick: (assetId: string, assetName: string) => void
-  onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
-  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
-  onViewComparison?: () => void
-  onRescan?: () => void
-  rescanning?: boolean
-  router: ReturnType<typeof useRouter>
-}) {
-  const rowOrganizationId =
-    (row as { organizationId?: number }).organizationId ??
-    ((row as { orgId?: number }).orgId != null ? Number((row as { orgId?: number }).orgId) : undefined)
-
-  return (
-    <div className="space-y-3">
-      <HostHeroCard
-        row={row}
-        portsByHostname={portsByHostname}
-        canEdit={canEdit}
-        canDelete={canDelete}
-        canRequestRemoval={canRequestRemoval}
-        onDeleteClick={onDeleteClick}
-        onRequestRemovalClick={onRequestRemovalClick}
-        onViewComparison={onViewComparison}
-        onRescan={onRescan}
-        rescanning={rescanning}
-        onQuickFilterNavigate={onQuickFilterNavigate}
-        router={router}
-        rowOrganizationId={rowOrganizationId}
-      />
-
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-        <OpenPortsCard row={row} portsByHostname={portsByHostname} onQuickFilterNavigate={onQuickFilterNavigate} />
-        <DnsRoutingCard row={row} />
-        <TechnologiesCard row={row} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-        <SecurityPostureCard row={row} />
-        <NetworkContextCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
-        <RelatedNavigationCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
-      </div>
-    </div>
-  )
-}
-
 export type HostsViewProps = {
   rows: AssetRow[]
+  switchRows?: AssetRow[]
   allRows?: AssetRow[]
   portsByHostname?: Map<string, Set<string>>
-  onSelect?: (row: AssetRow) => void
-  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
+  onQuickFilterNavigate?: (targetType: AssetTypeId, filterKey: string, value: string) => void
   canEdit?: boolean
   canDelete?: boolean
   canRequestRemoval?: boolean
   onDeleteClick?: (assetId: string, assetName: string) => void
   onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
-  onEdit?: (assetId: string) => void
   className?: string
   hasFilters?: boolean
   router?: ReturnType<typeof useRouter>
+  switchFilters?: HostSwitchFilterDef[]
+  contextFilters?: Record<string, string[]>
+  onContextFilterChange?: (key: string, values: string[]) => void
+  onClearContextFilters?: () => void
+  searchQuery?: string
+  onSearchQueryChange?: (value: string) => void
+  searchPlaceholder?: string
 }
 
-type HostViewMode = "summary" | "comparison"
-
 type HostsViewContextValue = {
-  browseRows: AssetRow[]
+  pageRows: AssetRow[]
+  switchRows: AssetRow[]
+  compareRows: AssetRow[]
   totalCount: number
-  focusedRow: AssetRow | null
-  effectiveFocusedId: string | null
-  setFocusedHostId: (id: string) => void
+  inventoryCount: number
+  filteredCount: number
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
   viewMode: HostViewMode
   setViewMode: (mode: HostViewMode) => void
-  props: HostsViewProps
+  selectedCompareIds: Set<string>
+  toggleCompareSelection: (id: string) => void
+  clearCompareSelection: () => void
+  switchFilters?: HostSwitchFilterDef[]
+  contextFilters?: Record<string, string[]>
+  onContextFilterChange?: (key: string, values: string[]) => void
+  onClearContextFilters?: () => void
+  searchQuery?: string
+  onSearchQueryChange?: (value: string) => void
+  searchPlaceholder?: string
+  portsByHostname?: Map<string, Set<string>>
+  hasFilters?: boolean
 }
 
 const HostsViewContext = createContext<HostsViewContextValue | null>(null)
@@ -648,70 +636,279 @@ function useHostsViewContext() {
 }
 
 function useHostsViewModel(props: HostsViewProps): HostsViewContextValue | null {
-  const { rows, allRows } = props
-
-  const [focusedHostId, setFocusedHostId] = useState<string | null>(null)
+  const {
+    rows,
+    switchRows,
+    allRows,
+    portsByHostname,
+    hasFilters,
+    switchFilters,
+    contextFilters,
+    onContextFilterChange,
+    onClearContextFilters,
+    searchQuery,
+    onSearchQueryChange,
+    searchPlaceholder,
+  } = props
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [viewMode, setViewMode] = useState<HostViewMode>("summary")
+  const [selectedCompareIds, setSelectedCompareIds] = useState<Set<string>>(new Set())
+  const inventoryCount = allRows?.length ?? switchRows?.length ?? rows.length
+  const sidebarRows = switchRows ?? allRows ?? rows
+  const filteredCount = sidebarRows.length
+  const totalCount = inventoryCount
 
-  const browseRows = rows
-  const totalCount = allRows?.length ?? rows.length
+  const toggleCompareSelection = useCallback((id: string) => {
+    setSelectedCompareIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
 
-  const effectiveFocusedId = useMemo(() => {
-    if (browseRows.length === 0) return null
-    if (focusedHostId && browseRows.some((r) => r.id === focusedHostId)) return focusedHostId
-    return browseRows[0].id
-  }, [browseRows, focusedHostId])
+  const clearCompareSelection = useCallback(() => {
+    setSelectedCompareIds(new Set())
+    setViewMode("summary")
+  }, [])
 
-  const focusedRow = effectiveFocusedId
-    ? (browseRows.find((r) => r.id === effectiveFocusedId) ?? null)
-    : null
+  const compareRows = useMemo(
+    () => sidebarRows.filter((row) => selectedCompareIds.has(row.id)),
+    [sidebarRows, selectedCompareIds],
+  )
 
-  if (rows.length === 0) return null
+  if (rows.length === 0 && inventoryCount === 0) return null
 
   return {
-    browseRows,
+    pageRows: rows,
+    switchRows: sidebarRows,
+    compareRows,
     totalCount,
-    focusedRow,
-    effectiveFocusedId,
-    setFocusedHostId,
+    inventoryCount,
+    filteredCount,
     sidebarOpen,
     setSidebarOpen,
     viewMode,
     setViewMode,
-    props,
+    selectedCompareIds,
+    toggleCompareSelection,
+    clearCompareSelection,
+    switchFilters,
+    contextFilters,
+    onContextFilterChange,
+    onClearContextFilters,
+    searchQuery,
+    onSearchQueryChange,
+    searchPlaceholder,
+    portsByHostname,
+    hasFilters,
   }
 }
 
-export function HostsMainPanel({ className }: { className?: string }) {
+export function HostsViewProvider({
+  children,
+  ...props
+}: HostsViewProps & { children: React.ReactNode }) {
+  const vm = useHostsViewModel(props)
+
+  if (!vm) {
+    return <HostsEmptyState hasFilters={props.hasFilters} />
+  }
+
+  return <HostsViewContext.Provider value={vm}>{children}</HostsViewContext.Provider>
+}
+
+export function HostsMainPanel({
+  children,
+  className,
+}: {
+  children?: React.ReactNode
+  className?: string
+}) {
   const {
-    browseRows,
+    pageRows,
+    compareRows,
     totalCount,
-    focusedRow,
-    viewMode,
-    setViewMode,
+    filteredCount,
+    portsByHostname,
     sidebarOpen,
     setSidebarOpen,
-    props,
+    hasFilters,
+    viewMode,
+    setViewMode,
+    switchFilters,
+    contextFilters,
+    onContextFilterChange,
+    onClearContextFilters,
+    searchQuery,
+    onSearchQueryChange,
+    searchPlaceholder,
   } = useHostsViewContext()
 
-  const {
-    portsByHostname,
-    canEdit = false,
-    canDelete = false,
-    canRequestRemoval = false,
-    onDeleteClick,
-    onRequestRemovalClick,
-    onQuickFilterNavigate,
-    router: routerProp,
-  } = props
+  const showingFiltered = Boolean(hasFilters) && filteredCount !== totalCount
+  const canCompare = compareRows.length >= 2
 
+  return (
+    <div className={cn("min-w-0 space-y-4", className)}>
+      <HostsTopBar
+        browseCount={totalCount}
+        totalCount={showingFiltered ? filteredCount : undefined}
+        sidebarOpen={sidebarOpen}
+        onOpenSidebar={() => setSidebarOpen(true)}
+        viewMode={viewMode}
+        onViewModeChange={(mode) => {
+          if (mode === "comparison" && !canCompare) return
+          setViewMode(mode)
+        }}
+        compareEligibleCount={compareRows.length}
+      />
+      {viewMode === "comparison" ? (
+        <HostsComparisonPanel rows={compareRows} portsByHostname={portsByHostname} />
+      ) : (
+        <>
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              {pageRows.length} hostname{pageRows.length === 1 ? "" : "s"} on this page
+              {showingFiltered ? ` · ${filteredCount} match filters` : ""}
+            </p>
+            <HostsFilterBar
+              searchQuery={searchQuery}
+              onSearchQueryChange={onSearchQueryChange}
+              searchPlaceholder={searchPlaceholder}
+              filters={switchFilters ?? []}
+              contextFilters={contextFilters}
+              onContextFilterChange={onContextFilterChange}
+              onClearContextFilters={onClearContextFilters}
+            />
+          </div>
+          {pageRows.length === 0 ? (
+            <div className="rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+              <p className="text-sm font-medium text-foreground">No hostnames match this view</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Adjust filters, search, or clear them to see more results.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4">
+              {pageRows.map((row) => (
+                <HostSummaryCard
+                  key={row.id}
+                  row={row}
+                  portsByHostname={portsByHostname}
+                  href={`/cubesight/assets/hosts/${row.id}`}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      {children}
+    </div>
+  )
+}
+
+export function HostsSwitchPanel({ className }: { className?: string }) {
+  const {
+    switchRows,
+    inventoryCount,
+    sidebarOpen,
+    setSidebarOpen,
+    setViewMode,
+    portsByHostname,
+    selectedCompareIds,
+    toggleCompareSelection,
+    clearCompareSelection,
+  } = useHostsViewContext()
+
+  if (!sidebarOpen || inventoryCount === 0) return null
+
+  return (
+    <aside
+      className={cn(
+        "w-full shrink-0 md:w-[280px] md:min-w-[280px] md:max-w-[280px] md:sticky md:top-4 md:self-start",
+        className,
+      )}
+    >
+      <HostsSwitchSidebar
+        rows={switchRows}
+        onClose={() => setSidebarOpen(false)}
+        onCompareSelected={() => setViewMode("comparison")}
+        selectedCompareIds={selectedCompareIds}
+        onToggleCompare={toggleCompareSelection}
+        onClearSelection={clearCompareSelection}
+        portsByHostname={portsByHostname}
+      />
+    </aside>
+  )
+}
+
+export function HostsViewGrid({
+  children,
+  className,
+}: {
+  children?: React.ReactNode
+  className?: string
+}) {
+  const { sidebarOpen, inventoryCount } = useHostsViewContext()
+  const showSidebar = sidebarOpen && inventoryCount > 0
+
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-1 gap-4 md:items-start",
+        showSidebar ? "md:grid-cols-[minmax(0,1fr)_280px]" : "md:grid-cols-1",
+        className,
+      )}
+    >
+      <HostsMainPanel>{children}</HostsMainPanel>
+      <HostsSwitchPanel />
+    </div>
+  )
+}
+
+export function HostsView(props: HostsViewProps & { children?: React.ReactNode }) {
+  const { children, className, ...providerProps } = props
+  const pageKey = providerProps.rows.map((row) => row.id).join(",")
+
+  return (
+    <HostsViewProvider key={pageKey} {...providerProps}>
+      <HostsViewGrid className={className}>{children}</HostsViewGrid>
+    </HostsViewProvider>
+  )
+}
+
+export type HostDetailViewProps = {
+  row: AssetRow
+  portsByHostname?: Map<string, Set<string>>
+  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
+  canEdit?: boolean
+  canDelete?: boolean
+  canRequestRemoval?: boolean
+  onDeleteClick?: (assetId: string, assetName: string) => void
+  onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
+  router?: ReturnType<typeof useRouter>
+}
+
+export function HostDetailView({
+  row,
+  portsByHostname,
+  onQuickFilterNavigate,
+  canEdit = false,
+  canDelete = false,
+  canRequestRemoval = false,
+  onDeleteClick,
+  onRequestRemovalClick,
+  router: routerProp,
+}: HostDetailViewProps) {
   const router = useRouter()
   const resolvedRouter = routerProp ?? router
   const [rescanning, setRescanning] = useState(false)
-  const openComparison = () => setViewMode("comparison")
 
-  const handleRescan = async (row: AssetRow) => {
+  const rowOrganizationId =
+    (row as { organizationId?: number }).organizationId ??
+    ((row as { orgId?: number }).orgId != null ? Number((row as { orgId?: number }).orgId) : undefined)
+
+  const handleRescan = async () => {
     if (rescanning) return
     setRescanning(true)
     try {
@@ -733,99 +930,33 @@ export function HostsMainPanel({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn("min-w-0 space-y-3", className)}>
-      <HostsTopBar
-        browseCount={browseRows.length}
-        totalCount={totalCount}
-        focusedName={focusedRow?.name}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        sidebarOpen={sidebarOpen}
-        onOpenSidebar={() => setSidebarOpen(true)}
+    <div className="space-y-4">
+      <HostHeroCard
+        row={row}
+        portsByHostname={portsByHostname}
+        canEdit={canEdit}
+        canDelete={canDelete}
+        canRequestRemoval={canRequestRemoval}
+        onDeleteClick={onDeleteClick}
+        onRequestRemovalClick={onRequestRemovalClick}
+        onRescan={handleRescan}
+        rescanning={rescanning}
+        onQuickFilterNavigate={onQuickFilterNavigate}
+        router={resolvedRouter}
+        rowOrganizationId={rowOrganizationId}
       />
 
-      {browseRows.length === 0 ? (
-        <div className={cn(ASSET_CARD_CLASS, "py-16 text-center")}>
-          <p className="text-sm font-medium text-foreground">No hostnames match this view</p>
-          <p className="mt-1 text-xs text-muted-foreground">Adjust filters or search to continue.</p>
-        </div>
-      ) : viewMode === "comparison" ? (
-        <HostsComparisonPanel rows={browseRows} portsByHostname={portsByHostname} />
-      ) : focusedRow ? (
-        <HostDetailContent
-          row={focusedRow}
-          portsByHostname={portsByHostname}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          canRequestRemoval={canRequestRemoval}
-          onDeleteClick={onDeleteClick ?? (() => {})}
-          onRequestRemovalClick={onRequestRemovalClick ?? (() => {})}
-          onQuickFilterNavigate={onQuickFilterNavigate}
-          onViewComparison={browseRows.length > 1 ? openComparison : undefined}
-          onRescan={() => handleRescan(focusedRow)}
-          rescanning={rescanning}
-          router={resolvedRouter}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-export function HostsSwitchPanel({ className }: { className?: string }) {
-  const {
-    browseRows,
-    effectiveFocusedId,
-    setFocusedHostId,
-    sidebarOpen,
-    setSidebarOpen,
-    setViewMode,
-    props,
-  } = useHostsViewContext()
-
-  if (!sidebarOpen || browseRows.length === 0) return null
-
-  return (
-    <aside
-      className={cn(
-        "w-full shrink-0 lg:w-[248px] lg:min-w-[248px] lg:max-w-[248px] lg:sticky lg:top-4 lg:self-start",
-        className,
-      )}
-    >
-      <HostsSwitchSidebar
-        rows={browseRows}
-        focusedId={effectiveFocusedId}
-        onFocus={(id) => {
-          setFocusedHostId(id)
-          setViewMode("summary")
-        }}
-        onClose={() => setSidebarOpen(false)}
-        onCompareAll={() => setViewMode("comparison")}
-        portsByHostname={props.portsByHostname}
-      />
-    </aside>
-  )
-}
-
-export function HostsViewProvider({
-  children,
-  ...props
-}: HostsViewProps & { children: React.ReactNode }) {
-  const vm = useHostsViewModel(props)
-
-  if (!vm) {
-    return <HostsEmptyState hasFilters={props.hasFilters} />
-  }
-
-  return <HostsViewContext.Provider value={vm}>{children}</HostsViewContext.Provider>
-}
-
-export function HostsView(props: HostsViewProps) {
-  return (
-    <HostsViewProvider {...props}>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
-        <HostsMainPanel className="min-w-0 flex-1" />
-        <HostsSwitchPanel />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <OpenPortsCard row={row} portsByHostname={portsByHostname} onQuickFilterNavigate={onQuickFilterNavigate} />
+        <DnsRoutingCard row={row} />
+        <TechnologiesCard row={row} />
       </div>
-    </HostsViewProvider>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <SecurityPostureCard row={row} />
+        <NetworkContextCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
+        <RelatedNavigationCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
+      </div>
+    </div>
   )
 }

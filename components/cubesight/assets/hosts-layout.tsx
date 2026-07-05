@@ -1,7 +1,9 @@
 "use client"
 
 import React, { useMemo, useState } from "react"
+import Link from "next/link"
 import {
+  ArrowRight,
   BarChart3,
   Calendar,
   Check,
@@ -25,12 +27,21 @@ import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import {
   ASSET_CARD_CLASS,
@@ -40,6 +51,195 @@ import {
 import type { useRouter } from "next/navigation"
 
 export const HOST_CARD_CLASS = ASSET_CARD_CLASS
+
+export type HostSwitchFilterDef = {
+  key: string
+  label: string
+  options: string[]
+}
+
+const HOST_FILTER_BUTTON_CLASS =
+  "h-9 shrink-0 px-3 min-w-[88px] justify-between gap-1.5 border-border/70 bg-card/80 text-xs hover:bg-card"
+
+export function HostFilterMultiSelect({
+  label,
+  options,
+  selectedValues,
+  onChange,
+  buttonClassName,
+}: {
+  label: string
+  options: string[]
+  selectedValues: string[]
+  onChange: (values: string[]) => void
+  buttonClassName?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+
+  const filteredOptions = useMemo(() => {
+    if (!query.trim()) return options
+    const token = query.trim().toLowerCase()
+    return options.filter((option) => option.toLowerCase().includes(token))
+  }, [options, query])
+
+  const selectedSet = useMemo(() => new Set(selectedValues), [selectedValues])
+
+  const toggleValue = (value: string) => {
+    if (selectedSet.has(value)) {
+      onChange(selectedValues.filter((item) => item !== value))
+      return
+    }
+    onChange([...selectedValues, value])
+  }
+
+  const clearSelection = (event: React.MouseEvent | React.KeyboardEvent) => {
+    event.stopPropagation()
+    onChange([])
+  }
+
+  const summary =
+    selectedValues.length === 0
+      ? label
+      : selectedValues.length === 1
+        ? selectedValues[0]
+        : `${selectedValues[0]} +${selectedValues.length - 1}`
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          className={cn(HOST_FILTER_BUTTON_CLASS, buttonClassName)}
+        >
+          <span className={cn("truncate text-left", selectedValues.length === 0 && "text-muted-foreground")}>
+            {summary}
+          </span>
+          <div className="flex items-center gap-1">
+            {selectedValues.length > 0 && (
+              <span
+                role="button"
+                tabIndex={0}
+                className="rounded-sm p-0.5 text-muted-foreground transition hover:text-foreground"
+                onClick={clearSelection}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    clearSelection(event)
+                  }
+                }}
+              >
+                <X className="h-3.5 w-3.5" />
+              </span>
+            )}
+            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          </div>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[260px] p-0">
+        <Command>
+          <CommandInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder={`Search ${label.toLowerCase()}...`}
+          />
+          <CommandList>
+            <CommandEmpty>No values found.</CommandEmpty>
+            <CommandGroup>
+              {filteredOptions.map((option) => (
+                <CommandItem
+                  key={option}
+                  value={option}
+                  onSelect={() => toggleValue(option)}
+                  className="justify-between"
+                >
+                  <span className="truncate">{option}</span>
+                  {selectedSet.has(option) && <Check className="h-4 w-4 text-primary" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function HostsFilterBar({
+  searchQuery,
+  onSearchQueryChange,
+  searchPlaceholder = "Search ...",
+  filters,
+  contextFilters,
+  onContextFilterChange,
+  onClearContextFilters,
+}: {
+  searchQuery?: string
+  onSearchQueryChange?: (value: string) => void
+  searchPlaceholder?: string
+  filters: HostSwitchFilterDef[]
+  contextFilters?: Record<string, string[]>
+  onContextFilterChange?: (key: string, values: string[]) => void
+  onClearContextFilters?: () => void
+}) {
+  const hasActiveFilters = useMemo(
+    () => Object.values(contextFilters ?? {}).some((values) => values.length > 0),
+    [contextFilters],
+  )
+
+  if (!onSearchQueryChange && (filters.length === 0 || !onContextFilterChange)) return null
+
+  return (
+    <div className="space-y-2.5">
+      {onSearchQueryChange && (
+        <div className="flex w-full items-center gap-2">
+          <Input
+            placeholder={searchPlaceholder}
+            value={searchQuery ?? ""}
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+            className={cn(
+              ASSET_INSET_CLASS,
+              "h-9 min-w-0 flex-1 border-border/70 bg-background/80 focus-visible:ring-primary/40",
+            )}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Search hostnames"
+            className="h-9 shrink-0 border-border/70 bg-card/80 px-3 hover:bg-card"
+          >
+            <Search className="h-4 w-4 text-primary" />
+          </Button>
+        </div>
+      )}
+
+      {filters.length > 0 && onContextFilterChange && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 [-webkit-overflow-scrolling:touch]">
+          {filters.map((filter) => (
+            <HostFilterMultiSelect
+              key={filter.key}
+              label={filter.label}
+              options={filter.options}
+              selectedValues={contextFilters?.[filter.key] ?? []}
+              onChange={(values) => onContextFilterChange(filter.key, values)}
+            />
+          ))}
+          {hasActiveFilters && onClearContextFilters && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+              onClick={onClearContextFilters}
+            >
+              Clear
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const CHIP_COLORS = [
   "bg-chart-1",
@@ -262,6 +462,7 @@ export function HostsTopBar({
   onViewModeChange,
   sidebarOpen = true,
   onOpenSidebar,
+  compareEligibleCount,
 }: {
   browseCount: number
   totalCount?: number
@@ -270,8 +471,10 @@ export function HostsTopBar({
   onViewModeChange?: (mode: "summary" | "comparison") => void
   sidebarOpen?: boolean
   onOpenSidebar?: () => void
+  compareEligibleCount?: number
 }) {
   const showingFiltered = totalCount != null && totalCount !== browseCount
+  const canCompare = (compareEligibleCount ?? browseCount) >= 2
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 py-0.5">
@@ -279,8 +482,9 @@ export function HostsTopBar({
         <div className="flex shrink-0 items-center gap-1">
           <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
           <span className="text-sm text-foreground/90">
-            {browseCount} hostname{browseCount === 1 ? "" : "s"}
-            {showingFiltered ? ` of ${totalCount} filtered` : ""}
+            {showingFiltered
+              ? `${totalCount} of ${browseCount} hostname${browseCount === 1 ? "" : "s"}`
+              : `${browseCount} hostname${browseCount === 1 ? "" : "s"}`}
           </span>
         </div>
         {focusedName && viewMode === "summary" && (
@@ -322,7 +526,7 @@ export function HostsTopBar({
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => onViewModeChange?.("comparison")}
-              disabled={browseCount < 2}
+              disabled={!canCompare}
               className={viewMode === "comparison" ? "bg-muted/50" : undefined}
             >
               Comparison
@@ -336,17 +540,19 @@ export function HostsTopBar({
 
 export function HostsSwitchSidebar({
   rows,
-  focusedId,
-  onFocus,
   onClose,
-  onCompareAll,
+  onCompareSelected,
+  selectedCompareIds,
+  onToggleCompare,
+  onClearSelection,
   portsByHostname,
 }: {
   rows: AssetRow[]
-  focusedId: string | null
-  onFocus: (id: string) => void
   onClose?: () => void
-  onCompareAll?: () => void
+  onCompareSelected?: () => void
+  selectedCompareIds?: Set<string>
+  onToggleCompare?: (id: string) => void
+  onClearSelection?: () => void
   portsByHostname?: Map<string, Set<string>>
 }) {
   const [search, setSearch] = useState("")
@@ -362,10 +568,19 @@ export function HostsSwitchSidebar({
     )
   }, [rows, search])
 
+  const selectedCount = selectedCompareIds?.size ?? 0
+
   return (
-    <aside className={cn(HOST_CARD_CLASS, "flex max-h-[min(70vh,560px)] w-full flex-col overflow-hidden lg:max-h-[calc(100vh-9rem)]")}>
-      <div className="flex shrink-0 items-center justify-between px-3 py-3">
-        <h3 className="text-sm font-semibold text-foreground">Switch Hostname</h3>
+    <div className={cn(HOST_CARD_CLASS, "flex w-full flex-col overflow-hidden")}>
+      <div className="flex shrink-0 items-center justify-between px-4 py-4">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Switch Hostname</h3>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {filteredRows.length} hostname{filteredRows.length === 1 ? "" : "s"}
+            {search.trim() && filteredRows.length !== rows.length ? ` · ${rows.length} total` : ""}
+            {selectedCount > 0 ? ` · ${selectedCount} selected` : ""}
+          </p>
+        </div>
         {onClose && (
           <button
             type="button"
@@ -378,7 +593,7 @@ export function HostsSwitchSidebar({
         )}
       </div>
 
-      <div className="px-3 pb-2">
+      <div className="shrink-0 px-4 pb-3">
         <div className="relative">
           <Input
             placeholder="Search hostnames..."
@@ -386,37 +601,60 @@ export function HostsSwitchSidebar({
             onChange={(e) => setSearch(e.target.value)}
             className={cn(
               ASSET_INSET_CLASS,
-              "h-8 border border-border/60 pr-9 pl-3 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground",
+              "h-10 border border-border/60 pr-9 pl-3 font-mono text-xs text-foreground placeholder:font-sans placeholder:text-muted-foreground",
             )}
           />
           <Search className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2">
+      <div
+        className="overflow-y-auto overscroll-y-contain px-3 pb-1 [-webkit-overflow-scrolling:touch]"
+        style={{ maxHeight: "360px" }}
+      >
         <div className="flex flex-col">
-          {filteredRows.map((row, index) => {
-            const isFocused = focusedId === row.id
+          {filteredRows.length === 0 ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">No hostnames match your search.</p>
+          ) : (
+            filteredRows.map((row, index) => {
             const lastSeen = formatRelativeTime(str(row.lastSeen))
             const isLast = index === filteredRows.length - 1
             const portCount = getHostPorts(row, portsByHostname).length
             const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+            const isSelected = selectedCompareIds?.has(row.id) ?? false
 
             return (
-              <button
+              <div
                 key={row.id}
-                type="button"
-                onClick={() => onFocus(row.id)}
+                role="button"
+                tabIndex={0}
+                onClick={() => onToggleCompare?.(row.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    onToggleCompare?.(row.id)
+                  }
+                }}
+                aria-pressed={isSelected}
+                aria-label={`Select ${row.name} for comparison`}
                 className={cn(
-                  "flex w-full items-start gap-2 py-2 text-left transition",
-                  isFocused
-                    ? "mb-0.5 rounded-lg border border-primary bg-primary/10 px-2.5"
+                  "flex w-full cursor-pointer items-start gap-2.5 px-2 py-3 text-left transition",
+                  isSelected
+                    ? "mb-1 rounded-xl border border-primary bg-primary/10"
                     : cn("px-1", !isLast && "border-b border-border/70"),
                 )}
               >
                 <span
-                  className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", CHIP_COLORS[index % CHIP_COLORS.length])}
-                />
+                  aria-hidden
+                  className={cn(
+                    "mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border",
+                    isSelected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-input bg-transparent",
+                  )}
+                >
+                  {isSelected ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+                </span>
                 <div className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-sm font-semibold text-foreground">{row.name}</span>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
@@ -433,33 +671,50 @@ export function HostsSwitchSidebar({
                     {row.risk}
                   </Badge>
                 )}
-                {isFocused && <Check className="mt-1 h-4 w-4 shrink-0 text-foreground" strokeWidth={2.5} />}
-              </button>
+              </div>
             )
-          })}
+          })
+          )}
         </div>
       </div>
 
-      {rows.length > 1 && (
-        <div className="shrink-0 p-3 pt-1">
+      {onCompareSelected && (
+        <div className="shrink-0 space-y-2 border-t border-border/60 p-4 pt-3">
+          {selectedCount > 0 && onClearSelection && (
+            <button
+              type="button"
+              onClick={onClearSelection}
+              className="w-full text-center text-xs font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              Clear selection
+            </button>
+          )}
           <button
             type="button"
-            onClick={onCompareAll}
-            className="group flex w-full items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 py-2 text-left transition hover:border-primary/40"
+            onClick={onCompareSelected}
+            disabled={selectedCount < 2}
+            className="group flex w-full items-center gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-3 text-left transition hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/20">
-              <GitCompare className="h-3.5 w-3.5 text-primary" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20">
+              <GitCompare className="h-4 w-4 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-primary">
-                Compare {rows.length} hostname{rows.length === 1 ? "" : "s"}
+              <p className="text-sm font-semibold text-primary">
+                {selectedCount >= 2
+                  ? `Compare ${selectedCount} Selected`
+                  : "Select hostnames to compare"}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {selectedCount >= 2
+                  ? "View side-by-side comparison"
+                  : "Choose at least 2 hostnames"}
               </p>
             </div>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary/60 transition group-hover:text-primary" />
+            <ChevronRight className="h-4 w-4 shrink-0 text-primary/60 transition group-hover:text-primary" />
           </button>
         </div>
       )}
-    </aside>
+    </div>
   )
 }
 
@@ -755,5 +1010,155 @@ export function PortChip({
       <span className="font-mono text-sm font-bold leading-none">{port}</span>
       <span className="mt-1 text-[9px] uppercase tracking-wide opacity-80">port</span>
     </Tag>
+  )
+}
+
+type HostFactTile = {
+  label: string
+  value: string
+  icon: React.ComponentType<{ className?: string }>
+  mono?: boolean
+}
+
+function buildHostFactTiles(row: AssetRow): HostFactTile[] {
+  const domain = str(row.domain)
+  const resolvedIp = str((row as { resolvedIp?: string }).resolvedIp) || str((row as { ip?: string }).ip)
+  const httpStatus = str((row as { httpStatus?: string }).httpStatus)
+  const asn = str((row as { asn?: string }).asn)
+  const asnOrg = str((row as { asnOrg?: string }).asnOrg) || str((row as { asnOwner?: string }).asnOwner)
+  const provider =
+    str((row as { hostingInfo?: string }).hostingInfo) ||
+    str((row as { ispName?: string }).ispName) ||
+    str((row as { isp?: string }).isp) ||
+    str((row as { cloudProvider?: string }).cloudProvider)
+  const country = str((row as { country?: string }).country)
+  const region = str((row as { region?: string }).region)
+
+  return [
+    { label: "Resolved IP", value: resolvedIp || "—", icon: Globe, mono: true },
+    { label: "Parent Domain", value: domain || "—", icon: Network },
+    { label: "HTTP Status", value: httpStatus || "—", icon: Monitor, mono: true },
+    { label: "ASN", value: asn ? (asnOrg ? `AS${asn} · ${asnOrg}` : `AS${asn}`) : "—", icon: Server },
+    { label: "Provider", value: provider || "—", icon: MapPin },
+    { label: "Location", value: [country, region].filter(Boolean).join(", ") || "—", icon: MapPin },
+  ]
+}
+
+export function HostSummaryCard({
+  row,
+  portsByHostname,
+  href,
+  isFocused,
+}: {
+  row: AssetRow
+  portsByHostname?: Map<string, Set<string>>
+  href: string
+  isFocused?: boolean
+}) {
+  const status = str(row.status) || "Unknown"
+  const domain = str(row.domain)
+  const lastSeen = str(row.lastSeen)
+  const firstSeen = str(row.firstSeen)
+  const isResolvable = str((row as { isResolvable?: string }).isResolvable)
+  const portCount = getHostPorts(row, portsByHostname).length
+  const techCount = getHostTechnologies(row).length
+  const healthScore = deriveHostHealthScore(row)
+  const facts = buildHostFactTiles(row)
+
+  const subtitleParts = [
+    domain || null,
+    lastSeen ? `Last seen ${formatRelativeTime(lastSeen)}` : null,
+    portCount > 0 ? `${portCount} open port${portCount === 1 ? "" : "s"}` : null,
+    techCount > 0 ? `${techCount} technolog${techCount === 1 ? "y" : "ies"}` : null,
+  ].filter(Boolean)
+
+  return (
+    <Link
+      href={href}
+      className={cn(
+        HOST_CARD_CLASS,
+        "group block overflow-hidden transition hover:border-primary/40 hover:shadow-md",
+        isFocused && "border-primary/50 ring-1 ring-primary/30",
+      )}
+    >
+      <div className="p-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-chart-3/10">
+            <Server className="h-5 w-5 text-chart-3" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="mb-1 flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(status))}>
+                {status}
+              </Badge>
+              {row.risk && (
+                <Badge variant="outline" className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(row.risk))}>
+                  <Shield className="h-2.5 w-2.5" />
+                  {row.risk} Risk
+                </Badge>
+              )}
+              {isResolvable && (
+                <Badge variant="outline" className="h-5 border-border/70 bg-muted/30 px-2 text-[10px] text-muted-foreground">
+                  {isResolvable === "Yes" ? "Resolvable" : isResolvable === "No" ? "Not resolvable" : isResolvable}
+                </Badge>
+              )}
+            </div>
+            <h2 className="break-all font-mono text-lg font-bold tracking-tight text-foreground group-hover:text-primary">
+              {row.name}
+            </h2>
+            {subtitleParts.length > 0 && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitleParts.join(" · ")}</p>
+            )}
+          </div>
+          <HealthRing score={healthScore} compact />
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
+          {facts.map((fact) => {
+            const Icon = fact.icon
+            const isEmpty = fact.value === "—"
+            return (
+              <div key={fact.label} className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
+                <div className="mb-1.5 flex items-center gap-1.5">
+                  <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
+                  <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">{fact.label}</p>
+                </div>
+                <p
+                  className={cn(
+                    "font-semibold leading-snug text-foreground",
+                    isEmpty && "text-muted-foreground",
+                    !isEmpty && fact.mono && "break-all font-mono text-[11px]",
+                    !isEmpty && !fact.mono && "text-xs",
+                  )}
+                >
+                  {fact.value}
+                </p>
+              </div>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+          <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+            {firstSeen ? (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                First seen {formatDate(firstSeen)}
+              </span>
+            ) : null}
+            {lastSeen ? (
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3" />
+                Last seen {formatDate(lastSeen)}
+              </span>
+            ) : null}
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-primary opacity-80 transition group-hover:opacity-100">
+            View details
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </div>
+      </div>
+    </Link>
   )
 }
