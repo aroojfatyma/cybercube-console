@@ -19,13 +19,14 @@ import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
-import { cn, fetchWithAuth } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { Copy, Eye, EyeOff, ShieldAlert, User, Users, X, RefreshCw, Loader2, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Download, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { infostealerService, type InfostealerGroupSortField, type InfostealerSortField } from "./services/infostealer-service"
 import { InfostealerGroup, InfostealerLog, InfostealerType } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
+import { buildExportTimestamp, downloadBackendXlsx } from "./utils/export-leaks"
 
 
 const statusOptions = ["All Status", "New", "Investigating", "False Positive", "Mitigated"]
@@ -1114,50 +1115,58 @@ export default function LeaksPage() {
 
     setIsExporting(true)
     try {
-      const response = await fetchWithAuth("/api/export/infostealer-xlsx", {
-        method: "POST",
-        body: JSON.stringify({
-          exportKind,
-          exportScope,
-          categories: exportCategories,
-          selectedCategory,
-          page,
-          pageSize,
-          status: statusFilter,
-          search: debouncedSearch,
-          domain: domainFilter !== "all" ? domainFilter : undefined,
-          startDate: effectiveStartDate || undefined,
-          endDate: effectiveEndDate || undefined,
-          orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
-          rawSortColumn: sortColumn,
-          rawSortDirection: sortDirection,
-          rawBackendSort: backendSortField,
-          groupSort: groupBackendSortField,
-          groupOrder: groupSortDirection,
-        }),
-      })
+      for (const exportCategory of exportCategories) {
+        const query = new URLSearchParams()
+        query.set("type", exportCategory)
+        query.set("exportMode", exportKind)
 
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ error: "Export failed" }))
-        throw new Error(error?.error ?? "Could not export infostealer records.")
+        if (statusFilter !== "all") {
+          query.set("status", statusFilter)
+        }
+        if (debouncedSearch) {
+          query.set("search", debouncedSearch)
+        }
+        if (domainFilter !== "all") {
+          query.set("domain", domainFilter)
+        }
+        if (effectiveStartDate) {
+          query.set("startDate", effectiveStartDate)
+        }
+        if (effectiveEndDate) {
+          query.set("endDate", effectiveEndDate)
+        }
+        if (!useAllOrgReadMode && orgsToFetch.length > 0) {
+          query.set("orgId", orgsToFetch.join(","))
+        }
+
+        if (exportScope === "current_view") {
+          query.set("page", String(page))
+          query.set("limit", String(pageSize))
+        }
+
+        const exportSort = exportKind === "grouped_summary" ? groupBackendSortField : backendSortField
+        const exportOrder = exportKind === "grouped_summary" ? groupSortDirection : sortDirection
+        if (exportSort) {
+          query.set("sort", exportSort)
+          query.set("order", exportOrder)
+        }
+
+        const categorySlug = (reverseCategoryMap[exportCategory] ?? exportCategory).toLowerCase().replace(/\s+/g, "-")
+        const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
+        const filenamePrefix = exportKind === "grouped_summary" ? "infostealer-grouped" : "infostealer"
+
+        await downloadBackendXlsx(
+          `/info-stealer/export?${query.toString()}`,
+          `${filenamePrefix}-${categorySlug}-${scopeSlug}-${buildExportTimestamp()}.xlsx`
+        )
       }
-
-      const blob = await response.blob()
-      const disposition = response.headers.get("Content-Disposition")
-      const match = disposition?.match(/filename="?([^";\n]+)"?/)
-      const filename = match?.[1] ?? "infostealer-export.xlsx"
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a")
-      link.href = url
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
 
       toast({
         title: "Export ready",
-        description: "Infostealer export downloaded.",
+        description:
+          exportCategories.length === 1
+            ? "Infostealer export downloaded."
+            : `Downloaded ${exportCategories.length} infostealer export files.`,
       })
       setIsExportDialogOpen(false)
     } catch (error) {
@@ -1184,8 +1193,6 @@ export default function LeaksPage() {
     orgsToFetch,
     page,
     pageSize,
-    selectedCategory,
-    sortColumn,
     sortDirection,
     statusFilter,
     toast,
