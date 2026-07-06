@@ -373,6 +373,10 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     openPorts: openPorts,
     dnsRecords: dnsRecords,
     certificateId: asset.certificate_id?.toString() || "",
+    easmAssetScore:
+      asset.easm_asset_score != null && asset.easm_asset_score !== ""
+        ? Number(asset.easm_asset_score)
+        : null,
     domainId: asset.domain_id?.toString() || "",
     csDomainId: asset.cs_domain_id?.toString() || "",
     status: asset.status || "",

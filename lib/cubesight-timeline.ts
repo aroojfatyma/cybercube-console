@@ -1,5 +1,8 @@
 export type CubeSightDateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 
+/** Default CubeSight dashboard timeline when no persisted preference exists. */
+export const DEFAULT_CUBESIGHT_DATE_FILTER_MODE: CubeSightDateFilterMode = "last365"
+
 const DAY_MS = 24 * 60 * 60 * 1000
 
 export function formatDateForApi(date: Date): string {

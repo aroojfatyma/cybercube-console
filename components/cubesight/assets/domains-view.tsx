@@ -1,11 +1,12 @@
 "use client"
 
-import React, { createContext, useContext, useMemo, useState } from "react"
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ArrowRight, ChartPie, FileSearch, Globe, Share2, User } from "lucide-react"
 import { Bar, BarChart, Cell, LabelList, XAxis, YAxis } from "recharts"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DOMAINS_CARD,
   DomainHeroCard,
@@ -480,29 +481,171 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
   )
 }
 
+const COMPARISON_CHIP_COLORS = [
+  "bg-chart-1",
+  "bg-chart-3",
+  "bg-chart-2",
+  "bg-chart-5",
+  "bg-chart-4",
+  "bg-primary",
+  "bg-chart-4",
+]
+
+type DomainViewMode = "summary" | "comparison"
+
+function getComparisonValue(row: AssetRow, key: string): string {
+  switch (key) {
+    case "status":
+      return getDomainStatusDisplay(row) ?? "—"
+    case "risk":
+      return displayOrNull(row.risk) ?? "—"
+    case "organization":
+      return displayOrNull(row.organization) ?? "—"
+    case "ip":
+      return displayOrNull(row.ipAddress) ?? "—"
+    case "dnsProvider": {
+      const dnsProvider = displayOrNull(row.dnsProvider)
+      const primaryNs = arr(row.nameservers).map(String).find(isMeaningfulValue)
+      return dnsProvider ?? primaryNs ?? "—"
+    }
+    case "tld":
+      return displayOrNull(row.tld) ? `.${displayOrNull(row.tld)}` : "—"
+    case "registrant":
+      return displayOrNull((row as { registrantName?: string }).registrantName) ?? "—"
+    case "firstSeen":
+      return displayOrNull(row.firstSeen) ? formatDate(String(row.firstSeen)) : "—"
+    case "lastSeen":
+      return displayOrNull(row.lastSeen) ? formatDate(String(row.lastSeen)) : "—"
+    case "nameservers": {
+      const ns = arr(row.nameservers).map(String).filter(isMeaningfulValue)
+      return ns.length > 0 ? ns.join(", ") : "—"
+    }
+    case "nsCount":
+      return String(arr(row.nameservers).filter(isMeaningfulValue).length)
+    case "mxCount":
+      return String(arr(row.dnsMxRecords).filter(isMeaningfulValue).length)
+    case "txtCount":
+      return String(arr(row.dnsTxtRecords).filter(isMeaningfulValue).length)
+    case "aCount": {
+      const dnsData = buildDnsData(row)
+      return String(dnsData.A.length)
+    }
+    default:
+      return "—"
+  }
+}
+
+const COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
+  { key: "status", label: "Status" },
+  { key: "risk", label: "Risk" },
+  { key: "organization", label: "Organization" },
+  { key: "ip", label: "IP Address", mono: true },
+  { key: "dnsProvider", label: "DNS Provider", mono: true },
+  { key: "tld", label: "TLD" },
+  { key: "registrant", label: "Registrant" },
+  { key: "firstSeen", label: "First Seen" },
+  { key: "lastSeen", label: "Last Seen" },
+  { key: "nameservers", label: "Nameservers", mono: true },
+  { key: "nsCount", label: "NS Records" },
+  { key: "mxCount", label: "MX Records" },
+  { key: "txtCount", label: "TXT Records" },
+  { key: "aCount", label: "A Records" },
+]
+
+function DomainsComparisonPanel({ rows }: { rows: AssetRow[] }) {
+  if (rows.length < 2) {
+    return (
+      <div className={cn(DOMAINS_CARD, "py-12 text-center")}>
+        <p className="text-sm font-medium text-foreground">Add at least two domains to compare</p>
+        <p className="mt-1 text-xs text-muted-foreground">Use &ldquo;Add more&rdquo; in the toolbar above.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className={cn(DOMAINS_CARD, "overflow-hidden")}>
+      <div className="border-b border-border/70 px-4 py-3 sm:px-5">
+        <h3 className="text-sm font-semibold text-foreground">Domain Comparison</h3>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          Side-by-side view of {rows.length} domain{rows.length === 1 ? "" : "s"}
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[480px] text-xs">
+          <thead>
+            <tr className="border-b border-border/70 bg-muted/20">
+              <th className="sticky left-0 z-10 min-w-[120px] bg-muted/20 px-4 py-3 text-left font-semibold text-muted-foreground sm:min-w-[140px] sm:px-5">
+                Attribute
+              </th>
+              {rows.map((row, index) => (
+                <th key={row.id} className="min-w-[140px] px-3 py-3 text-left font-semibold text-foreground sm:px-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        "h-2 w-2 shrink-0 rounded-full",
+                        COMPARISON_CHIP_COLORS[index % COMPARISON_CHIP_COLORS.length],
+                      )}
+                    />
+                    <span className="truncate">{row.name}</span>
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {COMPARISON_FIELDS.map((field) => {
+              const values = rows.map((row) => getComparisonValue(row, field.key))
+              const allSame = values.every((v) => v === values[0])
+              return (
+                <tr key={field.key} className="border-b border-border/60 last:border-0">
+                  <td className="sticky left-0 z-10 bg-card/95 px-4 py-2.5 font-medium text-muted-foreground sm:px-5">
+                    {field.label}
+                  </td>
+                  {rows.map((row, index) => {
+                    const value = values[index]
+                    const highlight = !allSame && value !== "—"
+                    return (
+                      <td
+                        key={row.id}
+                        className={cn(
+                          "px-3 py-2.5 text-foreground/90 sm:px-4",
+                          field.mono && "font-mono",
+                          highlight && "bg-primary/5",
+                        )}
+                      >
+                        {value}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function DomainDetailContent({
   row,
   canEdit,
   canDelete,
   canRequestRemoval,
-  canSelect,
-  isSelected,
-  onToggleSelection,
   onDeleteClick,
   onRequestRemovalClick,
   onQuickFilterNavigate,
+  onViewComparison,
   router,
 }: {
   row: AssetRow
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
-  canSelect: boolean
-  isSelected: boolean
-  onToggleSelection: (assetId: string) => void
   onDeleteClick: (assetId: string, assetName: string) => void
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
+  onViewComparison?: () => void
   router: ReturnType<typeof useRouter>
 }) {
   const ipAddress = displayOrNull(row.ipAddress)
@@ -519,14 +662,12 @@ function DomainDetailContent({
     <div className="space-y-4">
       <DomainHeroCard
         row={row}
-        canSelect={canSelect}
-        isSelected={isSelected}
-        onToggleSelection={onToggleSelection}
         canEdit={canEdit}
         canDelete={canDelete}
         canRequestRemoval={canRequestRemoval}
         onDeleteClick={onDeleteClick}
         onRequestRemovalClick={onRequestRemovalClick}
+        onViewComparison={onViewComparison}
         router={router}
         rowOrganizationId={rowOrganizationId}
       />
@@ -551,9 +692,6 @@ type DomainsViewProps = {
   canEdit: boolean
   canDelete: boolean
   canRequestRemoval: boolean
-  canSelect: boolean
-  selectedAssetIds: string[]
-  onToggleSelection: (assetId: string) => void
   onDeleteClick: (assetId: string, assetName: string) => void
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
@@ -563,11 +701,13 @@ type DomainsViewProps = {
 type DomainsViewContextValue = {
   viewRows: AssetRow[]
   availablePool: AssetRow[]
-  focusedRow: AssetRow
+  focusedRow: AssetRow | null
   effectiveFocusedId: string | null
   setFocusedDomainId: (id: string) => void
   sidebarOpen: boolean
   setSidebarOpen: (open: boolean) => void
+  viewMode: DomainViewMode
+  setViewMode: (mode: DomainViewMode) => void
   handleRemoveFromView: (id: string) => void
   handleAddToView: (id: string) => void
   handleClearAll: () => void
@@ -583,29 +723,30 @@ function useDomainsViewContext() {
 }
 
 function useDomainsViewModel(props: DomainsViewProps): DomainsViewContextValue | null {
-  const {
-    rows,
-    allRows,
-    selectedAssetIds,
-    onToggleSelection,
-    canSelect,
-  } = props
+  const { rows, allRows } = props
 
-  const [pinnedIds, setPinnedIds] = useState<string[]>([])
+  const [workspaceIds, setWorkspaceIds] = useState<string[]>([])
   const [focusedDomainId, setFocusedDomainId] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [viewMode, setViewMode] = useState<DomainViewMode>("summary")
 
   const availablePool = allRows ?? rows
 
-  const viewDomainIds = useMemo(() => {
-    if (selectedAssetIds.length > 0) return selectedAssetIds
-    if (pinnedIds.length > 0) return pinnedIds
-    return rows.slice(0, 5).map((r) => r.id)
-  }, [selectedAssetIds, pinnedIds, rows])
+  useEffect(() => {
+    const availableIdSet = new Set(rows.map((r) => r.id))
+    setWorkspaceIds((prev) => {
+      const kept = prev.filter((id) => availableIdSet.has(id))
+      if (kept.length > 0) return kept
+      return rows.slice(0, 5).map((r) => r.id)
+    })
+  }, [rows])
 
   const viewRows = useMemo(
-    () => viewDomainIds.map((id) => availablePool.find((r) => r.id === id) ?? rows.find((r) => r.id === id)).filter(Boolean) as AssetRow[],
-    [viewDomainIds, availablePool, rows],
+    () =>
+      workspaceIds
+        .map((id) => availablePool.find((r) => r.id === id) ?? rows.find((r) => r.id === id))
+        .filter(Boolean) as AssetRow[],
+    [workspaceIds, availablePool, rows],
   )
 
   const effectiveFocusedId = useMemo(() => {
@@ -614,30 +755,30 @@ function useDomainsViewModel(props: DomainsViewProps): DomainsViewContextValue |
     return viewRows[0].id
   }, [viewRows, focusedDomainId])
 
-  const focusedRow = viewRows.find((r) => r.id === effectiveFocusedId) ?? viewRows[0]
+  const focusedRow = effectiveFocusedId
+    ? (viewRows.find((r) => r.id === effectiveFocusedId) ?? null)
+    : null
 
   const handleRemoveFromView = (id: string) => {
-    if (selectedAssetIds.includes(id)) {
-      onToggleSelection(id)
-      return
-    }
-    setPinnedIds((prev) => prev.filter((x) => x !== id))
+    setWorkspaceIds((prev) => {
+      const next = prev.filter((x) => x !== id)
+      if (next.length < 2) setViewMode("summary")
+      return next
+    })
+    if (focusedDomainId === id) setFocusedDomainId(null)
   }
 
   const handleAddToView = (id: string) => {
-    if (canSelect) {
-      onToggleSelection(id)
-    } else {
-      setPinnedIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
-    }
+    setWorkspaceIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
   }
 
   const handleClearAll = () => {
-    selectedAssetIds.forEach((id) => onToggleSelection(id))
-    setPinnedIds([])
+    setWorkspaceIds([])
+    setFocusedDomainId(null)
+    setViewMode("summary")
   }
 
-  if (rows.length === 0 || !focusedRow) return null
+  if (rows.length === 0) return null
 
   return {
     viewRows,
@@ -647,6 +788,8 @@ function useDomainsViewModel(props: DomainsViewProps): DomainsViewContextValue |
     setFocusedDomainId,
     sidebarOpen,
     setSidebarOpen,
+    viewMode,
+    setViewMode,
     handleRemoveFromView,
     handleAddToView,
     handleClearAll,
@@ -662,6 +805,10 @@ export function DomainsMainPanel({ className }: { className?: string }) {
     handleRemoveFromView,
     handleAddToView,
     handleClearAll,
+    viewMode,
+    setViewMode,
+    sidebarOpen,
+    setSidebarOpen,
     props,
   } = useDomainsViewContext()
 
@@ -669,14 +816,13 @@ export function DomainsMainPanel({ className }: { className?: string }) {
     canEdit,
     canDelete,
     canRequestRemoval,
-    canSelect,
-    selectedAssetIds,
-    onToggleSelection,
     onDeleteClick,
     onRequestRemovalClick,
     onQuickFilterNavigate,
     router,
   } = props
+
+  const openComparison = () => setViewMode("comparison")
 
   return (
     <div className={cn("min-w-0 space-y-4", className)}>
@@ -686,21 +832,34 @@ export function DomainsMainPanel({ className }: { className?: string }) {
         onRemove={handleRemoveFromView}
         onAdd={handleAddToView}
         onClearAll={handleClearAll}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        sidebarOpen={sidebarOpen}
+        onOpenSidebar={() => setSidebarOpen(true)}
       />
 
-      <DomainDetailContent
-        row={focusedRow}
-        canEdit={canEdit}
-        canDelete={canDelete}
-        canRequestRemoval={canRequestRemoval}
-        canSelect={canSelect}
-        isSelected={selectedAssetIds.includes(focusedRow.id)}
-        onToggleSelection={onToggleSelection}
-        onDeleteClick={onDeleteClick}
-        onRequestRemovalClick={onRequestRemovalClick}
-        onQuickFilterNavigate={onQuickFilterNavigate}
-        router={router}
-      />
+      {viewRows.length === 0 ? (
+        <div className={cn(DOMAINS_CARD, "py-16 text-center")}>
+          <p className="text-sm font-medium text-foreground">No domains in workspace</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Use &ldquo;Add more&rdquo; above to add domains to this view.
+          </p>
+        </div>
+      ) : viewMode === "comparison" ? (
+        <DomainsComparisonPanel rows={viewRows} />
+      ) : focusedRow ? (
+        <DomainDetailContent
+          row={focusedRow}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          canRequestRemoval={canRequestRemoval}
+          onDeleteClick={onDeleteClick}
+          onRequestRemovalClick={onRequestRemovalClick}
+          onQuickFilterNavigate={onQuickFilterNavigate}
+          onViewComparison={viewRows.length > 1 ? openComparison : undefined}
+          router={router}
+        />
+      ) : null}
     </div>
   )
 }
@@ -712,6 +871,7 @@ export function DomainsSwitchPanel({ className }: { className?: string }) {
     setFocusedDomainId,
     sidebarOpen,
     setSidebarOpen,
+    setViewMode,
   } = useDomainsViewContext()
 
   if (!sidebarOpen || viewRows.length === 0) return null
@@ -726,9 +886,12 @@ export function DomainsSwitchPanel({ className }: { className?: string }) {
       <DomainsSwitchSidebar
         rows={viewRows}
         focusedId={effectiveFocusedId}
-        onFocus={setFocusedDomainId}
+        onFocus={(id) => {
+          setFocusedDomainId(id)
+          setViewMode("summary")
+        }}
         onClose={() => setSidebarOpen(false)}
-        onCompareAll={() => {}}
+        onCompareAll={() => setViewMode("comparison")}
       />
     </aside>
   )
@@ -759,5 +922,94 @@ export function DomainsView(props: DomainsViewProps) {
         <DomainsSwitchPanel />
       </div>
     </DomainsViewProvider>
+  )
+}
+
+function DomainHeroCardSkeleton() {
+  return (
+    <div className={cn(DOMAINS_CARD, "p-5 sm:p-6")}>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-4">
+          <Skeleton className="h-14 w-14 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <Skeleton className="h-6 w-16 rounded-full" />
+              <Skeleton className="h-6 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-8 w-64 max-w-full" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+        </div>
+        <Skeleton className="h-9 w-28 shrink-0 rounded-md" />
+      </div>
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <Skeleton key={index} className="h-20 rounded-xl" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function DomainsViewSkeleton({ sidebarRows = 5 }: { sidebarRows?: number }) {
+  return (
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_280px] md:items-start">
+      <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-7 w-36 rounded-lg" />
+            <Skeleton className="h-7 w-24 rounded-lg" />
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Skeleton className="h-8 w-24 rounded-md" />
+            <Skeleton className="h-8 w-8 rounded-md" />
+          </div>
+        </div>
+
+        <DomainHeroCardSkeleton />
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <Skeleton key={index} className="h-48 rounded-xl" />
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-4">
+          <Skeleton className="h-72 rounded-xl" />
+          <Skeleton className="h-72 rounded-xl" />
+        </div>
+      </div>
+
+      <aside className="w-full shrink-0 md:w-[280px] md:min-w-[280px] md:max-w-[280px] md:sticky md:top-4 md:self-start">
+        <div className={cn(DOMAINS_CARD, "flex min-h-[480px] flex-col overflow-hidden")}>
+          <div className="flex shrink-0 items-center justify-between px-4 py-4">
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-4 w-4 rounded" />
+          </div>
+          <div className="px-4 pb-3">
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+          <div className="min-h-[200px] flex-1 px-3">
+            {Array.from({ length: sidebarRows }).map((_, index) => (
+              <div
+                key={index}
+                className={cn("flex items-center gap-2.5 px-1 py-3", index < sidebarRows - 1 && "border-b border-border/70")}
+              >
+                <Skeleton className="h-2.5 w-2.5 shrink-0 rounded-full" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Skeleton className="h-4 w-[80%]" />
+                  <Skeleton className="h-3 w-[55%]" />
+                </div>
+                <Skeleton className="h-5 w-14 shrink-0 rounded-full" />
+              </div>
+            ))}
+          </div>
+          <div className="shrink-0 p-4 pt-2">
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        </div>
+      </aside>
+    </div>
   )
 }
