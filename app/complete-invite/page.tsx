@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone } from 'lucide-react'
+import { Loader2, ShieldCheck, Copy, Check, QrCode, ChevronDown, Smartphone, Mail, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { getFrontendBaseUrl } from '@/lib/app-url'
 import { PhoneNumberField } from '@/components/phone-country-code-input'
@@ -21,6 +21,25 @@ import {
   phoneFieldsFromUser,
 } from '@/lib/user-management-utils'
 import { joinUserNameParts } from '@/lib/user-display'
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@')
+  if (!local || !domain) return email
+  const visible = local.length <= 2 ? local[0] ?? '' : local.slice(0, 2)
+  return `${visible}***@${domain}`
+}
+
+type InviteSetupAuthMethod = 'email_otp' | 'authenticator'
+
+function readInviteSetupAuthMethod(data: unknown): InviteSetupAuthMethod {
+  if (!data || typeof data !== 'object') return 'authenticator'
+  const record = data as Record<string, unknown>
+  const method = record.setupAuthMethod
+  if (method === 'email_otp') return 'email_otp'
+  if (method === 'authenticator') return 'authenticator'
+  if (record.emailOtpEnabled === true) return 'email_otp'
+  return 'authenticator'
+}
 
 function getNameFieldsFromFullName(fullName: string): { firstname: string; lastname?: string } {
   const trimmed = fullName.trim()
@@ -74,7 +93,11 @@ function CompleteInviteContent() {
   })
   const phoneCountryOptions = useMemo(() => getPhoneCountryOptions(), [])
   const [totpCode, setTotpCode] = useState('')
-  const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'totp' | 'verify-totp'>('loading')
+  const [emailOtpCode, setEmailOtpCode] = useState('')
+  const [resendCooldown, setResendCooldown] = useState(0)
+  const [setupAuthMethod, setSetupAuthMethod] = useState<InviteSetupAuthMethod>('authenticator')
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [step, setStep] = useState<'loading' | 'email-username' | 'user-info' | 'verify-email-otp' | 'totp' | 'verify-totp'>('loading')
   const [isLoading, setIsLoading] = useState(false)
   const [emailOrUsername, setEmailOrUsername] = useState('')
   const [userData, setUserData] = useState<any>(null)
@@ -85,6 +108,14 @@ function CompleteInviteContent() {
   const [copiedCodes, setCopiedCodes] = useState(false)
   const [userId, setUserId] = useState<string | null>(null)
   const [verifyResponseData, setVerifyResponseData] = useState<any>(null)
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [resendCooldown])
 
   useEffect(() => {
     // Wait for client-side hydration
@@ -154,6 +185,11 @@ function CompleteInviteContent() {
         if (response.data) {
           setUserData(response.data)
           const user = response.data
+          if (typeof user.email === 'string' && user.email.includes('@')) {
+            setInviteEmail(user.email.trim().toLowerCase())
+          } else if (emailOrUsernameValue.includes('@')) {
+            setInviteEmail(emailOrUsernameValue.trim().toLowerCase())
+          }
           const phoneFields = phoneFieldsFromUser({
             phone: user.phone,
             phoneCountryCode: user.phoneCountryCode,
@@ -229,9 +265,134 @@ function CompleteInviteContent() {
       verifyResult.verifyData = verifyResultNew.verifyData
     }
     
-    // Then proceed with complete and TOTP setup
+    // Then proceed with auth setup
     const userIdToUse = verifyResult.userId || null
+
+    if (setupAuthMethod === 'email_otp') {
+      try {
+        const sendResponse = await apiClient.post<{ message?: string }>(
+          '/invites/send-verification-otp',
+          { token },
+        )
+        if (sendResponse.error) {
+          toast.error(getErrorMessage(sendResponse, 'Failed to send verification code. Please try again.'))
+          setIsLoading(false)
+          return
+        }
+        const sendMessage = sendResponse.data?.message || sendResponse.message
+        toast.success(sendMessage || 'Verification code sent to your email.')
+        setEmailOtpCode('')
+        setResendCooldown(60)
+        setStep('verify-email-otp')
+        setIsLoading(false)
+      } catch (error: unknown) {
+        toast.error(getErrorMessage(error, 'Failed to send verification code. Please try again.'))
+        setIsLoading(false)
+      }
+      return
+    }
+
     await setupInviteAndTOTP(userIdToUse, verifyResult.verifyData)
+  }
+
+  const completeInviteAfterEmailOtp = async () => {
+    if (!token) return false
+
+    const payload = buildCompleteInvitePayload(token, userInfo)
+    if (!payload) {
+      toast.error('Please enter a valid phone number for the selected country code')
+      return false
+    }
+
+    const inviteResponse = await apiClient.post<{
+      message?: string
+      accessToken?: string
+      user?: unknown
+    }>('/invites/complete', payload)
+
+    if (inviteResponse.error) {
+      toast.error(getErrorMessage(inviteResponse, 'Failed to complete account setup. Please try again.'))
+      return false
+    }
+
+    apiClient.clearAuthSession()
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('cybercube-auth-sync'))
+    }
+
+    const successMessage = inviteResponse.data?.message || inviteResponse.message
+    toast.success(successMessage || 'Account setup complete! Please sign in to continue.')
+    setTimeout(() => {
+      router.push('/login')
+    }, 1500)
+    return true
+  }
+
+  const handleResendInviteEmailOtp = async () => {
+    if (!token || resendCooldown > 0 || isLoading) return
+
+    setIsLoading(true)
+    try {
+      const sendResponse = await apiClient.post<{ message?: string }>(
+        '/invites/send-verification-otp',
+        { token },
+      )
+      if (sendResponse.error) {
+        toast.error(getErrorMessage(sendResponse, 'Failed to resend code. Please try again.'))
+        return
+      }
+      const sendMessage = sendResponse.data?.message || sendResponse.message
+      toast.success(sendMessage || 'Verification code resent.')
+      setResendCooldown(60)
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'Failed to resend code. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    const otp = emailOtpCode.trim()
+    if (!otp) {
+      toast.error('Please enter the verification code')
+      return
+    }
+    if (otp.length < 6) {
+      toast.error('Verification code must be 6 digits')
+      return
+    }
+    if (!token) {
+      toast.error('Invalid invite link. Missing token.')
+      return
+    }
+
+    setIsLoading(true)
+    try {
+      const verifyResponse = await apiClient.post<{ verified?: boolean; message?: string }>(
+        '/invites/verify-email-otp',
+        { token, otp },
+      )
+      if (verifyResponse.error) {
+        toast.error(getErrorMessage(verifyResponse, 'Invalid verification code. Please try again.'))
+        setIsLoading(false)
+        return
+      }
+
+      const verified = verifyResponse.data?.verified
+      if (verified === false) {
+        toast.error('Invalid verification code. Please try again.')
+        setIsLoading(false)
+        return
+      }
+
+      await completeInviteAfterEmailOtp()
+    } catch (error: unknown) {
+      toast.error(getErrorMessage(error, 'An error occurred. Please try again.'))
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const setupTOTPOnly = async (verifyData: any = null) => {
@@ -369,6 +530,11 @@ function CompleteInviteContent() {
       // Store verify response data for later use
       if (response.data) {
         setVerifyResponseData(response.data)
+        setSetupAuthMethod(readInviteSetupAuthMethod(response.data))
+        const email = response.data.email
+        if (typeof email === 'string' && email.includes('@')) {
+          setInviteEmail(email.trim().toLowerCase())
+        }
       }
 
       // Extract user ID and access token from verify response if available
@@ -787,7 +953,7 @@ function CompleteInviteContent() {
         </div>
 
         <main className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center px-4 sm:px-6 py-6 sm:py-8">
-          <div className={`w-full flex flex-1 min-h-0 flex-col items-center justify-center gap-6 sm:gap-8 ${step === 'totp' ? 'max-w-2xl' : step === 'email-username' || step === 'verify-totp' ? 'max-w-sm' : 'max-w-md'}`}>
+          <div className={`w-full flex flex-1 min-h-0 flex-col items-center justify-center gap-6 sm:gap-8 ${step === 'totp' ? 'max-w-2xl' : step === 'email-username' || step === 'verify-totp' || step === 'verify-email-otp' ? 'max-w-sm' : 'max-w-md'}`}>
             {/* Logo and Title */}
             <div className="text-center shrink-0 space-y-3 w-full">
               <div className="flex justify-center items-center h-10 sm:h-12">
@@ -813,6 +979,8 @@ function CompleteInviteContent() {
                     ? 'Enter your email or username to continue'
                     : step === 'user-info' 
                     ? 'Complete your profile information'
+                    : step === 'verify-email-otp'
+                    ? 'Verify your email address'
                     : step === 'totp' 
                     ? 'Setup Two-Factor Authentication'
                     : 'Verify TOTP Code'}
@@ -822,17 +990,19 @@ function CompleteInviteContent() {
 
             {/* Setup Card — content-sized for step 1 & verify-totp, fills space for user-info & totp */}
             <Card 
-              className={`w-full border-border/50 bg-card/80 backdrop-blur-md shadow-lg ${step === 'email-username' || step === 'verify-totp' ? 'shrink-0' : 'min-h-0 flex flex-1 flex-col'}`}
+              className={`w-full border-border/50 bg-card/80 backdrop-blur-md shadow-lg ${step === 'email-username' || step === 'verify-totp' || step === 'verify-email-otp' ? 'shrink-0' : 'min-h-0 flex flex-1 flex-col'}`}
               style={{
                 borderRadius: '1rem',
               }}
             >
-              <CardHeader className={`shrink-0 space-y-1 ${step === 'email-username' || step === 'verify-totp' ? 'px-4 pb-3 pt-4 sm:px-5' : 'pb-4 pt-4 sm:pb-5'}`}>
+              <CardHeader className={`shrink-0 space-y-1 ${step === 'email-username' || step === 'verify-totp' || step === 'verify-email-otp' ? 'px-4 pb-3 pt-4 sm:px-5' : 'pb-4 pt-4 sm:pb-5'}`}>
                 <CardTitle className="text-xl sm:text-2xl text-center">
                   {step === 'email-username'
                     ? 'Enter Your Email or Username'
                     : step === 'user-info' 
                     ? 'Complete Your Profile' 
+                    : step === 'verify-email-otp'
+                    ? 'Verify Your Email'
                     : step === 'totp' 
                     ? 'Setup Two-Factor Authentication' 
                     : 'Verify TOTP Code'}
@@ -842,13 +1012,17 @@ function CompleteInviteContent() {
                     ? 'Please enter your email address or username to continue'
                     : step === 'user-info'
                     ? 'Please provide your information to complete your account setup'
+                    : step === 'verify-email-otp'
+                    ? inviteEmail
+                      ? `We sent a 6-digit code to ${maskEmail(inviteEmail)}`
+                      : 'Enter the 6-digit code sent to your email'
                     : step === 'totp'
                     ? 'Scan the QR code with your authenticator app to enable two-factor authentication'
                     : 'Enter the 6-digit code from your authenticator app'
                   }
                 </CardDescription>
               </CardHeader>
-              <CardContent className={step === 'email-username' || step === 'verify-totp' ? 'pt-0 px-4 sm:px-5 pb-4' : 'flex min-h-0 flex-1 flex-col pt-0 px-4 sm:px-6 pb-4 overflow-auto'}>
+              <CardContent className={step === 'email-username' || step === 'verify-totp' || step === 'verify-email-otp' ? 'pt-0 px-4 sm:px-5 pb-4' : 'flex min-h-0 flex-1 flex-col pt-0 px-4 sm:px-6 pb-4 overflow-auto'}>
                 {step === 'email-username' ? (
                   <form onSubmit={handleSubmitEmailUsername} className="space-y-4">
                     <div className="space-y-2">
@@ -936,12 +1110,95 @@ function CompleteInviteContent() {
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Processing...
                         </>
+                      ) : setupAuthMethod === 'email_otp' ? (
+                        'Continue to Email Verification'
                       ) : (
                         <>
                           Continue to Setup
                         </>
                       )}
                     </Button>
+                  </form>
+                ) : step === 'verify-email-otp' ? (
+                  <form onSubmit={handleVerifyEmailOtp} className="space-y-4">
+                    {inviteEmail ? (
+                      <div className="space-y-2">
+                        <Label htmlFor="invite-email">Email</Label>
+                        <Input
+                          id="invite-email"
+                          type="email"
+                          value={maskEmail(inviteEmail)}
+                          readOnly
+                          disabled
+                          className="h-11 bg-background/50 border-border/50 text-muted-foreground"
+                        />
+                      </div>
+                    ) : null}
+                    <div className="space-y-2">
+                      <Label htmlFor="email-otp-code">Verification Code</Label>
+                      <Input
+                        id="email-otp-code"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="000000"
+                        value={emailOtpCode}
+                        onChange={(e) => setEmailOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        disabled={isLoading}
+                        className="h-11 text-center text-2xl tracking-widest bg-background/50 border-border/50"
+                        maxLength={6}
+                        autoFocus
+                        autoComplete="one-time-code"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck="false"
+                      />
+                    </div>
+
+                    <Button
+                      type="submit"
+                      className="w-full h-11 font-semibold bg-primary hover:bg-primary/90"
+                      disabled={isLoading}
+                    >
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Verifying...
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="mr-2 h-4 w-4" />
+                          Verify Email
+                        </>
+                      )}
+                    </Button>
+
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="h-auto p-0 font-normal"
+                        onClick={() => setStep('user-info')}
+                        disabled={isLoading}
+                      >
+                        Back
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="h-auto p-0 font-normal"
+                        onClick={handleResendInviteEmailOtp}
+                        disabled={isLoading || resendCooldown > 0}
+                      >
+                        {resendCooldown > 0 ? (
+                          `Resend in ${resendCooldown}s`
+                        ) : (
+                          <>
+                            <RefreshCw className="mr-1 inline h-3.5 w-3.5" />
+                            Resend code
+                          </>
+                        )}
+                      </Button>
+                    </div>
                   </form>
                 ) : step === 'verify-totp' ? (
                   <form onSubmit={handleVerifyTOTP} className="space-y-4">
