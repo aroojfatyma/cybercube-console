@@ -24,6 +24,11 @@ import {
   getCubeVisionCollectionsBySubscriptionId,
   type SubscriptionCubeVisionCollectionAssignment,
 } from "@/lib/cubevision/subscription-collections-api"
+import {
+  DEFAULT_CUSTOMIZED_REPORT_TEMPLATES,
+  getCustomizedReportTemplates,
+  type CustomizedReportTemplate,
+} from "@/lib/customized-reports-api"
 import { toast } from "sonner"
 import { formatSubscriptionShortDate } from "@/lib/subscription-term-display"
 import { SUBSCRIPTION_EXPIRY_TIME_LABEL } from "@/lib/subscription-status"
@@ -38,14 +43,6 @@ const STEPS = [
 ]
 
 const existingSubscriptions = ["Northwind Global", "Blue Harbor Annual", "Sable Health Enterprise"]
-
-const CUSTOMIZED_REPORT_TEMPLATES = [
-  {
-    id: "cipher_brand_protection",
-    name: "Cipher Brand Protection Report",
-    description: "Editable Word report template for Cipher MSSP brand protection reporting.",
-  },
-] as const
 
 const creditGroups = [
   {
@@ -177,9 +174,13 @@ export function SubscriptionWizard({
   >([])
   const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
   const [selectedCustomizedReportTemplateId, setSelectedCustomizedReportTemplateId] = useState<string>(
-    CUSTOMIZED_REPORT_TEMPLATES[0].id,
+    DEFAULT_CUSTOMIZED_REPORT_TEMPLATES[0].id,
+  )
+  const [customizedReportTemplates, setCustomizedReportTemplates] = useState<CustomizedReportTemplate[]>(
+    DEFAULT_CUSTOMIZED_REPORT_TEMPLATES,
   )
   const [isLoadingCubeVisionCollections, setIsLoadingCubeVisionCollections] = useState(false)
+  const [isLoadingCustomizedReportTemplates, setIsLoadingCustomizedReportTemplates] = useState(false)
 
   // Prefill from initialData (edit mode)
   useEffect(() => {
@@ -262,6 +263,37 @@ export function SubscriptionWizard({
       cancelled = true
     }
   }, [mode, subscriptionId])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const fetchCustomizedReportTemplates = async () => {
+      setIsLoadingCustomizedReportTemplates(true)
+      try {
+        const templates = await getCustomizedReportTemplates()
+        if (cancelled) return
+        setCustomizedReportTemplates(templates)
+        setSelectedCustomizedReportTemplateId((current) =>
+          templates.some((template) => template.id === current) ? current : templates[0]?.id ?? current,
+        )
+      } catch (err: unknown) {
+        if (!cancelled) {
+          console.warn("Failed to load customized report templates", err)
+          setCustomizedReportTemplates(DEFAULT_CUSTOMIZED_REPORT_TEMPLATES)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCustomizedReportTemplates(false)
+        }
+      }
+    }
+
+    void fetchCustomizedReportTemplates()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -663,7 +695,7 @@ export function SubscriptionWizard({
                           onCheckedChange={(checked) => {
                             setProductState((prev) => {
                               const allModulesOn = product.modules.reduce<Record<string, boolean>>((acc, m) => {
-                                acc[m.key] = checked
+                                acc[m.key] = checked && !(product.name === "CubeX" && m.key === "customized_reports")
                                 return acc
                               }, {})
                               return {
@@ -731,27 +763,31 @@ export function SubscriptionWizard({
                                 Customized Report Template
                               </p>
                               <p className="text-xs text-muted-foreground">
-                                Select the MSSP report template for this subscription.
+                                Select the report template for this subscription.
                               </p>
                             </div>
                             <Select
                               value={selectedCustomizedReportTemplateId}
                               onValueChange={setSelectedCustomizedReportTemplateId}
+                              disabled={isLoadingCustomizedReportTemplates}
                             >
                               <SelectTrigger>
-                                <SelectValue placeholder="Select report template" />
+                                <SelectValue
+                                  placeholder={
+                                    isLoadingCustomizedReportTemplates
+                                      ? "Loading report templates..."
+                                      : "Select report template"
+                                  }
+                                />
                               </SelectTrigger>
                               <SelectContent>
-                                {CUSTOMIZED_REPORT_TEMPLATES.map((template) => (
+                                {customizedReportTemplates.map((template) => (
                                   <SelectItem key={template.id} value={template.id}>
                                     {template.name}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
-                            <p className="text-xs text-muted-foreground">
-                              Template persistence will be connected once the backend contract is available.
-                            </p>
                           </div>
                         ) : null}
                         {isCubeVisionProduct && current?.enabled ? (

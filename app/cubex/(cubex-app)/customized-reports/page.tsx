@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -10,74 +10,144 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations, type Organization } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
+import {
+  downloadCustomizedReport,
+  generateCustomizedReport,
+  getCustomizedReportJobs,
+  getSubscriptionCustomizedReportSettings,
+  type CustomizedReportJob,
+  type CustomizedReportJobStatus,
+  type CustomizedReportType,
+} from "@/lib/customized-reports-api"
+import {
+  fetchCoveringSubscriptionsForOrganization,
+  filterSubscriptionsForPlatform,
+  type OrgCoveringSubscription,
+} from "@/lib/org-covering-subscriptions"
 import { cn } from "@/lib/utils"
-import { CalendarDays, CheckCircle2, Download, FileText, Loader2, ShieldCheck } from "lucide-react"
-
-type ReportType = "weekly" | "biweekly" | "monthly" | "quarterly"
-type ReportStatus = "Pending" | "Processing" | "Completed" | "Failed"
-
-type GeneratedReport = {
-  id: string
-  organization: string
-  template: string
-  reportType: ReportType
-  dateRange: string
-  status: ReportStatus
-  createdAt: string
-}
-
-const CUSTOMIZED_REPORT_TEMPLATES = [
-  {
-    id: "cipher_brand_protection",
-    name: "Cipher Brand Protection Report",
-    description: "Cipher-style editable Word report for brand protection MSSP reporting.",
-  },
-] as const
-
-const MOCK_REPORTS: GeneratedReport[] = [
-  {
-    id: "CR-1007",
-    organization: "Sample Organization",
-    template: "Cipher Brand Protection Report",
-    reportType: "biweekly",
-    dateRange: "2026-06-09 - 2026-06-22",
-    status: "Completed",
-    createdAt: "2026-06-23 09:30",
-  },
-  {
-    id: "CR-1008",
-    organization: "Sample Organization",
-    template: "Cipher Brand Protection Report",
-    reportType: "monthly",
-    dateRange: "2026-06-01 - 2026-06-30",
-    status: "Processing",
-    createdAt: "2026-07-01 08:15",
-  },
-]
+import {
+  AlertTriangle,
+  CalendarDays,
+  CheckCircle2,
+  Download,
+  FileText,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react"
 
 function getOrganizationValue(org: Organization): string {
   return String(org.numericId ?? org.id)
 }
 
-function getOrganizationDisplayDomain(org?: Organization): string {
-  return org?.primaryDomain || org?.domains?.[0] || "Brand domain will come from report settings"
+function getOrganizationNumericId(org?: Organization): number | null {
+  const numeric = org?.numericId ?? Number(org?.id)
+  return Number.isInteger(numeric) && numeric >= 1 ? numeric : null
 }
 
-function formatReportType(value: ReportType): string {
-  const labels: Record<ReportType, string> = {
+function getOrganizationDisplayDomain(org?: Organization): string {
+  return org?.primaryDomain || org?.domains?.[0] || "Not available"
+}
+
+function formatReportType(value?: CustomizedReportType): string {
+  const labels: Record<CustomizedReportType, string> = {
     weekly: "Weekly",
-    biweekly: "Bi-weekly",
+    "bi-weekly": "Bi-weekly",
     monthly: "Monthly",
     quarterly: "Quarterly",
   }
-  return labels[value]
+  return value ? labels[value] : "—"
 }
 
-function statusBadgeClass(status: ReportStatus): string {
-  if (status === "Completed") return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
-  if (status === "Processing") return "border-blue-500/30 bg-blue-500/10 text-blue-600"
-  if (status === "Failed") return "border-destructive/30 bg-destructive/10 text-destructive"
+function formatStatus(status: CustomizedReportJobStatus): string {
+  return status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+function statusBadgeClass(status: CustomizedReportJobStatus): string {
+  if (status === "completed") return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"
+  if (status === "processing") return "border-blue-500/30 bg-blue-500/10 text-blue-600"
+  if (status === "failed") return "border-destructive/30 bg-destructive/10 text-destructive"
   return "border-amber-500/30 bg-amber-500/10 text-amber-600"
+}
+
+function formatDateTime(value?: string | null): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
+}
+
+function formatDateRange(job: CustomizedReportJob): string {
+  if (!job.startDate && !job.endDate) return "—"
+  return `${job.startDate ?? "—"} - ${job.endDate ?? "—"}`
+}
+
+function parseDateInputValue(value: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) return null
+  const [, year, month, day] = match
+  const date = new Date(Number(year), Number(month) - 1, Number(day))
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function isValidDateRange(startDateValue: string, endDateValue: string): boolean {
+  if (!startDateValue || !endDateValue) return false
+  const start = parseDateInputValue(startDateValue)
+  const end = parseDateInputValue(endDateValue)
+  if (!start || !end) return false
+  return end >= start
+}
+
+function formatDateInputValue(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+function addMonthsClamped(date: Date, months: number): Date {
+  const year = date.getFullYear()
+  const month = date.getMonth()
+  const day = date.getDate()
+  const target = new Date(year, month + months + 1, 0)
+  target.setDate(Math.min(day, target.getDate()))
+  return target
+}
+
+function oneDayBefore(date: Date): Date {
+  const result = new Date(date)
+  result.setDate(result.getDate() - 1)
+  return result
+}
+
+function calculateDefaultEndDate(startDateValue: string, reportType: CustomizedReportType): string {
+  if (!startDateValue) return ""
+  const start = parseDateInputValue(startDateValue)
+  if (!start) return ""
+
+  const end = new Date(start)
+  if (reportType === "weekly") {
+    end.setDate(start.getDate() + 6)
+  } else if (reportType === "bi-weekly") {
+    end.setDate(start.getDate() + 13)
+  } else if (reportType === "monthly") {
+    return formatDateInputValue(oneDayBefore(addMonthsClamped(start, 1)))
+  } else {
+    return formatDateInputValue(oneDayBefore(addMonthsClamped(start, 3)))
+  }
+
+  return formatDateInputValue(end)
+}
+
+function triggerDocxDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 
 export default function CubeXCustomizedReportsPage() {
@@ -85,12 +155,17 @@ export default function CubeXCustomizedReportsPage() {
   const { organizations } = useOrganizations()
   const { selectedOrganizations } = useThreatHubUI()
   const [selectedOrgValue, setSelectedOrgValue] = useState("")
-  const [templateId, setTemplateId] = useState<(typeof CUSTOMIZED_REPORT_TEMPLATES)[number]["id"]>(
-    CUSTOMIZED_REPORT_TEMPLATES[0].id,
-  )
-  const [reportType, setReportType] = useState<ReportType>("biweekly")
+  const [reportType, setReportType] = useState<CustomizedReportType>("bi-weekly")
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
+  const [isEndDateManual, setIsEndDateManual] = useState(false)
+  const [reports, setReports] = useState<CustomizedReportJob[]>([])
+  const [isGenerating, setIsGenerating] = useState(false)
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false)
+  const [downloadingJobId, setDownloadingJobId] = useState<string | number | null>(null)
+  const [coveringSubscription, setCoveringSubscription] = useState<OrgCoveringSubscription | null>(null)
+  const [selectedTemplateName, setSelectedTemplateName] = useState<string>("Not configured")
+  const [isLoadingTemplateContext, setIsLoadingTemplateContext] = useState(false)
 
   const availableOrganizations = useMemo(() => {
     if (selectedOrganizations.length === 0) return organizations
@@ -106,25 +181,202 @@ export default function CubeXCustomizedReportsPage() {
     [availableOrganizations, effectiveSelectedOrgValue],
   )
 
-  const selectedTemplate = CUSTOMIZED_REPORT_TEMPLATES.find((template) => template.id === templateId)
-    ?? CUSTOMIZED_REPORT_TEMPLATES[0]
+  const selectedOrganizationId = getOrganizationNumericId(selectedOrganization)
+  const hasConfiguredTemplate = Boolean(coveringSubscription && selectedTemplateName !== "Not configured")
+  const canSubmit = Boolean(
+    selectedOrganizationId &&
+    startDate &&
+    endDate &&
+    coveringSubscription &&
+    hasConfiguredTemplate &&
+    isValidDateRange(startDate, endDate),
+  )
 
-  const canSubmit = Boolean(effectiveSelectedOrgValue && startDate && endDate)
+  const refreshHistory = useCallback(async () => {
+    if (!selectedOrganizationId) {
+      setReports([])
+      return
+    }
 
-  const handleGenerateReport = () => {
-    if (!canSubmit) {
+    setIsLoadingHistory(true)
+    try {
+      const jobs = await getCustomizedReportJobs(selectedOrganizationId, { forceRefresh: true })
+      setReports(jobs)
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to load generated reports"
       toast({
-        title: "Missing report details",
-        description: "Select an organization and date range before generating a report.",
+        title: "Could not load report history",
+        description: message,
+        variant: "destructive",
+      })
+      setReports([])
+    } finally {
+      setIsLoadingHistory(false)
+    }
+  }, [selectedOrganizationId, toast])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadTemplateContext = async () => {
+      setCoveringSubscription(null)
+      setSelectedTemplateName("Not configured")
+      if (!selectedOrganizationId) return
+
+      setIsLoadingTemplateContext(true)
+      try {
+        const subscriptions = await fetchCoveringSubscriptionsForOrganization(selectedOrganizationId)
+        if (cancelled) return
+
+        const drpSubscriptions = filterSubscriptionsForPlatform(subscriptions, "DRP")
+        const subscription = drpSubscriptions[0] ?? null
+        setCoveringSubscription(subscription)
+
+        if (!subscription) {
+          setSelectedTemplateName("No DRP subscription found")
+          return
+        }
+
+        const settings = await getSubscriptionCustomizedReportSettings(subscription.id).catch(() => null)
+        if (cancelled) return
+
+        setSelectedTemplateName(settings?.selectedTemplateName || settings?.selectedTemplateId || "Not configured")
+      } finally {
+        if (!cancelled) setIsLoadingTemplateContext(false)
+      }
+    }
+
+    void loadTemplateContext()
+
+    return () => {
+      cancelled = true
+    }
+  }, [selectedOrganizationId])
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      void refreshHistory()
+    }, 0)
+
+    return () => window.clearTimeout(timeout)
+  }, [refreshHistory])
+
+  useEffect(() => {
+    const hasActiveJobs = reports.some((job) => job.status === "pending" || job.status === "processing")
+    if (!hasActiveJobs || !selectedOrganizationId) return
+
+    const interval = window.setInterval(() => {
+      void refreshHistory()
+    }, 10000)
+
+    return () => window.clearInterval(interval)
+  }, [refreshHistory, reports, selectedOrganizationId])
+
+  const handleGenerateReport = async () => {
+    if (!selectedOrganizationId) {
+      toast({
+        title: "Select an organization",
+        description: "Choose an organization before generating a report.",
         variant: "destructive",
       })
       return
     }
 
-    toast({
-      title: "Backend integration pending",
-      description: "This UI is ready to create a report job once the backend API is available.",
-    })
+    if (!startDate || !endDate) {
+      toast({
+        title: "Select a date range",
+        description: "Start date and end date are required for all report types.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (!isValidDateRange(startDate, endDate)) {
+      toast({
+        title: "Invalid date range",
+        description: "End date must be on or after start date.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (!coveringSubscription) {
+      toast({
+        title: "Template not configured",
+        description: "No DRP subscription/template context was found for the selected organization.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (!hasConfiguredTemplate) {
+      toast({
+        title: "Template not configured",
+        description: "Select a customized report template in the subscription settings before generating.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsGenerating(true)
+    try {
+      await generateCustomizedReport({
+        organizationId: selectedOrganizationId,
+        reportType,
+        startDate,
+        endDate,
+      })
+      toast({
+        title: "Report generation started",
+        description: "The report job was created successfully.",
+      })
+      await refreshHistory()
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to generate report"
+      toast({
+        title: "Report generation failed",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setIsGenerating(false)
+    }
+  }
+
+  const handleReportTypeChange = (value: CustomizedReportType) => {
+    setReportType(value)
+    if (startDate && !isEndDateManual) {
+      setEndDate(calculateDefaultEndDate(startDate, value))
+    }
+  }
+
+  const handleStartDateChange = (value: string) => {
+    setStartDate(value)
+    if (!isEndDateManual) {
+      setEndDate(calculateDefaultEndDate(value, reportType))
+    }
+  }
+
+  const handleEndDateChange = (value: string) => {
+    setIsEndDateManual(true)
+    setEndDate(value)
+  }
+
+  const handleDownloadReport = async (jobId: string | number) => {
+    setDownloadingJobId(jobId)
+    try {
+      const { blob, filename } = await downloadCustomizedReport(jobId)
+      triggerDocxDownload(blob, filename)
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to download report"
+      toast({
+        title: "Download failed",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setDownloadingJobId(null)
+    }
   }
 
   return (
@@ -150,7 +402,7 @@ export default function CubeXCustomizedReportsPage() {
           <CardHeader>
             <CardTitle>Generate Report</CardTitle>
             <CardDescription>
-              Select the organization, template, report type, and exact reporting period.
+              Select the organization, report type, and exact reporting period. The backend uses the subscription-level template.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -172,49 +424,30 @@ export default function CubeXCustomizedReportsPage() {
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium">Report Template</label>
-                <Select value={templateId} onValueChange={(value) => setTemplateId(value as typeof templateId)}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select template" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CUSTOMIZED_REPORT_TEMPLATES.map((template) => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  In production this value will come from the selected subscription template.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2">
                 <label className="text-sm font-medium">Report Type</label>
-                <Select value={reportType} onValueChange={(value) => setReportType(value as ReportType)}>
+                <Select value={reportType} onValueChange={(value) => handleReportTypeChange(value as CustomizedReportType)}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="weekly">Weekly</SelectItem>
-                    <SelectItem value="biweekly">Bi-weekly</SelectItem>
+                    <SelectItem value="bi-weekly">Bi-weekly</SelectItem>
                     <SelectItem value="monthly">Monthly</SelectItem>
                     <SelectItem value="quarterly">Quarterly</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+            </div>
 
+            <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <label className="text-sm font-medium">Start Date</label>
-                <Input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
+                <Input type="date" value={startDate} onChange={(event) => handleStartDateChange(event.target.value)} />
               </div>
 
               <div className="space-y-2">
                 <label className="text-sm font-medium">End Date</label>
-                <Input type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+                <Input type="date" value={endDate} onChange={(event) => handleEndDateChange(event.target.value)} />
               </div>
             </div>
 
@@ -222,19 +455,18 @@ export default function CubeXCustomizedReportsPage() {
               <div className="flex items-start gap-3">
                 <CalendarDays className="mt-0.5 h-5 w-5 text-primary" />
                 <div>
-                  <p className="text-sm font-medium">Manual date range is required</p>
+                  <p className="text-sm font-medium">Date range</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Weekly, bi-weekly, monthly, and quarterly reports still use the exact start and end dates selected here.
+                    The end date is suggested automatically based on the report type, but you can adjust it before generating.
                   </p>
                 </div>
               </div>
             </div>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm text-muted-foreground">
-                The backend will create an async report job and return status/download details.
-              </p>
-              <Button onClick={handleGenerateReport} disabled={!canSubmit}>
+              <div />
+              <Button onClick={handleGenerateReport} disabled={!canSubmit || isGenerating}>
+                {isGenerating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 Generate Report
               </Button>
             </div>
@@ -244,7 +476,7 @@ export default function CubeXCustomizedReportsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Report Context</CardTitle>
-            <CardDescription>Preview of the values that will be sent to the report API.</CardDescription>
+            <CardDescription>Current subscription/template context for the selected organization.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 text-sm">
             <div className="space-y-1">
@@ -256,9 +488,14 @@ export default function CubeXCustomizedReportsPage() {
               <p className="font-medium">{getOrganizationDisplayDomain(selectedOrganization)}</p>
             </div>
             <div className="space-y-1">
+              <p className="text-muted-foreground">Subscription</p>
+              <p className="font-medium">
+                {isLoadingTemplateContext ? "Loading..." : coveringSubscription?.name ?? "Not found"}
+              </p>
+            </div>
+            <div className="space-y-1">
               <p className="text-muted-foreground">Template</p>
-              <p className="font-medium">{selectedTemplate.name}</p>
-              <p className="text-xs text-muted-foreground">{selectedTemplate.description}</p>
+              <p className="font-medium">{isLoadingTemplateContext ? "Loading..." : selectedTemplateName}</p>
             </div>
             <div className="space-y-1">
               <p className="text-muted-foreground">Report Period</p>
@@ -266,58 +503,93 @@ export default function CubeXCustomizedReportsPage() {
                 {formatReportType(reportType)}{startDate && endDate ? ` - ${startDate} to ${endDate}` : ""}
               </p>
             </div>
+            {!coveringSubscription && selectedOrganizationId && !isLoadingTemplateContext ? (
+              <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-600">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p className="text-xs">
+                  No DRP subscription/template context was found for this organization.
+                </p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle>Generated Reports</CardTitle>
-          <CardDescription>
-            Placeholder history for the upcoming backend job/status integration.
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle>Generated Reports</CardTitle>
+            <CardDescription>
+              Report generation history for the selected organization.
+            </CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refreshHistory()}
+          >
+            <RefreshCw className={cn("mr-2 h-4 w-4", isLoadingHistory && "animate-spin")} />
+            Refresh
+          </Button>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Report ID</TableHead>
-                <TableHead>Organization</TableHead>
-                <TableHead>Template</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>Date Range</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Details</TableHead>
                 <TableHead>Created</TableHead>
                 <TableHead className="text-right">Action</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {MOCK_REPORTS.map((report) => (
-                <TableRow key={report.id}>
-                  <TableCell className="font-medium">{report.id}</TableCell>
-                  <TableCell>{report.organization}</TableCell>
-                  <TableCell>{report.template}</TableCell>
-                  <TableCell>{formatReportType(report.reportType)}</TableCell>
-                  <TableCell>{report.dateRange}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline" className={cn("gap-1", statusBadgeClass(report.status))}>
-                      {report.status === "Completed" ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      ) : report.status === "Processing" ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : null}
-                      {report.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{report.createdAt}</TableCell>
-                  <TableCell className="text-right">
-                    <Button variant="outline" size="sm" disabled={report.status !== "Completed"}>
-                      <Download className="mr-2 h-4 w-4" />
-                      Download
-                    </Button>
+              {reports.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">
+                    {isLoadingHistory ? "Loading reports..." : "No generated reports found for this organization."}
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                reports.map((report) => (
+                  <TableRow key={String(report.id)}>
+                    <TableCell className="font-medium">{report.id}</TableCell>
+                    <TableCell>{formatReportType(report.reportType)}</TableCell>
+                    <TableCell>{formatDateRange(report)}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={cn("gap-1", statusBadgeClass(report.status))}>
+                        {report.status === "completed" ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : report.status === "processing" || report.status === "pending" ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        {formatStatus(report.status)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-[260px] truncate text-muted-foreground" title={report.errorMessage || undefined}>
+                      {report.status === "failed" ? report.errorMessage || "Generation failed" : "—"}
+                    </TableCell>
+                    <TableCell>{formatDateTime(report.createdAt)}</TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={report.status !== "completed" || downloadingJobId === report.id}
+                        onClick={() => void handleDownloadReport(report.id)}
+                      >
+                        {downloadingJobId === report.id ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Download className="mr-2 h-4 w-4" />
+                        )}
+                        Download
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </CardContent>

@@ -13,6 +13,10 @@ import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { extractHostnameListFromOrganization } from "@/lib/global-settings-organization-domains"
 import { apiClient } from "@/lib/api-client"
 import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
+import {
+  getSubscriptionCustomizedReportSettings,
+  saveSubscriptionCustomizedReportSettings,
+} from "@/lib/customized-reports-api"
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 
@@ -203,9 +207,10 @@ export default function EditSubscriptionPage() {
     if (!id) return
     setIsLoadingSub(true)
     try {
-      const [subRes, creditsRes] = await Promise.all([
+      const [subRes, creditsRes, customizedReportSettings] = await Promise.all([
         apiClient.get<SubscriptionDetail>(`/subscriptions/${id}`),
         apiClient.get<unknown[]>(`/subscriptions/${id}/credits/balances`),
+        getSubscriptionCustomizedReportSettings(id).catch(() => null),
       ])
       if (subRes.error || !subRes.data) {
         toast.error(subRes.error || "Failed to load subscription")
@@ -255,6 +260,8 @@ export default function EditSubscriptionPage() {
         termEnd: sub.endDate || sub.termEnd || "",
         slaTier: sub.slaTier || "Gold",
         inviteClients: false,
+        selectedCustomizedReportTemplateId:
+          customizedReportSettings?.selectedTemplateId || "cipher-brand-protection",
       })
     } catch (err: any) {
       toast.error(err.message || "Failed to load subscription")
@@ -345,6 +352,18 @@ export default function EditSubscriptionPage() {
         } catch (err: any) {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
+        }
+      }
+
+      if (prodState.CubeX?.enabled && prodState.CubeX.modules.customized_reports) {
+        try {
+          await saveSubscriptionCustomizedReportSettings(
+            id,
+            state.selectedCustomizedReportTemplateId,
+          )
+        } catch (err: any) {
+          toast.error(err?.message || "Failed to save customized report template")
           return
         }
       }
