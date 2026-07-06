@@ -24,6 +24,11 @@ import {
   getCubeVisionCollectionsBySubscriptionId,
   type SubscriptionCubeVisionCollectionAssignment,
 } from "@/lib/cubevision/subscription-collections-api"
+import {
+  DEFAULT_CUSTOMIZED_REPORT_TEMPLATES,
+  getCustomizedReportTemplates,
+  type CustomizedReportTemplate,
+} from "@/lib/customized-reports-api"
 import { toast } from "sonner"
 import { formatSubscriptionShortDate } from "@/lib/subscription-term-display"
 import { SUBSCRIPTION_EXPIRY_TIME_LABEL } from "@/lib/subscription-status"
@@ -94,6 +99,7 @@ export type SubscriptionWizardState = {
   inviteClients: boolean
   availableOrganizations: any[]
   selectedCubeVisionCollectionIds: string[]
+  selectedCustomizedReportTemplateId: string
 }
 
 /** All products disabled, sections collapsed, no modules enabled (subscription creation default). */
@@ -168,7 +174,14 @@ export function SubscriptionWizard({
     SubscriptionCubeVisionCollectionAssignment[]
   >([])
   const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
+  const [selectedCustomizedReportTemplateId, setSelectedCustomizedReportTemplateId] = useState<string>(
+    DEFAULT_CUSTOMIZED_REPORT_TEMPLATES[0].id,
+  )
+  const [customizedReportTemplates, setCustomizedReportTemplates] = useState<CustomizedReportTemplate[]>(
+    DEFAULT_CUSTOMIZED_REPORT_TEMPLATES,
+  )
   const [isLoadingCubeVisionCollections, setIsLoadingCubeVisionCollections] = useState(false)
+  const [isLoadingCustomizedReportTemplates, setIsLoadingCustomizedReportTemplates] = useState(false)
 
   // Prefill from initialData (edit mode)
   useEffect(() => {
@@ -186,6 +199,9 @@ export function SubscriptionWizard({
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
     if (initialData.selectedCubeVisionCollectionIds != null) {
       setSelectedCubeVisionCollectionIds(initialData.selectedCubeVisionCollectionIds)
+    }
+    if (initialData.selectedCustomizedReportTemplateId != null) {
+      setSelectedCustomizedReportTemplateId(initialData.selectedCustomizedReportTemplateId)
     }
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
@@ -248,6 +264,37 @@ export function SubscriptionWizard({
       cancelled = true
     }
   }, [mode, subscriptionId])
+
+  useEffect(() => {
+    let cancelled = false
+
+    const fetchCustomizedReportTemplates = async () => {
+      setIsLoadingCustomizedReportTemplates(true)
+      try {
+        const templates = await getCustomizedReportTemplates()
+        if (cancelled) return
+        setCustomizedReportTemplates(templates)
+        setSelectedCustomizedReportTemplateId((current) =>
+          templates.some((template) => template.id === current) ? current : templates[0]?.id ?? current,
+        )
+      } catch (err: unknown) {
+        if (!cancelled) {
+          console.warn("Failed to load customized report templates", err)
+          setCustomizedReportTemplates(DEFAULT_CUSTOMIZED_REPORT_TEMPLATES)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingCustomizedReportTemplates(false)
+        }
+      }
+    }
+
+    void fetchCustomizedReportTemplates()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const nameError =
     subscriptionName.trim().length > 0 &&
@@ -337,6 +384,7 @@ export function SubscriptionWizard({
       inviteClients,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
+      selectedCustomizedReportTemplateId,
     }),
     [
       subscriptionName,
@@ -351,6 +399,7 @@ export function SubscriptionWizard({
       inviteClients,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
+      selectedCustomizedReportTemplateId,
     ],
   )
 
@@ -636,6 +685,8 @@ export function SubscriptionWizard({
                   const current = productState[product.name]
                   const hasModule = Object.values(current?.modules ?? {}).some(Boolean)
                   const isCubeVisionProduct = product.name === "CubeVISION"
+                  const isCubeXProduct = product.name === "CubeX"
+                  const customizedReportsEnabled = Boolean(current?.enabled && current.modules.customized_reports)
                   return (
                     <Card key={product.name} className="border border-border/80">
                       <CardHeader className="flex flex-row items-center justify-between">
@@ -645,7 +696,7 @@ export function SubscriptionWizard({
                           onCheckedChange={(checked) => {
                             setProductState((prev) => {
                               const allModulesOn = product.modules.reduce<Record<string, boolean>>((acc, m) => {
-                                acc[m.key] = checked
+                                acc[m.key] = checked && !(product.name === "CubeX" && m.key === "customized_reports")
                                 return acc
                               }, {})
                               return {
@@ -705,6 +756,40 @@ export function SubscriptionWizard({
                           <p className="text-xs text-amber-300">
                             Select at least one module to keep {product.label} enabled.
                           </p>
+                        ) : null}
+                        {isCubeXProduct && customizedReportsEnabled ? (
+                          <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Customized Report Template
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Select the report template for this subscription.
+                              </p>
+                            </div>
+                            <Select
+                              value={selectedCustomizedReportTemplateId}
+                              onValueChange={setSelectedCustomizedReportTemplateId}
+                              disabled={isLoadingCustomizedReportTemplates}
+                            >
+                              <SelectTrigger>
+                                <SelectValue
+                                  placeholder={
+                                    isLoadingCustomizedReportTemplates
+                                      ? "Loading report templates..."
+                                      : "Select report template"
+                                  }
+                                />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {customizedReportTemplates.map((template) => (
+                                  <SelectItem key={template.id} value={template.id}>
+                                    {template.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
                         ) : null}
                         {isCubeVisionProduct && current?.enabled ? (
                           <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
