@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   FileText,
   FileSearch,
+  FileCog,
   Key,
   LayoutDashboard,
   Layers,
@@ -78,6 +79,7 @@ const navGroups = [
     items: [
       { icon: Tag, label: "Identifiers", href: "/cubex/identifiers", moduleKey: "identifiers" },
       { icon: FileText, label: "Generate Reports", href: "/cubex/reports", moduleKey: "reports" },
+      { icon: FileCog, label: "Customized Reports", href: "/cubex/customized-reports", moduleKey: "customized_reports" },
     ],
   },
 ]

@@ -48,6 +48,7 @@ const CUBEX_MODULES: SubscriptionModule[] = [
   { key: "sentiment_analysis", label: "Sentiment Analysis" },
   { key: "identifiers", label: "Identifiers" },
   { key: "reports", label: "Generate Reports" },
+  { key: "customized_reports", label: "Customized Reports" },
 ]
 
 /** CubeIntel – matches cubeintel-sidebar.tsx */

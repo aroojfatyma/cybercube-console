@@ -39,6 +39,14 @@ const STEPS = [
 
 const existingSubscriptions = ["Northwind Global", "Blue Harbor Annual", "Sable Health Enterprise"]
 
+const CUSTOMIZED_REPORT_TEMPLATES = [
+  {
+    id: "cipher_brand_protection",
+    name: "Cipher Brand Protection Report",
+    description: "Editable Word report template for Cipher MSSP brand protection reporting.",
+  },
+] as const
+
 const creditGroups = [
   {
     group: "CubeSight (EASM) Credits",
@@ -93,6 +101,7 @@ export type SubscriptionWizardState = {
   inviteClients: boolean
   availableOrganizations: any[]
   selectedCubeVisionCollectionIds: string[]
+  selectedCustomizedReportTemplateId: string
 }
 
 /** All products disabled, sections collapsed, no modules enabled (subscription creation default). */
@@ -167,6 +176,9 @@ export function SubscriptionWizard({
     SubscriptionCubeVisionCollectionAssignment[]
   >([])
   const [selectedCubeVisionCollectionIds, setSelectedCubeVisionCollectionIds] = useState<string[]>([])
+  const [selectedCustomizedReportTemplateId, setSelectedCustomizedReportTemplateId] = useState<string>(
+    CUSTOMIZED_REPORT_TEMPLATES[0].id,
+  )
   const [isLoadingCubeVisionCollections, setIsLoadingCubeVisionCollections] = useState(false)
 
   // Prefill from initialData (edit mode)
@@ -185,6 +197,9 @@ export function SubscriptionWizard({
     if (initialData.availableOrganizations != null) setAvailableOrganizations(initialData.availableOrganizations)
     if (initialData.selectedCubeVisionCollectionIds != null) {
       setSelectedCubeVisionCollectionIds(initialData.selectedCubeVisionCollectionIds)
+    }
+    if (initialData.selectedCustomizedReportTemplateId != null) {
+      setSelectedCustomizedReportTemplateId(initialData.selectedCustomizedReportTemplateId)
     }
     setPrefillApplied(true)
   }, [mode, initialData, prefillApplied])
@@ -336,6 +351,7 @@ export function SubscriptionWizard({
       inviteClients,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
+      selectedCustomizedReportTemplateId,
     }),
     [
       subscriptionName,
@@ -350,6 +366,7 @@ export function SubscriptionWizard({
       inviteClients,
       availableOrganizations,
       selectedCubeVisionCollectionIds,
+      selectedCustomizedReportTemplateId,
     ],
   )
 
@@ -635,6 +652,8 @@ export function SubscriptionWizard({
                   const current = productState[product.name]
                   const hasModule = Object.values(current?.modules ?? {}).some(Boolean)
                   const isCubeVisionProduct = product.name === "CubeVISION"
+                  const isCubeXProduct = product.name === "CubeX"
+                  const customizedReportsEnabled = Boolean(current?.enabled && current.modules.customized_reports)
                   return (
                     <Card key={product.name} className="border border-border/80">
                       <CardHeader className="flex flex-row items-center justify-between">
@@ -704,6 +723,36 @@ export function SubscriptionWizard({
                           <p className="text-xs text-amber-300">
                             Select at least one module to keep {product.label} enabled.
                           </p>
+                        ) : null}
+                        {isCubeXProduct && customizedReportsEnabled ? (
+                          <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                Customized Report Template
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                Select the MSSP report template for this subscription.
+                              </p>
+                            </div>
+                            <Select
+                              value={selectedCustomizedReportTemplateId}
+                              onValueChange={setSelectedCustomizedReportTemplateId}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select report template" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {CUSTOMIZED_REPORT_TEMPLATES.map((template) => (
+                                  <SelectItem key={template.id} value={template.id}>
+                                    {template.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">
+                              Template persistence will be connected once the backend contract is available.
+                            </p>
+                          </div>
                         ) : null}
                         {isCubeVisionProduct && current?.enabled ? (
                           <div className="space-y-3 rounded-lg border border-border/70 bg-muted/10 p-3">
