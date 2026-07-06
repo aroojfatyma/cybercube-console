@@ -26,13 +26,14 @@ import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
-import { cn, fetchWithAuth } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
+import { buildExportTimestamp, downloadBackendXlsx } from "../utils/export-leaks"
 
 // Status mapping between UI and API
 const statusMap: Record<string, BreachRecord["status"]> = {
@@ -54,6 +55,12 @@ const statusOptions = ["All Status", "New", "Under Review", "False Positive", "R
 const POLL_INTERVAL_MS = 3000
 const MAX_POLL_MS = 10 * 60 * 1000
 const MAX_CONSECUTIVE_ERRORS = 3
+const BREACH_EXPORT_SORT_FIELDS: Record<"Breach ID" | "Email" | "Source" | "Status", string> = {
+  "Breach ID": "breachId",
+  Email: "email",
+  Source: "source",
+  Status: "status",
+}
 
 type LeakDatePreset = "all" | "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
 type BreachTooltipPayload = Array<{
@@ -575,40 +582,40 @@ export default function BreachedCredentialsPage() {
 
     setIsExporting(true)
     try {
-      const response = await fetchWithAuth("/api/export/breached-credentials-xlsx", {
-        method: "POST",
-        body: JSON.stringify({
-          exportScope,
-          orgId: useAllOrgReadMode ? undefined : orgsToFetch.join(","),
-          page: currentPage,
-          pageSize,
-          source: sourceFilter !== "all" ? sourceFilter : undefined,
-          startDate: effectiveStartDate || undefined,
-          endDate: effectiveEndDate || undefined,
-          search: searchTerm,
-          status: statusFilter,
-          sortColumn,
-          sortDirection,
-        }),
-      })
+      const query = new URLSearchParams()
 
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({ error: "Export failed" }))
-        throw new Error(error?.error ?? "Could not export breached credential records.")
+      if (!useAllOrgReadMode && orgsToFetch.length > 0) {
+        query.set("org_id", orgsToFetch.join(","))
+      }
+      if (sourceFilter !== "all") {
+        query.set("source", sourceFilter)
+      }
+      if (effectiveStartDate) {
+        query.set("startDate", effectiveStartDate)
+      }
+      if (effectiveEndDate) {
+        query.set("endDate", effectiveEndDate)
+      }
+      if (searchTerm.trim()) {
+        query.set("search", searchTerm.trim())
+      }
+      if (statusFilter !== "all") {
+        query.set("status", statusFilter)
       }
 
-      const blob = await response.blob()
-      const disposition = response.headers.get("Content-Disposition")
-      const match = disposition?.match(/filename="?([^";\n]+)"?/)
-      const filename = match?.[1] ?? "breached-credentials-export.xlsx"
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement("a")
-      link.href = url
-      link.download = filename
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
+      query.set("sort", BREACH_EXPORT_SORT_FIELDS[sortColumn])
+      query.set("order", sortDirection)
+
+      if (exportScope === "current_view") {
+        query.set("page", String(currentPage))
+        query.set("limit", String(pageSize))
+      }
+
+      const scopeSlug = exportScope === "current_view" ? "current-view" : "full-filtered-dataset"
+      await downloadBackendXlsx(
+        `/breaches/export?${query.toString()}`,
+        `breached-credentials-${scopeSlug}-${buildExportTimestamp()}.xlsx`
+      )
 
       toast({
         title: "Export ready",
