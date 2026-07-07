@@ -44,6 +44,12 @@ export type UserOrgMembership = {
   platformRoles?: Record<string, string>
 }
 
+export type UserSubscriptionMembership = {
+  scopeId: number
+  role?: string | null
+  roleClient?: string | null
+}
+
 export type NotificationRule = {
   id: string
   organizationId: string
