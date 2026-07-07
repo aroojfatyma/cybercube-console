@@ -14,9 +14,11 @@ import {
 } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
 import { Activity, Building2, Gauge, ListChecks, Loader2, Radar } from "lucide-react"
 import { useEffect, useState } from "react"
 import { apiClient } from "@/lib/api-client"
+import { getClientActiveSubscriptionId } from "@/lib/client-active-subscription"
 
 const formatTimestamp = (timestamp?: string) => {
   if (!timestamp) return "Never"
@@ -26,20 +28,22 @@ const formatTimestamp = (timestamp?: string) => {
 export default function OrganizationsPage() {
   const { organizations, triggerScan, selectedOrganization, selectOrganization } = useOrganizations()
   const { toast } = useToast()
+  const { activeSubscriptionId: subscriptionId } = useClientActiveSubscription()
   const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [subscriptionId, setSubscriptionId] = useState<number | null>(null)
   const [issuesRescanBalance, setIssuesRescanBalance] = useState<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile").then((res) => {
+    const activeSubId = subscriptionId ?? getClientActiveSubscriptionId()
+    const query =
+      activeSubId != null ? { subscriptionId: String(activeSubId) } : undefined
+    apiClient.get<{ userType?: string; subscriptionId?: number }>("/auth/profile", query).then((res) => {
       if (cancelled || res.error) return
       const data = res.data as { userType?: string; subscriptionId?: number }
       setProfileUserType(data?.userType ?? null)
-      setSubscriptionId(data?.subscriptionId ?? null)
     })
     return () => { cancelled = true }
-  }, [])
+  }, [subscriptionId])
 
   useEffect(() => {
     if (profileUserType?.toLowerCase() !== "client" || subscriptionId == null) {

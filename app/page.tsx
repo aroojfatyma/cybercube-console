@@ -29,6 +29,7 @@ import { NotificationInboxPopover } from "@/components/notification-inbox-popove
 import { OrganizationSwitchDialog, toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 import { OrganizationScopeAvatars } from "@/components/organization/organization-scope-avatars"
 import { ProfileMenu } from "@/components/profile-menu"
+import { ClientActiveSubscriptionSwitcher } from "@/components/client-active-subscription-switcher"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -700,6 +701,7 @@ function HeroPanel() {
 
         <div className="mt-7 flex flex-wrap items-start gap-3">
           <DashboardTimeFrameFilter />
+          <ClientActiveSubscriptionSwitcher variant="hero" />
           <HeroOrganizationSelector />
         </div>
       </div>

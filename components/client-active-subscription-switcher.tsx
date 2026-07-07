@@ -1,0 +1,201 @@
+"use client"
+
+import { useState } from "react"
+import { Building2, Check, ChevronsUpDown } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { cn } from "@/lib/utils"
+import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
+
+const heroGlassControlClassName =
+  "border border-white/10 bg-white/[0.06] shadow-[0_16px_40px_-26px_rgba(124,92,255,0.85)] backdrop-blur-xl hover:border-white/20 hover:bg-white/[0.11]"
+
+function SubscriptionIdentityBlock({
+  name,
+  id,
+  showPickerIcon,
+  className,
+  labelClassName,
+  nameClassName,
+  idClassName,
+}: {
+  name: string
+  id: number
+  showPickerIcon?: boolean
+  className?: string
+  labelClassName?: string
+  nameClassName?: string
+  idClassName?: string
+}) {
+  return (
+    <div className={cn("min-w-0 space-y-0.5 text-left", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className={cn("text-xs text-muted-foreground", labelClassName)}>
+          Working in subscription
+        </span>
+        {showPickerIcon ? (
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        ) : null}
+      </div>
+      <p className={cn("truncate text-sm font-semibold text-foreground sm:text-base", nameClassName)}>
+        {name}
+      </p>
+      <p className={cn("text-xs text-muted-foreground", idClassName)}>ID: {id}</p>
+    </div>
+  )
+}
+
+type ClientActiveSubscriptionSwitcherProps = {
+  variant?: "card" | "hero"
+  className?: string
+}
+
+export function ClientActiveSubscriptionSwitcher({
+  variant = "card",
+  className,
+}: ClientActiveSubscriptionSwitcherProps) {
+  const {
+    subscriptions,
+    activeSubscription,
+    setActiveSubscription,
+    hasMultipleSubscriptions,
+    isLoading,
+    isClientUser,
+  } = useClientActiveSubscription()
+  const [open, setOpen] = useState(false)
+
+  if (!isClientUser || isLoading || !activeSubscription) return null
+
+  const handleSelect = (subscriptionId: number) => {
+    setActiveSubscription(subscriptionId)
+    setOpen(false)
+  }
+
+  if (variant === "hero") {
+    if (!hasMultipleSubscriptions) return null
+
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(
+              "h-[58px] w-[min(100%,320px)] justify-start gap-3 rounded-2xl px-3 text-left sm:w-[320px]",
+              heroGlassControlClassName,
+              className,
+            )}
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 text-primary">
+              <Building2 className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
+                Subscription
+              </span>
+              <span className="mt-0.5 block truncate text-sm font-semibold text-white">
+                {activeSubscription.name}
+              </span>
+            </span>
+            <ChevronsUpDown className="h-4 w-4 shrink-0 text-white/55" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[min(100vw-2rem,320px)] p-0" align="start">
+          <Command>
+            <CommandList>
+              <CommandEmpty>No subscriptions found.</CommandEmpty>
+              <CommandGroup>
+                {subscriptions.map((sub) => {
+                  const isActive = sub.id === activeSubscription.id
+                  return (
+                    <CommandItem
+                      key={sub.id}
+                      value={`${sub.name} ${sub.id}`}
+                      onSelect={() => handleSelect(sub.id)}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="truncate text-sm font-medium">{sub.name}</p>
+                          <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
+                        </div>
+                        {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+                      </div>
+                    </CommandItem>
+                  )
+                })}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+    )
+  }
+
+  if (!hasMultipleSubscriptions) {
+    return (
+      <Card className={cn("border-border/60 bg-card/80", className)}>
+        <CardContent className="p-3 sm:p-4">
+          <SubscriptionIdentityBlock name={activeSubscription.name} id={activeSubscription.id} />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <Card className={cn("border-border/60 bg-card/80", className)}>
+      <CardContent className="p-3 sm:p-4">
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="w-full rounded-md text-left outline-none ring-offset-background transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <SubscriptionIdentityBlock
+                name={activeSubscription.name}
+                id={activeSubscription.id}
+                showPickerIcon
+              />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+            <Command>
+              <CommandList>
+                <CommandEmpty>No subscriptions found.</CommandEmpty>
+                <CommandGroup>
+                  {subscriptions.map((sub) => {
+                    const isActive = sub.id === activeSubscription.id
+                    return (
+                      <CommandItem
+                        key={sub.id}
+                        value={`${sub.name} ${sub.id}`}
+                        onSelect={() => handleSelect(sub.id)}
+                      >
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="truncate text-sm font-medium">{sub.name}</p>
+                            <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
+                          </div>
+                          {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+                        </div>
+                      </CommandItem>
+                    )
+                  })}
+                </CommandGroup>
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+      </CardContent>
+    </Card>
+  )
+}
+
+export { heroGlassControlClassName as subscriptionSwitcherHeroGlassClassName }

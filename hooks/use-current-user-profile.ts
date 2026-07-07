@@ -3,11 +3,16 @@
 import { useState, useEffect, useCallback } from 'react'
 import { apiClient } from '@/lib/api-client'
 import { useAuth } from '@/contexts/auth-context'
+import {
+  CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
+  getClientActiveSubscriptionId,
+} from '@/lib/client-active-subscription'
 
 export interface CurrentUserProfile {
   id: number
   userType?: string
   subscriptionId?: number
+  subscriptionIds?: number[]
   role?: string | null
   roleInternal?: string | null
   roleClient?: string | null
@@ -33,13 +38,25 @@ export interface CurrentUserProfile {
 }
 
 /**
- * Fetches current user profile from GET /auth/profile (includes subscriptionId for client users).
- * Use for global settings scoping: client users see only their subscription's orgs/users/subscriptions.
+ * Fetches current user profile from GET /auth/profile.
+ * Client users pass the active subscription id so role/permissions match the selected subscription.
  */
 export function useCurrentUserProfile() {
   const { isAuthenticated } = useAuth()
   const [profile, setProfile] = useState<CurrentUserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
+    getClientActiveSubscriptionId(),
+  )
+
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      setActiveSubscriptionId(detail?.subscriptionId ?? getClientActiveSubscriptionId())
+    }
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+  }, [])
 
   const fetchProfile = useCallback(async () => {
     if (!isAuthenticated) {
@@ -50,14 +67,23 @@ export function useCurrentUserProfile() {
 
     setIsLoading(true)
     try {
-      const res = await apiClient.get<CurrentUserProfile>('/auth/profile', undefined, true)
+      const storedSubId = getClientActiveSubscriptionId()
+      const query =
+        storedSubId != null && storedSubId >= 1
+          ? { subscriptionId: String(storedSubId) }
+          : undefined
+      const res = await apiClient.get<CurrentUserProfile>('/auth/profile', query, true)
       if (!res.error && res.data) {
-        const data = res.data as CurrentUserProfile & { subscriptionId?: number }
+        const data = res.data as CurrentUserProfile & {
+          subscriptionId?: number
+          subscriptionIds?: number[]
+        }
         setProfile({
           ...data,
           id: data.id,
           userType: data.userType,
           subscriptionId: data.subscriptionId,
+          subscriptionIds: data.subscriptionIds,
         })
       } else {
         setProfile(null)
@@ -71,7 +97,7 @@ export function useCurrentUserProfile() {
 
   useEffect(() => {
     void fetchProfile()
-  }, [fetchProfile])
+  }, [fetchProfile, activeSubscriptionId])
 
   useEffect(() => {
     const onAuthSync = () => {

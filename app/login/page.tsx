@@ -15,6 +15,7 @@ import {
   SESSION_EXPIRED_MESSAGE,
   SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
 } from '@/lib/auth-access-messages'
+import { resolvePostLoginPath } from '@/lib/client-subscription-routing'
 
 type AuthInputMode = 'totp' | 'email_otp'
 
@@ -163,7 +164,7 @@ export default function LoginPage() {
     if (mounted && !authLoading && isAuthenticated && !isRedirecting) {
       setIsRedirecting(true)
       const redirectPath = searchParams?.get('redirect') || '/'
-      router.push(redirectPath)
+      void resolvePostLoginPath(redirectPath).then((path) => router.push(path))
     }
   }, [mounted, isAuthenticated, authLoading, router, isRedirecting, searchParams])
 
@@ -216,9 +217,10 @@ export default function LoginPage() {
 
       toast.success(payload.message || 'Login successful!')
       setIsRedirecting(true)
+      const redirectPath = searchParams?.get('redirect') || '/'
+      const nextPath = await resolvePostLoginPath(redirectPath)
       setTimeout(() => {
-        const redirectPath = searchParams?.get('redirect') || '/'
-        router.push(redirectPath)
+        router.push(nextPath)
       }, 300)
       return true
     },

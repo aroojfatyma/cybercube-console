@@ -10,21 +10,12 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  ChevronsUpDown,
   Eye,
   MoreVertical,
   Plus,
@@ -36,6 +27,7 @@ import { apiClient } from "@/lib/api-client"
 import { extractArrayData, extractDomainsFromRawData } from "@/lib/api-utils"
 import { toast } from "sonner"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
@@ -115,37 +107,16 @@ const healthClass = (value: number) => {
 
 const clampPercent = (value: number) => Math.min(100, Math.max(0, Math.round(value)))
 
-function SubscriptionIdentityBlock({
-  subscription,
-  showPickerIcon,
-  className,
-}: {
-  subscription?: Subscription
-  showPickerIcon?: boolean
-  className?: string
-}) {
-  return (
-    <div className={cn("min-w-0 space-y-0.5 text-left", className)}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">Subscription</span>
-        {showPickerIcon ? (
-          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        ) : null}
-      </div>
-      <p className="truncate text-sm font-semibold text-foreground sm:text-base">
-        {subscription?.name || "No subscription assigned"}
-      </p>
-      <p className="text-xs text-muted-foreground">
-        {subscription?.id && subscription.id !== "N/A" ? `ID: ${subscription.id}` : "ID unavailable"}
-      </p>
-    </div>
-  )
-}
-
 export default function GlobalSubscriptionsPage() {
   const { canCreateSubscription, canDeleteSubscription, canEditSubscription, isClient: isClientByRole } = usePermissions()
   const { canSeeSubscriptions, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { isLoading: profileLoading, isClientUser, profile } = useCurrentUserProfile()
+  const {
+    activeSubscriptionId: selectedClientSubId,
+    hasMultipleSubscriptions: clientHasMultipleSubscriptions,
+    activeSubscription: clientSubscriptionFromHook,
+    isLoading: clientSubLoading,
+  } = useClientActiveSubscription()
   const isClientView = profile?.userType ? isClientUser : isClientByRole
   const { organizations: orgCatalog, refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
@@ -158,8 +129,6 @@ export default function GlobalSubscriptionsPage() {
   const [subscriptionToDelete, setSubscriptionToDelete] = useState<Subscription | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
-  const [selectedClientSubId, setSelectedClientSubId] = useState<string | number | null>(null)
-  const [clientSubPickerOpen, setClientSubPickerOpen] = useState(false)
 
   const fetchSubscriptions = useCallback(async () => {
     // Prevent duplicate calls
@@ -258,16 +227,6 @@ export default function GlobalSubscriptionsPage() {
     fetchSubscriptions()
   }, [fetchSubscriptions, profileLoading])
 
-  useEffect(() => {
-    if (!isClientView || subscriptions.length === 0) return
-    const stillValid =
-      selectedClientSubId != null &&
-      subscriptions.some((sub) => String(sub.id) === String(selectedClientSubId))
-    if (stillValid) return
-    const preferred = subscriptions.find((sub) => sub.status === "Active") ?? subscriptions[0]
-    setSelectedClientSubId(preferred?.id ?? null)
-  }, [isClientView, subscriptions, selectedClientSubId])
-
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     return subscriptions.filter((sub) => {
@@ -315,14 +274,18 @@ export default function GlobalSubscriptionsPage() {
   }, [subscriptions])
 
   const clientSubscription = useMemo(() => {
+    if (clientSubscriptionFromHook) {
+      const matched = subscriptions.find(
+        (sub) => String(sub.id) === String(clientSubscriptionFromHook.id),
+      )
+      if (matched) return matched
+    }
     if (selectedClientSubId != null) {
       const selected = subscriptions.find((sub) => String(sub.id) === String(selectedClientSubId))
       if (selected) return selected
     }
     return subscriptions.find((sub) => sub.status === "Active") ?? subscriptions[0]
-  }, [subscriptions, selectedClientSubId])
-
-  const clientHasMultipleSubscriptions = subscriptions.length > 1
+  }, [subscriptions, selectedClientSubId, clientSubscriptionFromHook])
 
   const clientSeatUsed = clientSubscription?.seatUsed ?? 0
   const clientSeatTotal = clientSubscription?.seatTotal ?? 0
@@ -400,49 +363,8 @@ export default function GlobalSubscriptionsPage() {
       </div>
 
       <div className="space-y-3 sm:space-y-4">
-        {isClientView && clientHasMultipleSubscriptions && !isLoading && (
-          <Card className="border-border/60 bg-card/80">
-            <CardContent className="p-3 sm:p-4">
-              <Popover open={clientSubPickerOpen} onOpenChange={setClientSubPickerOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className="w-full rounded-md text-left outline-none ring-offset-background transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <SubscriptionIdentityBlock subscription={clientSubscription} showPickerIcon />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                  <Command>
-                    <CommandList>
-                      <CommandEmpty>No subscriptions found.</CommandEmpty>
-                      <CommandGroup>
-                        {subscriptions.map((sub) => (
-                          <CommandItem
-                            key={String(sub.id)}
-                            value={`${sub.name} ${sub.id}`}
-                            onSelect={() => {
-                              setSelectedClientSubId(sub.id ?? null)
-                              setClientSubPickerOpen(false)
-                            }}
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <p className="truncate text-sm font-medium">{sub.name}</p>
-                              <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
-                            </div>
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    </CommandList>
-                  </Command>
-                </PopoverContent>
-              </Popover>
-            </CardContent>
-          </Card>
-        )}
-
         <SubscriptionOverviewMetrics
-          isLoading={isLoading}
+          isLoading={isLoading || clientSubLoading}
           isClientView={isClientView}
           operationalStats={operationalStats}
           clientSubscription={clientSubscription}
