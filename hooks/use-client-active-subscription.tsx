@@ -1,8 +1,6 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { apiClient } from "@/lib/api-client"
-import { extractArrayData } from "@/lib/api-utils"
 import {
   CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
   getClientActiveSubscriptionId,
@@ -10,74 +8,56 @@ import {
   setClientActiveSubscriptionId,
   type ClientSubscriptionOption,
 } from "@/lib/client-active-subscription"
+import {
+  fetchClientSubscriptionOptions,
+  prefetchClientSubscriptionOptions,
+} from "@/lib/client-subscription-cache"
+import { subscriptionOptionsFromProfileIds } from "@/lib/client-subscription-options"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 
-type RawSubscription = {
-  id?: number | string
-  name?: string
-  subscriptionName?: string
-  status?: string
-}
-
-function mapSubscriptionRow(sub: RawSubscription): ClientSubscriptionOption | null {
-  const idRaw = sub.id
-  const id = typeof idRaw === "number" ? idRaw : Number(idRaw)
-  if (!Number.isInteger(id) || id < 1) return null
-  return {
-    id,
-    name: sub.subscriptionName || sub.name || `Subscription #${id}`,
-    status: sub.status,
-  }
-}
-
 /**
- * Client users with multiple subscriptions: loads `/auth/me/subscriptions`,
- * persists the active subscription, and exposes a switcher-friendly API.
+ * Client users with multiple subscriptions: exposes subscription list and active
+ * selection. Profile ids render immediately; names enrich in the background.
  */
 export function useClientActiveSubscription() {
   const { isClientUser, isLoading: profileLoading, profile } = useCurrentUserProfile()
-  const [subscriptions, setSubscriptions] = useState<ClientSubscriptionOption[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [subscriptions, setSubscriptions] = useState<ClientSubscriptionOption[]>(() =>
+    subscriptionOptionsFromProfileIds(profile?.subscriptionIds),
+  )
+  const [isEnriching, setIsEnriching] = useState(false)
   const [activeSubscriptionId, setActiveSubscriptionIdState] = useState<number | null>(() =>
     getClientActiveSubscriptionId(),
   )
-  const fetchingRef = useRef(false)
+  const enrichingRef = useRef(false)
 
-  const fetchSubscriptions = useCallback(async () => {
-    if (!isClientUser || fetchingRef.current) return
-    fetchingRef.current = true
-    setIsLoading(true)
+  const enrichSubscriptions = useCallback(async (profileIds?: number[]) => {
+    if (!isClientUser || enrichingRef.current) return
+    enrichingRef.current = true
+    setIsEnriching(true)
     try {
-      const response = await apiClient.get<RawSubscription[]>("/auth/me/subscriptions")
-      if (response.error) {
-        setSubscriptions([])
-        return
-      }
-      const rows = extractArrayData(response)
-      const byId = new Map<number, ClientSubscriptionOption>()
-      for (const row of rows) {
-        const mapped = mapSubscriptionRow(row)
-        if (mapped && !byId.has(mapped.id)) byId.set(mapped.id, mapped)
-      }
-      const list = Array.from(byId.values())
-      setSubscriptions(list)
-      if (list.length === 1) {
-        setActiveSubscriptionIdState(list[0].id)
-        if (getClientActiveSubscriptionId() !== list[0].id) {
-          setClientActiveSubscriptionId(list[0].id)
+      const list = await fetchClientSubscriptionOptions(profileIds)
+      const merged = subscriptionOptionsFromProfileIds(profileIds, list)
+      setSubscriptions(merged)
+      if (merged.length === 1) {
+        setActiveSubscriptionIdState(merged[0].id)
+        if (getClientActiveSubscriptionId() !== merged[0].id) {
+          setClientActiveSubscriptionId(merged[0].id)
         }
         return
       }
-      const resolved = resolveClientActiveSubscriptionId(
-        list,
-        getClientActiveSubscriptionId() ?? profile?.subscriptionId ?? null,
-      )
+      const resolved = resolveClientActiveSubscriptionId(merged, getClientActiveSubscriptionId())
       setActiveSubscriptionIdState(resolved)
     } finally {
-      setIsLoading(false)
-      fetchingRef.current = false
+      setIsEnriching(false)
+      enrichingRef.current = false
     }
-  }, [isClientUser, profile?.subscriptionId])
+  }, [isClientUser])
+
+  useEffect(() => {
+    if (!profileLoading && isClientUser && profile?.subscriptionIds?.length) {
+      setSubscriptions((prev) => subscriptionOptionsFromProfileIds(profile.subscriptionIds, prev))
+    }
+  }, [isClientUser, profile?.subscriptionIds, profileLoading])
 
   useEffect(() => {
     if (profileLoading || !isClientUser) {
@@ -87,8 +67,9 @@ export function useClientActiveSubscription() {
       }
       return
     }
-    void fetchSubscriptions()
-  }, [fetchSubscriptions, isClientUser, profileLoading])
+    prefetchClientSubscriptionOptions(profile?.subscriptionIds)
+    void enrichSubscriptions(profile?.subscriptionIds)
+  }, [enrichSubscriptions, isClientUser, profile?.subscriptionIds, profileLoading])
 
   useEffect(() => {
     const onChanged = (event: Event) => {
@@ -114,6 +95,9 @@ export function useClientActiveSubscription() {
   )
 
   const hasMultipleSubscriptions = subscriptions.length > 1
+  const needsSelection = hasMultipleSubscriptions && !activeSubscriptionId
+  const hasSubscriptionContext = subscriptions.length > 0
+  const isLoading = !hasSubscriptionContext && profileLoading
 
   return {
     subscriptions,
@@ -121,8 +105,10 @@ export function useClientActiveSubscription() {
     activeSubscription,
     setActiveSubscription,
     hasMultipleSubscriptions,
-    isLoading: profileLoading || isLoading,
+    needsSelection,
+    isLoading,
+    isEnriching,
     isClientUser,
-    refetch: fetchSubscriptions,
+    refetch: enrichSubscriptions,
   }
 }

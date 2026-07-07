@@ -62,12 +62,12 @@ export function useSubscriptionModuleAccess(): {
     setLoading(true)
     setErr(null)
     const storedSubId = getClientActiveSubscriptionId()
-    const query =
+    const endpoint =
       isClientUser && storedSubId != null && storedSubId >= 1
-        ? { subscriptionId: String(storedSubId) }
-        : undefined
+        ? `/auth/me/module-access?subscriptionId=${storedSubId}`
+        : "/auth/me/module-access"
     apiClient
-      .get<ModuleAccessResponse>("/auth/me/module-access", query, true)
+      .get<ModuleAccessResponse>(endpoint, undefined, true)
       .then((res) => {
         if (cancelled) return
         if (res.error) {

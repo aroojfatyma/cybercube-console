@@ -203,6 +203,79 @@ function normalizeOrganizationIdsList(values: Iterable<unknown>): number[] {
   return out
 }
 
+type ClientSubscriptionScopeDraft = {
+  selectedOrgIds: number[]
+  moduleBindings: Record<string, boolean>
+}
+
+type SubscriptionScopeMeta = {
+  orgNumericIds: number[]
+  domains: ScopeDomainRow[]
+}
+
+function resolveOrgIdsFromBindingsForSubscription(
+  bindings: Array<{ scopeType: string; scopeId: number }>,
+  subscriptionOrgIds: number[],
+): number[] {
+  if (subscriptionOrgIds.length === 0) return []
+  const orgSet = new Set(subscriptionOrgIds)
+  const explicitOrgIds = normalizeOrganizationIdsList(
+    bindings
+      .filter((b) => b.scopeType === "organization" && orgSet.has(b.scopeId))
+      .map((b) => b.scopeId),
+  )
+  if (explicitOrgIds.length > 0) return explicitOrgIds
+  return [...subscriptionOrgIds]
+}
+
+function buildScopeBindingsFromDraft(
+  subscriptionId: number,
+  draft: ClientSubscriptionScopeDraft,
+  meta: SubscriptionScopeMeta,
+): Array<{ scopeType: string; scopeId: number }> {
+  const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
+    { scopeType: "subscription", scopeId: subscriptionId },
+  ]
+  const allOrgIds = meta.orgNumericIds
+  const selectedOrgIdsForScope = normalizeOrganizationIdsList(
+    draft.selectedOrgIds.filter((id) => allOrgIds.includes(id)),
+  )
+  if (
+    allOrgIds.length > 0 &&
+    selectedOrgIdsForScope.length > 0 &&
+    selectedOrgIdsForScope.length < allOrgIds.length
+  ) {
+    selectedOrgIdsForScope.forEach((orgId) => {
+      scopeBindings.push({ scopeType: "organization", scopeId: orgId })
+    })
+  }
+  const orgIdsForDomains =
+    selectedOrgIdsForScope.length > 0 ? selectedOrgIdsForScope : allOrgIds
+  const { domainIds } = syncDomainsWithSelectedOrgs(meta.domains, orgIdsForDomains, allOrgIds)
+  domainIds.forEach((domainId) => {
+    if (Number.isFinite(domainId) && domainId > 0) {
+      scopeBindings.push({ scopeType: "domain", scopeId: domainId })
+    }
+  })
+  return scopeBindings
+}
+
+function buildRequestedModulesFromBindings(
+  moduleBindings: Record<string, boolean>,
+): Array<{ product: string; subModule: string }> {
+  return Object.entries(moduleBindings)
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => {
+      const slash = key.indexOf("/")
+      if (slash <= 0) return null
+      return {
+        product: key.slice(0, slash),
+        subModule: key.slice(slash + 1),
+      }
+    })
+    .filter((m): m is { product: string; subModule: string } => m != null)
+}
+
 interface SubscriptionMembership {
   scopeId: number
   role?: string | null
@@ -635,6 +708,12 @@ export default function GlobalUsersPage() {
     string | number | ""
   >("")
   const [moduleBindings, setModuleBindings] = useState<Record<string, boolean>>({})
+  const [subscriptionScopeById, setSubscriptionScopeById] = useState<
+    Record<string, ClientSubscriptionScopeDraft>
+  >({})
+  const subscriptionScopeMetaRef = useRef<Record<string, SubscriptionScopeMeta>>({})
+  const pendingModuleBindingsRef = useRef<Record<string, boolean> | null>(null)
+  const pendingOrgResolutionFromBindingsRef = useRef(false)
 
   // Module options for the selected subscription only (from subscription's enabled modules)
   const subscriptionModuleOptions = useMemo(() => {
@@ -711,6 +790,7 @@ export default function GlobalUsersPage() {
       options?: {
         assignedModuleAccess?: Array<{ product: string; subModules: string[] }> | null
         permissionOverrides?: ClientPermissionOverrides | null
+        subscriptionOrgIds?: number[]
       },
     ) => {
       if (!subId) return
@@ -739,13 +819,107 @@ export default function GlobalUsersPage() {
           ? options.assignedModuleAccess
           : null
 
-      const orgIdsFromBindings = normalizeOrganizationIdsList(
-        bindings.filter((b) => b.scopeType === "organization").map((b) => b.scopeId),
-      )
-      preserveScopeSelectionOnNextFetchRef.current = orgIdsFromBindings.length > 0
-      setSelectedOrgIds(orgIdsFromBindings)
+      if (options?.subscriptionOrgIds) {
+        const orgIdsFromBindings = resolveOrgIdsFromBindingsForSubscription(
+          bindings,
+          options.subscriptionOrgIds,
+        )
+        preserveScopeSelectionOnNextFetchRef.current = true
+        pendingOrgResolutionFromBindingsRef.current = false
+        setSelectedOrgIds(orgIdsFromBindings)
+      } else {
+        pendingOrgResolutionFromBindingsRef.current = true
+        preserveScopeSelectionOnNextFetchRef.current = true
+      }
     },
     [roleClientToDisplayLabel, subscriptions],
+  )
+
+  const persistSubscriptionScopeDraft = useCallback(
+    (subscriptionId: string | number | null | undefined) => {
+      if (subscriptionId == null || subscriptionId === "") return
+      const key = String(subscriptionId)
+      setSubscriptionScopeById((prev) => ({
+        ...prev,
+        [key]: {
+          selectedOrgIds: [...selectedOrgIds],
+          moduleBindings: { ...moduleBindings },
+        },
+      }))
+      subscriptionScopeMetaRef.current[key] = {
+        orgNumericIds: [...subscriptionOrgNumericIds],
+        domains: [...subscriptionDomains],
+      }
+    },
+    [moduleBindings, selectedOrgIds, subscriptionDomains, subscriptionOrgNumericIds],
+  )
+
+  const activateClientSubscriptionContext = useCallback(
+    (
+      subId: string | number,
+      options?: {
+        bindings?: Array<{ scopeType: string; scopeId: number; roleClient?: string }>
+        permissionOverrides?: ClientPermissionOverrides | null
+        assignedModuleAccess?: Array<{ product: string; subModules: string[] }> | null
+      },
+    ) => {
+      if (!subId) return
+      if (clientSubscriptionId) {
+        persistSubscriptionScopeDraft(clientSubscriptionId)
+      }
+
+      const key = String(subId)
+      const cached = subscriptionScopeById[key]
+      const sub = subscriptions.find((s) => String(s.id) === String(subId))
+      setClientSubscription(sub?.name ?? "")
+      setClientSubscriptionId(subId)
+
+      if (isEditMode) {
+        const bindings = options?.bindings ?? editUserBindingsRef.current
+        const subIdNum = Number(subId)
+        const subBinding = bindings.find(
+          (b) => b.scopeType === "subscription" && Number(b.scopeId) === subIdNum,
+        )
+        setEditOriginalClientSubscriptionId(subBinding ? subId : "")
+        const resolvedClientRole = roleClientToDisplayLabel(subBinding?.roleClient)
+        setClientRole(resolvedClientRole)
+        setClientPermissionOverrides(
+          sanitizeClientPermissionOverrides(
+            resolvedClientRole,
+            options?.permissionOverrides ??
+              createDefaultClientPermissionOverrides(resolvedClientRole),
+          ),
+        )
+        pendingAssignedModuleAccessRef.current =
+          options?.assignedModuleAccess && options.assignedModuleAccess.length > 0
+            ? options.assignedModuleAccess
+            : null
+      }
+
+      if (cached) {
+        preserveScopeSelectionOnNextFetchRef.current = true
+        pendingOrgResolutionFromBindingsRef.current = false
+        pendingModuleBindingsRef.current = cached.moduleBindings
+        setSelectedOrgIds(cached.selectedOrgIds)
+      } else if (isEditMode) {
+        pendingModuleBindingsRef.current = null
+        pendingOrgResolutionFromBindingsRef.current = true
+        preserveScopeSelectionOnNextFetchRef.current = true
+      } else {
+        pendingModuleBindingsRef.current = null
+        pendingOrgResolutionFromBindingsRef.current = false
+        preserveScopeSelectionOnNextFetchRef.current = false
+        setSelectedOrgIds([])
+      }
+    },
+    [
+      clientSubscriptionId,
+      isEditMode,
+      persistSubscriptionScopeDraft,
+      roleClientToDisplayLabel,
+      subscriptionScopeById,
+      subscriptions,
+    ],
   )
 
   const editingUserMemberships = useMemo(() => {
@@ -932,6 +1106,10 @@ export default function GlobalUsersPage() {
     setClientSubscriptionId(firstSub?.id || "")
     setClientSelectedSubscriptionIds(firstSub?.id ? [firstSub.id] : [])
     setSubscriptionSeatsById({})
+    setSubscriptionScopeById({})
+    subscriptionScopeMetaRef.current = {}
+    pendingModuleBindingsRef.current = null
+    pendingOrgResolutionFromBindingsRef.current = false
     setInternalSubscription("")
     setInternalSubscriptionId("")
     // Reset scope selections and module access
@@ -1079,24 +1257,36 @@ export default function GlobalUsersPage() {
               })
             }
           }
+          const allOrgIds = normalizeOrganizationIdsList(
+            orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
+          )
+          subscriptionScopeMetaRef.current[requestKey] = {
+            orgNumericIds: allOrgIds,
+            domains: flatDomains,
+          }
+
+          if (pendingOrgResolutionFromBindingsRef.current) {
+            pendingOrgResolutionFromBindingsRef.current = false
+            const orgIdsFromBindings = resolveOrgIdsFromBindingsForSubscription(
+              editUserBindingsRef.current,
+              allOrgIds,
+            )
+            setSelectedOrgIds(orgIdsFromBindings)
+            preserveScopeSelectionOnNextFetchRef.current = true
+          }
+
+          const resolvedOrgsFromBindings = preserveScopeSelection
           let domainsHydratedFromSubscriptionOrgs = false
           if (flatDomains.length > 0) {
             setSubscriptionDomains(flatDomains)
-            if (!preserveScopeSelection) {
-              const allOrgIds = normalizeOrganizationIdsList(
-                orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-              )
+            if (!resolvedOrgsFromBindings) {
               setSelectedOrgIds(allOrgIds)
             }
             domainsHydratedFromSubscriptionOrgs = true
           } else {
             setSubscriptionDomains([])
-            if (!preserveScopeSelection) {
-              setSelectedOrgIds(
-                normalizeOrganizationIdsList(
-                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-                ),
-              )
+            if (!resolvedOrgsFromBindings) {
+              setSelectedOrgIds(allOrgIds)
             }
           }
 
@@ -1109,16 +1299,20 @@ export default function GlobalUsersPage() {
               }))
               setSubscriptionDomains(domains)
               if (!preserveScopeSelection) {
-                const allOrgIds = normalizeOrganizationIdsList(
-                  orgs.map((o) => resolveOrganizationNumericId(o as Record<string, unknown>)),
-                )
                 setSelectedOrgIds(allOrgIds)
+              }
+              subscriptionScopeMetaRef.current[requestKey] = {
+                orgNumericIds: allOrgIds,
+                domains,
               }
             }
           }
 
           // Set module bindings to only the modules enabled on this subscription (replace, do not merge)
-          if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
+          if (pendingModuleBindingsRef.current) {
+            setModuleBindings(pendingModuleBindingsRef.current)
+            pendingModuleBindingsRef.current = null
+          } else if (sub.moduleAccesses && Array.isArray(sub.moduleAccesses) && sub.moduleAccesses.length > 0) {
             const newModuleBindings: Record<string, boolean> = {}
             sub.moduleAccesses.forEach((ma: any) => {
               if (ma.subModules && Array.isArray(ma.subModules)) {
@@ -1797,6 +1991,10 @@ export default function GlobalUsersPage() {
       user.scopeId ??
       memberships[0]?.scopeId
     editUserBindingsRef.current = []
+    subscriptionScopeMetaRef.current = {}
+    pendingModuleBindingsRef.current = null
+    pendingOrgResolutionFromBindingsRef.current = false
+    setSubscriptionScopeById({})
     latestSubscriptionDetailsIdRef.current = null
     preserveScopeSelectionOnNextFetchRef.current = false
     setSubscriptionOrgs([])
@@ -1942,50 +2140,30 @@ export default function GlobalUsersPage() {
     (subscriptionId: string | number): Array<{ scopeType: string; scopeId: number }> => {
       const subIdNum = Number(subscriptionId)
       if (!Number.isFinite(subIdNum) || subIdNum <= 0) return []
-      const scopeBindings: Array<{ scopeType: string; scopeId: number }> = [
-        { scopeType: "subscription", scopeId: subIdNum },
-      ]
-      if (String(subscriptionId) !== String(clientSubscriptionId)) {
-        return scopeBindings
+      const key = String(subscriptionId)
+      const meta =
+        key === String(clientSubscriptionId)
+          ? { orgNumericIds: subscriptionOrgNumericIds, domains: subscriptionDomains }
+          : subscriptionScopeMetaRef.current[key]
+      if (!meta) {
+        return [{ scopeType: "subscription", scopeId: subIdNum }]
       }
-      const allOrgIds = subscriptionOrgNumericIds
-      const selectedOrgIdsForScope = normalizeOrganizationIdsList(selectedVisibleOrgIds)
-      if (
-        allOrgIds.length > 0 &&
-        selectedOrgIdsForScope.length > 0 &&
-        selectedOrgIdsForScope.length < allOrgIds.length
-      ) {
-        selectedOrgIdsForScope.forEach((orgId) => {
-          scopeBindings.push({ scopeType: "organization", scopeId: orgId })
-        })
-      }
-      const orgIdsForDomains =
-        selectedOrgIdsForScope.length > 0 ? selectedOrgIdsForScope : allOrgIds
-      const domainIdsForBindings = [...selectedDomainIds]
-      if (domainIdsForBindings.length === 0 && orgIdsForDomains.length > 0) {
-        const seen = new Set<number>()
-        for (const orgId of orgIdsForDomains) {
-          for (const d of getDomainsForOrganization(subscriptionDomains, orgId)) {
-            const id = resolveDomainNumericId(d as Record<string, unknown>)
-            if (id != null && !seen.has(id)) {
-              seen.add(id)
-              domainIdsForBindings.push(id)
+      const draft =
+        key === String(clientSubscriptionId)
+          ? { selectedOrgIds, moduleBindings }
+          : subscriptionScopeById[key] ?? {
+              selectedOrgIds: meta.orgNumericIds,
+              moduleBindings: {},
             }
-          }
-        }
-      }
-      domainIdsForBindings.forEach((domainId) => {
-        const n = Number(domainId)
-        if (Number.isFinite(n) && n > 0) scopeBindings.push({ scopeType: "domain", scopeId: n })
-      })
-      return scopeBindings
+      return buildScopeBindingsFromDraft(subIdNum, draft, meta)
     },
     [
       clientSubscriptionId,
-      selectedVisibleOrgIds,
-      selectedDomainIds,
-      subscriptionOrgNumericIds,
+      moduleBindings,
+      selectedOrgIds,
       subscriptionDomains,
+      subscriptionOrgNumericIds,
+      subscriptionScopeById,
     ],
   )
 
@@ -2014,23 +2192,103 @@ export default function GlobalUsersPage() {
       .filter((m): m is { product: string; subModule: string } => m != null)
   }, [moduleBindings, subscriptionModuleOptions])
 
+  const getRequestedModulesForSubscription = useCallback(
+    (subscriptionId: string | number) => {
+      const key = String(subscriptionId)
+      const draft =
+        key === String(clientSubscriptionId)
+          ? { selectedOrgIds, moduleBindings }
+          : subscriptionScopeById[key]
+      if (!draft) {
+        return buildRequestedModulesFromBindings(moduleBindings)
+      }
+      return buildRequestedModulesFromBindings(draft.moduleBindings)
+    },
+    [clientSubscriptionId, moduleBindings, selectedOrgIds, subscriptionScopeById],
+  )
+
+  const buildAssignedModuleAccessForRole = useCallback(
+    (
+      displayRole: string,
+      overrides: ClientPermissionOverrides,
+      modules: Array<{ product: string; subModule: string }>,
+    ): Array<{ product: string; subModules: string[] }> | null => {
+      const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
+      if (role === "client_admin") return null
+      const sanitized = sanitizeClientPermissionOverrides(displayRole, overrides)
+      if (isClientPermissionGranted(role, "access_all_products_subscription", sanitized)) {
+        return null
+      }
+      const perProduct = new Map<string, Set<string>>()
+      for (const mod of modules) {
+        if (!perProduct.has(mod.product)) perProduct.set(mod.product, new Set())
+        perProduct.get(mod.product)!.add(mod.subModule)
+      }
+      return Array.from(perProduct.entries()).map(([product, subModules]) => ({
+        product,
+        subModules: [...subModules],
+      }))
+    },
+    [],
+  )
+
   const buildAssignedModuleAccessPayload = useCallback((): Array<{ product: string; subModules: string[] }> | null => {
-    if (clientRole === "Admin") return null
-    const role = CLIENT_ROLE_MAP[clientRole] || "client_view_only"
-    const overrides = sanitizeClientPermissionOverrides(clientRole, clientPermissionOverrides)
-    if (isClientPermissionGranted(role, "access_all_products_subscription", overrides)) {
-      return null
-    }
-    const perProduct = new Map<string, Set<string>>()
-    for (const module of buildRequestedModules()) {
-      if (!perProduct.has(module.product)) perProduct.set(module.product, new Set())
-      perProduct.get(module.product)!.add(module.subModule)
-    }
-    return Array.from(perProduct.entries()).map(([product, subModules]) => ({
-      product,
-      subModules: [...subModules],
-    }))
-  }, [buildRequestedModules, clientPermissionOverrides, clientRole])
+    return buildAssignedModuleAccessForRole(clientRole, clientPermissionOverrides, buildRequestedModules())
+  }, [buildAssignedModuleAccessForRole, buildRequestedModules, clientPermissionOverrides, clientRole])
+
+  const addClientUserToSubscription = useCallback(
+    async (params: {
+      userId: number
+      subscriptionId: string | number
+      role: string
+      scopeBindings: Array<{ scopeType: string; scopeId: number }>
+      permissionOverrides?: ClientPermissionOverrides
+      assignedModuleAccess?: Array<{ product: string; subModules: string[] }> | null
+      canAssignRoles: boolean
+    }): Promise<{ error?: string }> => {
+      const targetSubId = Number(params.subscriptionId)
+      const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
+        `/users/${params.userId}/bindings`,
+      )
+      if (bindingsRes.error) return { error: bindingsRes.error }
+      const bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+
+      if (!bindings.some((b) => b.scopeType === "subscription" && b.scopeId === targetSubId)) {
+        const createRes = await apiClient.post(`/users/${params.userId}/bindings`, {
+          roleClient: params.role,
+          scopeType: "subscription",
+          scopeId: targetSubId,
+        })
+        if (createRes.error) {
+          return { error: createRes.error || "Failed to add user to subscription" }
+        }
+      }
+
+      if (params.canAssignRoles) {
+        const roleRes = await apiClient.put(`/subscriptions/${params.subscriptionId}/users/${params.userId}/role`, {
+          role: params.role,
+          ...(params.role !== "client_admin" ? { permissionOverrides: params.permissionOverrides } : {}),
+          assignedModuleAccess: params.assignedModuleAccess,
+        })
+        if (roleRes.error) return { error: roleRes.error }
+      }
+
+      for (const binding of params.scopeBindings.filter((b) => b.scopeType !== "subscription")) {
+        if (bindings.some((b) => b.scopeType === binding.scopeType && b.scopeId === binding.scopeId)) {
+          continue
+        }
+        const createRes = await apiClient.post(`/users/${params.userId}/bindings`, {
+          roleClient: params.role,
+          scopeType: binding.scopeType,
+          scopeId: binding.scopeId,
+        })
+        if (createRes.error) return { error: createRes.error }
+      }
+
+      return {}
+    },
+    [],
+  )
 
   const validateDraftRows = useCallback((rows: WizardUserDraft[]) => {
     for (const row of rows) {
@@ -2086,6 +2344,7 @@ export default function GlobalUsersPage() {
       toast.error("No available seats in one or more selected subscriptions")
       return
     }
+    persistSubscriptionScopeDraft(clientSubscriptionId)
     if (!clientFullName.trim()) {
       toast.error("Full name is required")
       return
@@ -2125,21 +2384,31 @@ export default function GlobalUsersPage() {
       }
 
       for (const rawSubId of editNewSubscriptionIds) {
-        if (String(rawSubId) === String(clientSubscriptionId)) continue
-        const scopeBindings = buildClientScopeBindingsForSubscription(rawSubId)
+        const scopeBindings =
+          String(rawSubId) === String(clientSubscriptionId)
+            ? buildClientScopeBindings()
+            : buildClientScopeBindingsForSubscription(rawSubId)
         if (scopeBindings.length === 0) {
           toast.error("Invalid subscription")
           return
         }
-        const provisionRes = await apiClient.post(`/subscriptions/${rawSubId}/users/provision`, {
-          email: emailForSave,
+        const addRes = await addClientUserToSubscription({
+          userId: editUserId,
+          subscriptionId: rawSubId,
           role,
           scopeBindings,
-          ...(role !== "client_admin" ? { permissionOverrides } : {}),
-          ...(requestedModules.length > 0 ? { requestedModules } : {}),
+          permissionOverrides,
+          assignedModuleAccess: canAssignRoles
+            ? buildAssignedModuleAccessForRole(
+                clientRole,
+                clientPermissionOverrides,
+                getRequestedModulesForSubscription(rawSubId),
+              )
+            : undefined,
+          canAssignRoles,
         })
-        if (provisionRes.error) {
-          toast.error(provisionRes.error)
+        if (addRes.error) {
+          toast.error(addRes.error)
           return
         }
       }
@@ -2147,24 +2416,7 @@ export default function GlobalUsersPage() {
       const activeSubscriptionIsNew = editNewSubscriptionIds.some(
         (id) => String(id) === String(clientSubscriptionId),
       )
-      if (activeSubscriptionIsNew) {
-        const scopeBindings = buildClientScopeBindings()
-        if (scopeBindings.length === 0) {
-          toast.error("Invalid subscription")
-          return
-        }
-        const provisionRes = await apiClient.post(`/subscriptions/${clientSubscriptionId}/users/provision`, {
-          email: emailForSave,
-          role,
-          scopeBindings,
-          ...(role !== "client_admin" ? { permissionOverrides } : {}),
-          ...(requestedModules.length > 0 ? { requestedModules } : {}),
-        })
-        if (provisionRes.error) {
-          toast.error(provisionRes.error)
-          return
-        }
-      } else {
+      if (!activeSubscriptionIsNew) {
         const targetSubId = Number(clientSubscriptionId)
         const bindingsRes = await apiClient.get<Array<{ id: string; scopeType: string; scopeId: number }>>(
           `/users/${editUserId}/bindings`,
@@ -2253,7 +2505,7 @@ export default function GlobalUsersPage() {
     buildClientScopeBindings,
     buildClientScopeBindingsForSubscription,
     buildAssignedModuleAccessPayload,
-    buildRequestedModules,
+    addClientUserToSubscription,
     canAssignRoles,
     isClientByRole,
     validateClientOrganizationScope,
@@ -2265,6 +2517,9 @@ export default function GlobalUsersPage() {
     subscriptionOrgNumericIds,
     subscriptionDomains,
     editNewSubscriptionIds,
+    getRequestedModulesForSubscription,
+    persistSubscriptionScopeDraft,
+    buildAssignedModuleAccessForRole,
   ])
 
   const saveInternalUserEdit = useCallback(async () => {
@@ -2358,6 +2613,7 @@ export default function GlobalUsersPage() {
       toast.error("No available seats in the selected subscriptions")
       return
     }
+    persistSubscriptionScopeDraft(clientSubscriptionId)
     if (selectionSeatsRemaining !== null && clientDrafts.length > selectionSeatsRemaining) {
       toast.error(
         selectionSeatsRemaining === 1
@@ -2367,7 +2623,6 @@ export default function GlobalUsersPage() {
       return
     }
     const frontendBaseUrl = getFrontendBaseUrl()
-    const requestedModules = buildRequestedModules()
     setIsBulkCreating(true)
     let successCount = 0
     try {
@@ -2387,22 +2642,71 @@ export default function GlobalUsersPage() {
           lookupRes.data && typeof lookupRes.data === "object" && lookupRes.data.id != null
             ? lookupRes.data
             : null
-        const useProvisionForAll = existingUser?.inviteAccepted === true
+        let userId =
+          existingUser?.id != null
+            ? typeof existingUser.id === "number"
+              ? existingUser.id
+              : Number(existingUser.id)
+            : undefined
+        if (userId != null && (Number.isNaN(userId) || userId <= 0)) {
+          userId = undefined
+        }
+        const useBindingsForAll = existingUser?.inviteAccepted === true
         let rowSucceeded = true
 
         for (let subIndex = 0; subIndex < selectedClientSubscriptionIds.length; subIndex += 1) {
           const subscriptionId = selectedClientSubscriptionIds[subIndex]
           const scopeBindings = buildClientScopeBindingsForSubscription(subscriptionId)
+          const requestedModulesForSub = getRequestedModulesForSubscription(subscriptionId)
           if (scopeBindings.length === 0) {
             toast.error(`${email}: Invalid subscription`)
             rowSucceeded = false
             break
           }
-          const useProvision = useProvisionForAll || subIndex > 0
-          const endpoint = useProvision
-            ? `/subscriptions/${subscriptionId}/users/provision`
-            : `/subscriptions/${subscriptionId}/users/invite`
-          const response = await apiClient.post(endpoint, {
+          const shouldUseBindings = useBindingsForAll || subIndex > 0
+          if (shouldUseBindings) {
+            if (userId == null) {
+              const refreshLookup = await apiClient.get<{ id?: number }>(
+                `/users?emailOrUsername=${encodeURIComponent(email)}`,
+              )
+              const refreshedId = refreshLookup.data?.id
+              userId =
+                refreshedId != null
+                  ? typeof refreshedId === "number"
+                    ? refreshedId
+                    : Number(refreshedId)
+                  : undefined
+            }
+            if (userId == null || Number.isNaN(userId) || userId <= 0) {
+              toast.error(`${email}: User not found after invitation`)
+              rowSucceeded = false
+              break
+            }
+            const assignedModuleAccess = canAssignRoles
+              ? buildAssignedModuleAccessForRole(
+                  displayRole,
+                  permissionOverrides ?? {},
+                  requestedModulesForSub,
+                )
+              : undefined
+            const addRes = await addClientUserToSubscription({
+              userId,
+              subscriptionId,
+              role,
+              scopeBindings,
+              permissionOverrides,
+              assignedModuleAccess,
+              canAssignRoles,
+            })
+            if (addRes.error) {
+              toast.error(`${email}: ${addRes.error}`)
+              rowSucceeded = false
+              break
+            }
+            continue
+          }
+
+          const response = await apiClient.post(`/subscriptions/${subscriptionId}/users/invite`, {
             email,
             phone: hasPhone ? `${row.phoneCountryCode} ${row.phoneNumber}`.trim() : undefined,
             phoneCountryCode: row.phoneCountryCode || undefined,
@@ -2413,8 +2717,8 @@ export default function GlobalUsersPage() {
             role,
             scopeBindings,
             ...(role !== "client_admin" ? { permissionOverrides } : {}),
-            ...(requestedModules.length > 0 ? { requestedModules } : {}),
-            ...(!useProvision && frontendBaseUrl ? { frontendBaseUrl } : {}),
+            ...(requestedModulesForSub.length > 0 ? { requestedModules: requestedModulesForSub } : {}),
+            ...(frontendBaseUrl ? { frontendBaseUrl } : {}),
             ...(createClientEmailOtpEnabled ? { emailOtpEnabled: true } : {}),
           })
           if (response.error) {
@@ -2422,6 +2726,16 @@ export default function GlobalUsersPage() {
             rowSucceeded = false
             break
           }
+          const refreshLookup = await apiClient.get<{ id?: number }>(
+            `/users?emailOrUsername=${encodeURIComponent(email)}`,
+          )
+          const refreshedId = refreshLookup.data?.id
+          userId =
+            refreshedId != null
+              ? typeof refreshedId === "number"
+                ? refreshedId
+                : Number(refreshedId)
+              : undefined
         }
 
         if (rowSucceeded) successCount += 1
@@ -2450,7 +2764,11 @@ export default function GlobalUsersPage() {
     selectionSeatsRemaining,
     seatAvailable,
     buildClientScopeBindingsForSubscription,
-    buildRequestedModules,
+    getRequestedModulesForSubscription,
+    persistSubscriptionScopeDraft,
+    buildAssignedModuleAccessForRole,
+    addClientUserToSubscription,
+    clientSubscriptionId,
     validateDraftRows,
     validateClientOrganizationScope,
     canAssignRoles,
@@ -3232,32 +3550,17 @@ export default function GlobalUsersPage() {
                           )
                           if (!activeStillSelected) {
                             const nextActiveId = nextIds[0]
-                            const selected = subscriptions.find(
-                              (sub) => String(sub.id) === String(nextActiveId),
-                            )
-                            setClientSubscriptionId(nextActiveId)
-                            setClientSubscription(selected?.name || "")
-                            if (isEditMode) {
-                              applyClientEditSubscriptionContext(
-                                nextActiveId,
-                                editUserBindingsRef.current,
-                              )
-                            } else {
-                              setSelectedOrgIds([])
-                            }
+                            activateClientSubscriptionContext(nextActiveId, {
+                              bindings: editUserBindingsRef.current,
+                            })
                           }
                         }}
                         activeId={clientSubscriptionId}
                         onActiveIdChange={(id) => {
                           if (id == null) return
-                          const selected = subscriptions.find((sub) => String(sub.id) === String(id))
-                          setClientSubscriptionId(id)
-                          setClientSubscription(selected?.name || "")
-                          if (isEditMode) {
-                            applyClientEditSubscriptionContext(id, editUserBindingsRef.current)
-                          } else {
-                            setSelectedOrgIds([])
-                          }
+                          activateClientSubscriptionContext(id, {
+                            bindings: editUserBindingsRef.current,
+                          })
                         }}
                         subscriptions={subscriptions}
                         isLoading={isLoadingSubscriptions}

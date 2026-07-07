@@ -29,29 +29,22 @@ export function ClientSubscriptionGate({ children }: ClientSubscriptionGateProps
   const { isClientUser, isLoading, subscriptions } = useClientActiveSubscription()
 
   const isPublic = isPublicPath(pathname)
+  const mustPickSubscription =
+    isClientUser &&
+    subscriptions.length >= 2 &&
+    needsClientSubscriptionSelection(subscriptions)
 
   useEffect(() => {
-    if (authLoading || isLoading || !isAuthenticated || isPublic || !isClientUser) return
-    if (subscriptions.length <= 1) return
-    if (!needsClientSubscriptionSelection(subscriptions)) return
+    if (authLoading || isLoading || !isAuthenticated || isPublic || !mustPickSubscription) return
     const redirect = `${pathname ?? "/"}${typeof window !== "undefined" ? window.location.search : ""}`
     router.replace(`/select-subscription?redirect=${encodeURIComponent(redirect)}`)
-  }, [
-    authLoading,
-    isAuthenticated,
-    isClientUser,
-    isLoading,
-    isPublic,
-    pathname,
-    router,
-    subscriptions,
-  ])
+  }, [authLoading, isAuthenticated, isLoading, isPublic, mustPickSubscription, pathname, router])
 
   if (!isAuthenticated || isPublic) {
     return <>{children}</>
   }
 
-  if (authLoading || (isClientUser && isLoading)) {
+  if (authLoading || isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -59,11 +52,7 @@ export function ClientSubscriptionGate({ children }: ClientSubscriptionGateProps
     )
   }
 
-  if (
-    isClientUser &&
-    subscriptions.length > 1 &&
-    needsClientSubscriptionSelection(subscriptions)
-  ) {
+  if (mustPickSubscription) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />

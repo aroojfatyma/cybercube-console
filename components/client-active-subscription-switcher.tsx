@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useState } from "react"
 import { Building2, Check, ChevronsUpDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -67,12 +68,70 @@ export function ClientActiveSubscriptionSwitcher({
     activeSubscription,
     setActiveSubscription,
     hasMultipleSubscriptions,
+    needsSelection,
     isLoading,
     isClientUser,
   } = useClientActiveSubscription()
   const [open, setOpen] = useState(false)
 
-  if (!isClientUser || isLoading || !activeSubscription) return null
+  if (!isClientUser || isLoading) return null
+
+  if (needsSelection) {
+    const chooseLabel = "Choose subscription"
+    if (variant === "hero") {
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          asChild
+          className={cn(
+            "h-[58px] w-[min(100%,320px)] justify-start gap-3 rounded-2xl px-3 text-left sm:w-[320px]",
+            heroGlassControlClassName,
+            className,
+          )}
+        >
+          <Link href="/select-subscription">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 text-primary">
+              <Building2 className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
+                Subscription
+              </span>
+              <span className="mt-0.5 block truncate text-sm font-semibold text-white">
+                {chooseLabel}
+              </span>
+            </span>
+            <ChevronsUpDown className="h-4 w-4 shrink-0 text-white/55" />
+          </Link>
+        </Button>
+      )
+    }
+
+    return (
+      <Card className={cn("border-border/60 bg-card/80", className)}>
+        <CardContent className="p-3 sm:p-4">
+          <Link
+            href="/select-subscription"
+            className="flex w-full items-center justify-between gap-2 rounded-md text-left outline-none ring-offset-background transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <span className="text-xs text-muted-foreground">Working in subscription</span>
+              <p className="truncate text-sm font-semibold text-foreground sm:text-base">
+                {chooseLabel}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {subscriptions.length} subscriptions available
+              </p>
+            </div>
+            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          </Link>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (!activeSubscription) return null
 
   const handleSelect = (subscriptionId: number) => {
     setActiveSubscription(subscriptionId)

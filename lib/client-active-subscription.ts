@@ -6,6 +6,7 @@ export type ClientSubscriptionOption = {
   id: number
   name: string
   status?: string
+  organizationNames?: string[]
 }
 
 function readStoredId(): number | null {
