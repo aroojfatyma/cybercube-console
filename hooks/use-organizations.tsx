@@ -315,7 +315,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
 
     fetchOrganizations()
-  }, [isAuthenticated, authLoading, pathname, profile?.id, isClientUser, activeSubscriptionId, dispatch, reduxOrganizations, reduxSelectedOrganizationId])
+  }, [isAuthenticated, authLoading, pathname, profile?.id, isClientUser, activeSubscriptionId, dispatch])
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -586,7 +586,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     } finally {
       dispatch(setReduxLoading(false))
     }
-  }, [isAuthenticated, dispatch, reduxOrganizations, isClientUser, activeSubscriptionId, reduxSelectedOrganizationId])
+  }, [isAuthenticated, dispatch, reduxOrganizations, isClientUser, activeSubscriptionId])
 
   const selectedOrganization = useMemo(
     () => reduxSelectedOrganization || organizations.find((org) => org.id === selectedOrganizationId),
