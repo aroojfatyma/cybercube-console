@@ -68,11 +68,11 @@ export function useCurrentUserProfile() {
     setIsLoading(true)
     try {
       const storedSubId = getClientActiveSubscriptionId()
-      const query =
+      const profileEndpoint =
         storedSubId != null && storedSubId >= 1
-          ? { subscriptionId: String(storedSubId) }
-          : undefined
-      const res = await apiClient.get<CurrentUserProfile>('/auth/profile', query, true)
+          ? `/auth/profile?subscriptionId=${storedSubId}`
+          : "/auth/profile"
+      const res = await apiClient.get<CurrentUserProfile>(profileEndpoint, undefined, true)
       if (!res.error && res.data) {
         const data = res.data as CurrentUserProfile & {
           subscriptionId?: number
@@ -107,7 +107,10 @@ export function useCurrentUserProfile() {
     return () => window.removeEventListener('cybercube-auth-sync', onAuthSync)
   }, [fetchProfile])
 
-  const isClientUser = Boolean(profile?.userType && String(profile.userType).toLowerCase() === 'client')
+  const isClientUser = Boolean(
+    profile?.isClient === true ||
+      (profile?.userType && String(profile.userType).toLowerCase() === "client"),
+  )
   const isInternalUser = Boolean(profile?.userType && String(profile.userType).toLowerCase() === 'internal')
 
   return { profile, isLoading, isClientUser, isInternalUser, refetch: fetchProfile }

@@ -12,6 +12,7 @@ import {
   ACCOUNT_DISABLED_ACCESS_MESSAGE,
   buildLoginRedirectUrl,
 } from '@/lib/auth-access-messages'
+import { clearClientSubscriptionCache } from '@/lib/client-subscription-cache'
 
 interface User {
   id: string
@@ -167,6 +168,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const clearSessionState = useCallback(() => {
     dispatch(clearAuth())
     dispatch(clearCache())
+    clearClientSubscriptionCache()
     setUser(null)
     apiClient.removeAuthToken()
     if (typeof window !== 'undefined') {

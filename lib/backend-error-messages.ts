@@ -89,8 +89,6 @@ const EXACT_BACKEND_MESSAGES: Record<string, string> = {
   'authtoken is required for the selected authtype': 'An authentication token is required.',
   'subscription must be active or poc to invite users':
     'Users can only be invited on active or trial subscriptions.',
-  'subscription must be active or poc to provision users':
-    'Users can only be added on active or trial subscriptions.',
   'a pending invite already exists for this email': 'An invitation has already been sent to this email.',
   'user with this email already exists and has accepted their invite':
     'A user with this email already exists.',

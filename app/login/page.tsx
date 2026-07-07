@@ -16,6 +16,7 @@ import {
   SUBSCRIPTION_EXPIRED_ACCESS_MESSAGE,
 } from '@/lib/auth-access-messages'
 import { resolvePostLoginPath } from '@/lib/client-subscription-routing'
+import { clearClientSubscriptionCache } from '@/lib/client-subscription-cache'
 
 type AuthInputMode = 'totp' | 'email_otp'
 
@@ -178,6 +179,7 @@ export default function LoginPage() {
         return false
       }
 
+      clearClientSubscriptionCache()
       apiClient.setAuthToken(accessToken)
 
       if (refreshToken && typeof window !== 'undefined') {
@@ -197,31 +199,15 @@ export default function LoginPage() {
 
       syncAuthFromStorage()
 
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('cybercube-auth-sync'))
-      }
-
-      try {
-        const orgResponse = await apiClient.get<unknown[]>('/organizations')
-        if (!orgResponse.error && orgResponse.data) {
-          const { extractArrayData } = await import('@/lib/api-utils')
-          const organizations = extractArrayData(orgResponse)
-
-          if (organizations.length > 0 && typeof window !== 'undefined') {
-            localStorage.setItem('cybercube_organizations', JSON.stringify(organizations))
-          }
-        }
-      } catch (orgError) {
-        console.warn('Failed to fetch organizations on login:', orgError)
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("cybercube-auth-sync"))
       }
 
       toast.success(payload.message || 'Login successful!')
       setIsRedirecting(true)
       const redirectPath = searchParams?.get('redirect') || '/'
       const nextPath = await resolvePostLoginPath(redirectPath)
-      setTimeout(() => {
-        router.push(nextPath)
-      }, 300)
+      router.push(nextPath)
       return true
     },
     [router, searchParams, syncAuthFromStorage],
