@@ -36,22 +36,6 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
-  const previousSubscriptionIdRef = useRef<number | null>(getClientActiveSubscriptionId())
-
-  // Clear selected organizations when subscription changes
-  useEffect(() => {
-    const onSubscriptionChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
-      const newSubscriptionId = detail?.subscriptionId ?? getClientActiveSubscriptionId()
-      if (previousSubscriptionIdRef.current !== newSubscriptionId) {
-        previousSubscriptionIdRef.current = newSubscriptionId
-        setSelectedOrganizations([])
-        window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
-      }
-    }
-    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
-    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
-  }, [])
 
   // Load persisted selected organizations from localStorage on mount
   useEffect(() => {
