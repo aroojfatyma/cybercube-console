@@ -420,7 +420,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
   const isLocked = Boolean(card.locked || card.comingSoon)
   const isDataLoading = !isLocked && card.status === "loading"
   const isChecking = Boolean(card.accessLoading || isDataLoading)
-  const showBodySkeleton = isChecking
+  const showBodySkeleton = isChecking || isLocked
   const cardClassName = cn(
     "landing-product-card group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
     isLocked
@@ -444,71 +444,60 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
             </div>
           </div>
           {isChecking || isLocked ? (
-            <CheckingStatusBadge checking={isChecking} />
+            <CheckingStatusBadge checking={Boolean(card.accessLoading)} />
           ) : null}
         </div>
 
-        {showBodySkeleton ? (
-          <div
-            className={cn(
-              "flex min-h-0 flex-1 flex-col",
-              isLocked && !card.accessLoading && "pointer-events-none opacity-55 blur-[2px]",
-            )}
-            aria-busy="true"
-            aria-label="Loading product metrics"
-          >
-            <ProductMetricCardBodySkeleton includeButton={!isLocked || Boolean(card.accessLoading)} />
-          </div>
-        ) : isLocked ? (
-          <>
-            <div className="mt-6 flex-1 pointer-events-none opacity-55 blur-[2px]" aria-hidden>
-              <ProductMetricCardBodySkeleton includeButton={false} />
-            </div>
-            <span
-              className="group/locked-button relative mt-5 flex w-full cursor-not-allowed items-center justify-center rounded-2xl border border-primary/15 bg-primary/20 px-4 py-3 text-primary/70"
-              title="Not included in your assigned access"
-            >
-              <Lock className="h-4 w-4" />
-              <span className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-lg border border-primary/20 bg-popover px-2.5 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition group-hover/locked-button:opacity-100">
-                Not included in your assigned access
+        <div
+          className={cn(
+            "relative flex min-h-0 flex-1 flex-col",
+            isLocked && "pointer-events-none opacity-70 blur-[3px]",
+          )}
+        >
+          {showBodySkeleton ? (
+            <ProductMetricCardBodySkeleton includeButton />
+          ) : (
+            <>
+              <div className="mt-6">
+                <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">{card.metricLabel}</p>
+                <p className="mt-3 truncate text-4xl font-semibold leading-none text-foreground 2xl:text-5xl">{card.metricValue}</p>
+              </div>
+
+              <div className="mt-6 grid grid-cols-2 gap-2.5">
+                {card.supportingMetrics.map((metric) => (
+                  <div
+                    key={metric.label}
+                    className="landing-product-stat flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/35 px-3 py-2.5 transition group-hover/product:border-primary/20 group-hover/product:bg-accent/10"
+                  >
+                    <p className="min-w-0 truncate text-xs text-muted-foreground">{metric.label}</p>
+                    <p className="shrink-0 text-base font-semibold text-primary">{metric.value}</p>
+                  </div>
+                ))}
+              </div>
+
+              <span className="mt-auto pt-5">
+                <span className="flex w-full items-center justify-center gap-2 rounded-2xl border border-primary/25 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_18px_40px_-24px_hsl(var(--primary))] transition duration-300 group-hover/product:-translate-y-0.5 group-hover/product:bg-primary/90 group-hover/product:shadow-[0_22px_48px_-24px_hsl(var(--primary))] group-active/product:translate-y-0">
+                  Open Product
+                  <ArrowRight className="h-4 w-4 transition group-hover/product:translate-x-1" />
+                </span>
               </span>
-            </span>
-          </>
-        ) : (
-          <>
-            <div className="mt-6">
-              <p className="text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">{card.metricLabel}</p>
-              <p className="mt-3 truncate text-4xl font-semibold leading-none text-foreground 2xl:text-5xl">{card.metricValue}</p>
-            </div>
-
-            <div className="mt-6 grid grid-cols-2 gap-2.5">
-              {card.supportingMetrics.map((metric) => (
-                <div
-                  key={metric.label}
-                  className="landing-product-stat flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/35 px-3 py-2.5 transition group-hover/product:border-primary/20 group-hover/product:bg-accent/10"
-                >
-                  <p className="min-w-0 truncate text-xs text-muted-foreground">{metric.label}</p>
-                  <p className="shrink-0 text-base font-semibold text-primary">{metric.value}</p>
-                </div>
-              ))}
-            </div>
-
-            <span className="mt-auto pt-5">
-              <span className="flex w-full items-center justify-center gap-2 rounded-2xl border border-primary/25 bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_18px_40px_-24px_hsl(var(--primary))] transition duration-300 group-hover/product:-translate-y-0.5 group-hover/product:bg-primary/90 group-hover/product:shadow-[0_22px_48px_-24px_hsl(var(--primary))] group-active/product:translate-y-0">
-                Open Product
-                <ArrowRight className="h-4 w-4 transition group-hover/product:translate-x-1" />
-              </span>
-            </span>
-          </>
-        )}
-
+            </>
+          )}
+        </div>
       </div>
+      {isLocked ? (
+        <div className="absolute inset-0 z-20 flex items-center justify-center rounded-[1.75rem] bg-background/35 backdrop-blur-[3px]">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
+            {card.accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+          </span>
+        </div>
+      ) : null}
     </>
   )
 
   if (isLocked || !card.href) {
     return (
-      <div className={cardClassName} aria-disabled="true" aria-busy={showBodySkeleton}>
+      <div className={cardClassName} aria-disabled="true" aria-busy={isChecking}>
         {content}
       </div>
     )
