@@ -97,34 +97,6 @@ function CardSubscriptionSkeleton({ className }: { className?: string }) {
   )
 }
 
-function SubscriptionListItem({
-  sub,
-  isActive,
-  nameLoading,
-  showId = true,
-}: {
-  sub: { id: number; name: string }
-  isActive: boolean
-  nameLoading: boolean
-  showId?: boolean
-}) {
-  return (
-    <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-      <div className="min-w-0 space-y-1">
-        {nameLoading ? (
-          <Skeleton className="h-4 w-32" />
-        ) : (
-          <>
-            <p className="truncate text-sm font-medium">{sub.name}</p>
-            {showId ? <p className="text-xs text-muted-foreground">ID: {sub.id}</p> : null}
-          </>
-        )}
-      </div>
-      {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
-    </div>
-  )
-}
-
 type ClientActiveSubscriptionSwitcherProps = {
   variant?: "card" | "hero"
   className?: string
@@ -267,15 +239,25 @@ export function ClientActiveSubscriptionSwitcher({
                   return (
                     <CommandItem
                       key={sub.id}
-                      value={sub.name}
+                      value={`${sub.name} ${sub.id}`}
                       onSelect={() => handleSelect(sub.id)}
                     >
-                      <SubscriptionListItem
-                        sub={sub}
-                        isActive={isActive}
-                        nameLoading={nameLoading}
-                        showId={false}
-                      />
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          {nameLoading ? (
+                            <>
+                              <Skeleton className="h-4 w-32" />
+                              <Skeleton className="h-3 w-14" />
+                            </>
+                          ) : (
+                            <>
+                              <p className="truncate text-sm font-medium">{sub.name}</p>
+                              <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
+                            </>
+                          )}
+                        </div>
+                        {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+                      </div>
                     </CommandItem>
                   )
                 })}
@@ -328,11 +310,22 @@ export function ClientActiveSubscriptionSwitcher({
                         value={`${sub.name} ${sub.id}`}
                         onSelect={() => handleSelect(sub.id)}
                       >
-                        <SubscriptionListItem
-                          sub={sub}
-                          isActive={isActive}
-                          nameLoading={nameLoading}
-                        />
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            {nameLoading ? (
+                              <>
+                                <Skeleton className="h-4 w-32" />
+                                <Skeleton className="h-3 w-14" />
+                              </>
+                            ) : (
+                              <>
+                                <p className="truncate text-sm font-medium">{sub.name}</p>
+                                <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
+                              </>
+                            )}
+                          </div>
+                          {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
+                        </div>
                       </CommandItem>
                     )
                   })}
