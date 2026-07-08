@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -24,6 +25,7 @@ import {
   filterSubscriptionsForPlatform,
   type OrgCoveringSubscription,
 } from "@/lib/org-covering-subscriptions"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 import { cn } from "@/lib/utils"
 import {
   AlertTriangle,
@@ -490,7 +492,19 @@ export default function CubeXCustomizedReportsPage() {
             <div className="space-y-1">
               <p className="text-muted-foreground">Subscription</p>
               <p className="font-medium">
-                {isLoadingTemplateContext ? "Loading..." : coveringSubscription?.name ?? "Not found"}
+                {isLoadingTemplateContext ? (
+                  <Skeleton className="h-4 w-36" />
+                ) : coveringSubscription?.name &&
+                  !isPlaceholderSubscriptionName(
+                    coveringSubscription.name,
+                    coveringSubscription.id,
+                  ) ? (
+                  coveringSubscription.name
+                ) : coveringSubscription ? (
+                  <Skeleton className="h-4 w-36" />
+                ) : (
+                  "Not found"
+                )}
               </p>
             </div>
             <div className="space-y-1">

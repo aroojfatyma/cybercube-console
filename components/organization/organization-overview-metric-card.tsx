@@ -15,7 +15,7 @@ export const ORG_METRIC_CHART_ROSE = "#f87171"
 export type OrganizationOverviewMetricCardProps = {
   title: string
   value: number | string
-  subtitle: string
+  subtitle: React.ReactNode
   icon: React.ReactNode
   iconClassName?: string
   /** When true, sparkline is shown on the right (default false). */
@@ -114,7 +114,7 @@ export function OrganizationOverviewMetricCard({
             showSparkline ? "line-clamp-2" : "line-clamp-1",
             "text-[8px] sm:text-[9px] md:text-[10px] lg:text-xs xl:text-sm",
           )}
-          title={subtitle}
+          title={typeof subtitle === "string" ? subtitle : undefined}
         >
           {subtitle}
         </p>

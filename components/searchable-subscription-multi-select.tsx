@@ -18,10 +18,17 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { SubscriptionOption } from "@/components/searchable-subscription-select"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
 function getSubscriptionName(sub: SubscriptionOption): string {
-  return sub.name || sub.subscriptionName || "Unnamed Subscription"
+  const raw = sub.name || sub.subscriptionName || ""
+  const id = typeof sub.id === "number" ? sub.id : Number(sub.id)
+  if (isPlaceholderSubscriptionName(raw, Number.isFinite(id) ? id : undefined)) {
+    return ""
+  }
+  return raw || "Unnamed Subscription"
 }
 
 function getSubscriptionLabel(sub: SubscriptionOption): string {
@@ -204,13 +211,19 @@ export function SearchableSubscriptionMultiSelect({
                 {sortedSubscriptions.map((sub) => {
                   const id = normalizeSubscriptionId(sub)
                   if (!id) return null
-                  const label = getSubscriptionLabel(sub)
+                  const rawName = sub.name || sub.subscriptionName || ""
+                  const numericId = Number(id)
+                  const nameLoading = isPlaceholderSubscriptionName(
+                    rawName,
+                    Number.isFinite(numericId) ? numericId : undefined,
+                  )
+                  const label = nameLoading ? "" : getSubscriptionLabel(sub)
                   const isSelected = selectedIdSet.has(id)
                   const isLocked = lockedIdSet.has(id)
                   return (
                     <CommandItem
                       key={id}
-                      value={label}
+                      value={label || `subscription-${id}`}
                       onSelect={() => {
                         if (isSelected && isLocked) return
                         toggleSubscription(sub)
@@ -219,7 +232,11 @@ export function SearchableSubscriptionMultiSelect({
                       <Check
                         className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}
                       />
-                      <span className="truncate">{label}</span>
+                      {nameLoading ? (
+                        <Skeleton className="h-4 w-36" />
+                      ) : (
+                        <span className="truncate">{label}</span>
+                      )}
                     </CommandItem>
                   )
                 })}
@@ -236,6 +253,13 @@ export function SearchableSubscriptionMultiSelect({
             if (!id) return null
             const isActive = activeId != null && String(activeId) === id
             const isLocked = lockedIdSet.has(id)
+            const rawName = sub.name || sub.subscriptionName || ""
+            const numericId = Number(id)
+            const nameLoading = isPlaceholderSubscriptionName(
+              rawName,
+              Number.isFinite(numericId) ? numericId : undefined,
+            )
+            const displayName = nameLoading ? "" : getSubscriptionName(sub)
             return (
               <Badge
                 key={id}
@@ -247,13 +271,13 @@ export function SearchableSubscriptionMultiSelect({
                   className="max-w-[12rem] truncate text-left"
                   onClick={() => onActiveIdChange?.(sub.id ?? id)}
                 >
-                  {getSubscriptionName(sub)}
+                  {nameLoading ? <Skeleton className="h-3.5 w-20" /> : displayName}
                 </button>
                 {!isLocked ? (
                   <button
                     type="button"
                     className="rounded-sm p-0.5 hover:bg-muted"
-                    aria-label={`Remove ${getSubscriptionName(sub)}`}
+                    aria-label={nameLoading ? "Remove subscription" : `Remove ${displayName}`}
                     onClick={() => removeSubscription(sub.id ?? id)}
                   >
                     <X className="h-3 w-3" />

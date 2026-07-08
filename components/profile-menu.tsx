@@ -88,6 +88,7 @@ export type ProfileOrganizationSwitcher = {
   selectedIds: number[]
   onChange: (ids: number[]) => void
   onRefetch?: () => Promise<void>
+  isLoading?: boolean
   /** When true, prompts to pick a subscription if the selected org has multiple. */
   isInternalUser?: boolean
 }
@@ -291,6 +292,7 @@ export function ProfileMenu({
           selectedIds={organizationSwitcher.selectedIds}
           onChange={onOrganizationChange}
           onRefetch={organizationSwitcher.onRefetch}
+          isLoading={organizationSwitcher.isLoading}
           isInternalUser={organizationSwitcher.isInternalUser}
           onOpenBillingSubscription={openBillingSubscriptionForOrg}
         />

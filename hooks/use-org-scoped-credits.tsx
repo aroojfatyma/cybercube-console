@@ -84,7 +84,7 @@ export function useOrgScopedCredits({
   const billingSubscriptionDisplayName = useMemo(() => {
     if (billingSubscriptionNumericId == null) return null
     const hit = subscriptionPickerOptions.find((s) => s.id === billingSubscriptionNumericId)
-    return hit?.name ?? `Subscription #${billingSubscriptionNumericId}`
+    return hit?.name ?? null
   }, [billingSubscriptionNumericId, subscriptionPickerOptions])
 
   const pickableOrganizations = useMemo(

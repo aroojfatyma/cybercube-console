@@ -17,6 +17,8 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
 export interface SubscriptionOption {
   id?: string | number
@@ -41,7 +43,12 @@ interface SearchableSubscriptionSelectProps {
 }
 
 function getSubscriptionName(sub: SubscriptionOption): string {
-  return sub.name || sub.subscriptionName || "Unnamed Subscription"
+  const raw = sub.name || sub.subscriptionName || ""
+  const id = typeof sub.id === "number" ? sub.id : Number(sub.id)
+  if (isPlaceholderSubscriptionName(raw, Number.isFinite(id) ? id : undefined)) {
+    return ""
+  }
+  return raw || "Unnamed Subscription"
 }
 
 function getSubscriptionLabel(sub: SubscriptionOption): string {
@@ -128,6 +135,11 @@ export function SearchableSubscriptionSelect({
               <span className="truncate">{displayValue}</span>
               <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
             </>
+          ) : value && isPlaceholderSubscriptionName(value) ? (
+            <>
+              <Skeleton className="h-4 w-32" />
+              <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+            </>
           ) : (
             <>
               <span className="text-muted-foreground">{placeholder}</span>
@@ -156,12 +168,17 @@ export function SearchableSubscriptionSelect({
             <CommandGroup>
               {sortedSubscriptions.map((sub) => {
                 const name = sub.name || sub.subscriptionName || ""
-                const label = getSubscriptionLabel(sub)
+                const id = typeof sub.id === "number" ? sub.id : Number(sub.id)
+                const nameLoading = isPlaceholderSubscriptionName(
+                  name,
+                  Number.isFinite(id) ? id : undefined,
+                )
+                const label = nameLoading ? "" : getSubscriptionLabel(sub)
                 const isSelected = value === name
                 return (
                   <CommandItem
                     key={String(sub.id ?? name)} 
-                    value={label}
+                    value={label || `subscription-${String(sub.id ?? name)}`}
                     onSelect={() => {
                       onValueChange(name)
                       setOpen(false)
@@ -170,7 +187,11 @@ export function SearchableSubscriptionSelect({
                     <Check
                       className={cn("mr-2 h-4 w-4", isSelected ? "opacity-100" : "opacity-0")}
                     />
-                    <span className="truncate">{label}</span>
+                    {nameLoading ? (
+                      <Skeleton className="h-4 w-36" />
+                    ) : (
+                      <span className="truncate">{label}</span>
+                    )}
                   </CommandItem>
                 )
               })}

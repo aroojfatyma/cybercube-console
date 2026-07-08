@@ -1,11 +1,12 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Building2, Check, Loader2, Search } from "lucide-react"
+import { Building2, Check, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 import type { ClientSubscriptionOption } from "@/lib/client-active-subscription"
 import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
@@ -73,9 +74,7 @@ export function ClientSubscriptionSelection({
   const filteredSubscriptions = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return sortedSubscriptions
-    return sortedSubscriptions.filter(
-      (sub) => sub.name.toLowerCase().includes(q) || String(sub.id).includes(q),
-    )
+    return sortedSubscriptions.filter((sub) => sub.name.toLowerCase().includes(q))
   }, [query, sortedSubscriptions])
 
   if (isLoading) {
@@ -83,7 +82,6 @@ export function ClientSubscriptionSelection({
   }
 
   const isResolvingNames =
-    isEnriching &&
     subscriptions.length > 0 &&
     subscriptions.every((sub) => isPlaceholderName(sub.name, sub.id))
 
@@ -113,7 +111,7 @@ export function ClientSubscriptionSelection({
           <Input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name or ID…"
+            placeholder="Search by name…"
             className="h-10 border-border/50 bg-background/50 pl-9"
           />
         </div>
@@ -130,7 +128,7 @@ export function ClientSubscriptionSelection({
         {filteredSubscriptions.map((sub) => {
           const isSelected = selectedId === sub.id
           const statusLabel = formatStatus(sub.status)
-          const nameLoading = isEnriching && isPlaceholderName(sub.name, sub.id)
+          const nameLoading = isPlaceholderName(sub.name, sub.id)
 
           return (
             <button
@@ -162,16 +160,11 @@ export function ClientSubscriptionSelection({
 
                 <div className="min-w-0 flex-1 space-y-1.5">
                   {nameLoading ? (
-                    <div className="h-4 w-3/4 animate-pulse rounded bg-muted/50" />
+                    <Skeleton className="h-4 w-3/4" />
                   ) : (
                     <p className="truncate text-sm font-semibold text-foreground">{sub.name}</p>
                   )}
                   <div className="flex flex-wrap items-center gap-2">
-                    {nameLoading ? (
-                      <div className="h-3 w-16 animate-pulse rounded bg-muted/50" />
-                    ) : (
-                      <span className="text-xs text-muted-foreground">ID {sub.id}</span>
-                    )}
                     {statusLabel ? (
                       <Badge
                         variant="outline"
@@ -186,7 +179,7 @@ export function ClientSubscriptionSelection({
                       {sub.organizationNames.join(" · ")}
                     </p>
                   ) : isEnriching ? (
-                    <div className="h-3 w-2/3 animate-pulse rounded bg-muted/50" />
+                    <Skeleton className="h-3 w-2/3" />
                   ) : (
                     <p className="text-xs text-muted-foreground">No organizations linked</p>
                   )}

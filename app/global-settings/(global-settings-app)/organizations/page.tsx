@@ -24,7 +24,9 @@ import { usePermissions } from "@/hooks/use-permissions"
 import { useSettingsRbac } from "@/hooks/use-settings-rbac"
 import { SettingsAccessGuard } from "@/components/global-settings/settings-access-guard"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
+import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { withClientSubscriptionQuery } from "@/lib/client-subscription-query"
 import { useAppDispatch } from "@/store/hooks"
 import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
@@ -80,6 +82,7 @@ export default function GlobalOrganizationsPage() {
   const { canCreateOrganization, canDeleteOrganization, isClient: isClientByRole } = usePermissions()
   const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const { profile: currentUserProfile, isLoading: profileLoading } = useCurrentUserProfile()
+  const { activeSubscriptionId: clientActiveSubscriptionId } = useClientActiveSubscription()
   const { refetchOrganizations } = useOrganizations()
   const dispatch = useAppDispatch()
   const clientUserId = currentUserProfile?.id ?? (authUser?.id != null ? Number(authUser.id) : undefined)
@@ -118,14 +121,21 @@ export default function GlobalOrganizationsPage() {
     if (fetchingOrganizationsRef.current) {
       return
     }
+
+    // Client users need an active subscription before org lists can be scoped.
+    if (isClientByRole && clientActiveSubscriptionId == null) {
+      setOrganizations([])
+      setIsLoading(false)
+      return
+    }
     
     fetchingOrganizationsRef.current = true
     setIsLoading(true)
     
     try {
-      const url = isClientByRole && clientUserId != null
-        ? `/organizations/user/${clientUserId}/accessible`
-        : '/organizations'
+      const url = isClientByRole
+        ? withClientSubscriptionQuery("/organizations", clientActiveSubscriptionId)
+        : "/organizations"
       const response = await apiClient.get<Organization[]>(url)
       
       if (response.error) {
@@ -142,7 +152,7 @@ export default function GlobalOrganizationsPage() {
       setIsLoading(false)
       fetchingOrganizationsRef.current = false
     }
-  }, [isClientByRole, clientUserId])
+  }, [isClientByRole, clientActiveSubscriptionId])
 
   const fetchPendingSharedDomains = useCallback(async () => {
     try {
@@ -161,6 +171,7 @@ export default function GlobalOrganizationsPage() {
       const url = isClientByRole ? "/auth/me/subscriptions" : "/subscriptions"
       const response = await apiClient.get<
         Array<{
+          id?: number | string
           status?: string
           endDate?: string
           termEnd?: string
@@ -174,11 +185,18 @@ export default function GlobalOrganizationsPage() {
         setSubscriptionsForMetrics([])
         return
       }
-      setSubscriptionsForMetrics(extractArrayData(response))
+      const rows = extractArrayData(response)
+      if (isClientByRole && clientActiveSubscriptionId != null) {
+        setSubscriptionsForMetrics(
+          rows.filter((sub) => String(sub.id) === String(clientActiveSubscriptionId)),
+        )
+        return
+      }
+      setSubscriptionsForMetrics(rows)
     } catch {
       setSubscriptionsForMetrics([])
     }
-  }, [isClientByRole])
+  }, [isClientByRole, clientActiveSubscriptionId])
 
   const subscriptionOverviewMetrics = useMemo(() => {
     if (subscriptionsForMetrics.length === 0) {
@@ -223,10 +241,22 @@ export default function GlobalOrganizationsPage() {
 
   useEffect(() => {
     if (isClientByRole && (profileLoading || clientUserId == null)) return
+    if (isClientByRole && clientActiveSubscriptionId == null) {
+      setOrganizations([])
+      return
+    }
     fetchOrganizations()
     fetchPendingSharedDomains()
     fetchSubscriptionMetrics()
-  }, [fetchOrganizations, fetchPendingSharedDomains, fetchSubscriptionMetrics, isClientByRole, profileLoading, clientUserId])
+  }, [
+    fetchOrganizations,
+    fetchPendingSharedDomains,
+    fetchSubscriptionMetrics,
+    isClientByRole,
+    profileLoading,
+    clientUserId,
+    clientActiveSubscriptionId,
+  ])
 
   const filteredOrganizations = useMemo(() => {
     let filtered = organizations

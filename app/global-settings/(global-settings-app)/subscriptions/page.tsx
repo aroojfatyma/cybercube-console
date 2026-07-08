@@ -233,7 +233,6 @@ export default function GlobalSubscriptionsPage() {
       const matchesQuery =
         !query ||
         (sub.name || '').toLowerCase().includes(query) ||
-        (sub.id || '').toString().toLowerCase().includes(query) ||
         (sub.orgNames || []).some((org) => org.toLowerCase().includes(query)) ||
         (sub.domainList || []).some((domain) => domain.toLowerCase().includes(query))
       const subStatus = (sub.status ?? '').trim()
@@ -424,9 +423,6 @@ export default function GlobalSubscriptionsPage() {
                     <TableRow key={sub.id !== undefined && sub.id !== 'N/A' ? String(sub.id) : `sub-${index}`} className="text-xs sm:text-sm">
                       <TableCell className="min-w-[160px]">
                         <p className="font-semibold text-foreground break-words">{sub.name || "Unnamed Subscription"}</p>
-                        <p className="text-[10px] sm:text-xs text-muted-foreground">
-                          {sub.id && sub.id !== "N/A" ? `ID: ${sub.id}` : "ID unavailable"}
-                        </p>
                       </TableCell>
                     <TableCell>
                       <SubscriptionStatusBadge status={sub?.status} />
