@@ -1,7 +1,7 @@
 "use client"
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react"
-import { ArrowRightLeft, Check, CreditCard, Globe, Search, X } from "lucide-react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ArrowRightLeft, Check, CreditCard, Globe, Loader2, Search, X } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -166,6 +166,7 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   selectedIds,
   onChange,
   onRefetch,
+  isLoading = false,
   isInternalUser = false,
   onOpenBillingSubscription,
 }: {
@@ -175,19 +176,39 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
   selectedIds: number[]
   onChange: (ids: number[]) => void
   onRefetch?: () => Promise<void>
+  isLoading?: boolean
   isInternalUser?: boolean
   onOpenBillingSubscription?: (organizationNumericId: number) => void
 }) {
   const [searchTerm, setSearchTerm] = useState("")
+  const [isRefetching, setIsRefetching] = useState(false)
+  const emptyRefetchAttemptedRef = useRef(false)
   const [orgsWithMultipleSubscriptions, setOrgsWithMultipleSubscriptions] = useState<Set<number>>(
     () => new Set(),
   )
 
+  const showLoading = isLoading || isRefetching
+
   useEffect(() => {
-    if (open && onRefetch && organizations.length === 0) {
-      void onRefetch().catch((err) => console.warn("Failed to refetch organizations:", err))
+    if (!open) {
+      emptyRefetchAttemptedRef.current = false
+      return
     }
-  }, [open, organizations.length, onRefetch])
+    if (organizations.length > 0 || isLoading || !onRefetch) return
+    if (emptyRefetchAttemptedRef.current) return
+
+    emptyRefetchAttemptedRef.current = true
+    let cancelled = false
+    setIsRefetching(true)
+    void onRefetch()
+      .catch((err) => console.warn("Failed to refetch organizations:", err))
+      .finally(() => {
+        if (!cancelled) setIsRefetching(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, organizations.length, onRefetch, isLoading])
 
   useEffect(() => {
     if (!open) {
@@ -195,6 +216,13 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
       setOrgsWithMultipleSubscriptions(new Set())
     }
   }, [open])
+
+  // Allow one more empty-state retry after a subscription-scoped reload finishes.
+  useEffect(() => {
+    if (open && isLoading) {
+      emptyRefetchAttemptedRef.current = false
+    }
+  }, [open, isLoading])
 
   const selectedIdsKey = useMemo(() => selectedIds.join(","), [selectedIds])
 
@@ -362,7 +390,12 @@ export const OrganizationSwitchDialog = memo(function OrganizationSwitchDialog({
               </div>
             </button>
 
-            {filtered.length === 0 ? (
+            {showLoading ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-12 text-muted-foreground">
+                <Loader2 className="h-6 w-6 animate-spin" />
+                <p className="text-sm">Loading organizations...</p>
+              </div>
+            ) : filtered.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
                 {searchTerm.trim() ? "No organizations found matching your search" : "No organizations available"}
               </p>

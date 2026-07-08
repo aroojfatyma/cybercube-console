@@ -11,7 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 import type { OrgCoveringSubscription } from "@/lib/org-covering-subscriptions"
 
 export type CreditBillingSubscriptionDialogProps = {
@@ -83,6 +85,7 @@ export function CreditBillingSubscriptionDialog({
           ) : null}
           {subscriptions.map((sub) => {
             const selected = pickedId === sub.id
+            const nameLoading = isPlaceholderSubscriptionName(sub.name, sub.id)
             return (
               <button
                 key={sub.id}
@@ -95,8 +98,11 @@ export function CreditBillingSubscriptionDialog({
                     : "border-border bg-card",
                 )}
               >
-                <p className="font-medium text-foreground">{sub.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">Subscription #{sub.id}</p>
+                {nameLoading ? (
+                  <Skeleton className="h-5 w-40" />
+                ) : (
+                  <p className="font-medium text-foreground">{sub.name}</p>
+                )}
                 {(sub.status || (sub.platformAccess?.length ?? 0) > 0) && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {sub.status ? (

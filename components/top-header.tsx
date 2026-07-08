@@ -14,7 +14,7 @@ import type { OrganizationSwitchItem } from "@/components/organization-switch-di
 import { toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 
 export const TopHeader = memo(function TopHeader() {
-  const { organizations, refetchOrganizations } = useOrganizations()
+  const { organizations, refetchOrganizations, isLoading: organizationsLoading } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
   const { profile } = useCurrentUserProfile()
   const isInternalUser = isInternalStaffUserType(profile?.userType)
@@ -31,6 +31,7 @@ export const TopHeader = memo(function TopHeader() {
       selectedIds: selectedOrganizations,
       onChange: setSelectedOrganizations,
       onRefetch: refetchOrganizations,
+      isLoading: organizationsLoading,
       isInternalUser,
     }),
     [
@@ -38,6 +39,7 @@ export const TopHeader = memo(function TopHeader() {
       selectedOrganizations,
       setSelectedOrganizations,
       refetchOrganizations,
+      organizationsLoading,
       isInternalUser,
     ],
   )
