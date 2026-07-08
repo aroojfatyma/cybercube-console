@@ -211,7 +211,11 @@ export function ClientActiveSubscriptionSwitcher({
                 Subscription
               </span>
               <span className="mt-0.5 block truncate text-sm font-semibold text-white">
-                {activeSubscription.name}
+                {isPlaceholderSubscriptionName(activeSubscription.name, activeSubscription.id) ? (
+                  <Skeleton className="h-4 w-36 bg-white/10" />
+                ) : (
+                  activeSubscription.name
+                )}
               </span>
             </span>
             <ChevronsUpDown className="h-4 w-4 shrink-0 text-white/55" />
@@ -224,12 +228,11 @@ export function ClientActiveSubscriptionSwitcher({
               <CommandGroup>
                 {subscriptions.map((sub) => {
                   const isActive = sub.id === activeSubscription.id
-                  const nameLoading =
-                    isEnriching && isPlaceholderSubscriptionName(sub.name, sub.id)
+                  const nameLoading = isPlaceholderSubscriptionName(sub.name, sub.id)
                   return (
                     <CommandItem
                       key={sub.id}
-                      value={`${sub.name} ${sub.id}`}
+                      value={sub.name}
                       onSelect={() => handleSelect(sub.id)}
                     >
                       <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
@@ -254,10 +257,14 @@ export function ClientActiveSubscriptionSwitcher({
   }
 
   if (!hasMultipleSubscriptions) {
+    const nameLoading = isPlaceholderSubscriptionName(activeSubscription.name, activeSubscription.id)
     return (
       <Card className={cn("border-border/60 bg-card/80", className)}>
         <CardContent className="p-3 sm:p-4">
-          <SubscriptionIdentityBlock name={activeSubscription.name} />
+          <SubscriptionIdentityBlock
+            name={activeSubscription.name}
+            isLoading={nameLoading}
+          />
         </CardContent>
       </Card>
     )
@@ -275,6 +282,7 @@ export function ClientActiveSubscriptionSwitcher({
               <SubscriptionIdentityBlock
                 name={activeSubscription.name}
                 showPickerIcon
+                isLoading={isPlaceholderSubscriptionName(activeSubscription.name, activeSubscription.id)}
               />
             </button>
           </PopoverTrigger>
@@ -285,12 +293,11 @@ export function ClientActiveSubscriptionSwitcher({
                 <CommandGroup>
                   {subscriptions.map((sub) => {
                     const isActive = sub.id === activeSubscription.id
-                    const nameLoading =
-                      isEnriching && isPlaceholderSubscriptionName(sub.name, sub.id)
+                    const nameLoading = isPlaceholderSubscriptionName(sub.name, sub.id)
                     return (
                       <CommandItem
                         key={sub.id}
-                        value={`${sub.name} ${sub.id}`}
+                        value={sub.name}
                         onSelect={() => handleSelect(sub.id)}
                       >
                         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">

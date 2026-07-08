@@ -289,7 +289,7 @@ const heroGlassControlClassName =
   "border border-white/10 bg-white/[0.06] shadow-[0_16px_40px_-26px_rgba(124,92,255,0.85)] backdrop-blur-xl hover:border-white/20 hover:bg-white/[0.11]"
 
 function HeroOrganizationSelector() {
-  const { organizations, refetchOrganizations } = useOrganizations()
+  const { organizations, refetchOrganizations, isLoading: organizationsLoading } = useOrganizations()
   const { selectedOrganizations, setSelectedOrganizations } = useCubeSightUI()
   const { profile } = useCurrentUserProfile()
   const isInternalUser = isInternalStaffUserType(profile?.userType)
@@ -354,6 +354,7 @@ function HeroOrganizationSelector() {
         selectedIds={selectedOrganizations}
         onChange={onOrganizationChange}
         onRefetch={refetchOrganizations}
+        isLoading={organizationsLoading}
         isInternalUser={isInternalUser}
         onOpenBillingSubscription={openBillingSubscriptionForOrg}
       />

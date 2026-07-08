@@ -1,5 +1,12 @@
 import type { ClientSubscriptionOption } from "@/lib/client-active-subscription"
 
+/** Sentinel while subscription display name is loading — never expose numeric ids in UI. */
+export const PENDING_SUBSCRIPTION_DISPLAY_NAME = ""
+
+export function pendingSubscriptionDisplayName(): string {
+  return PENDING_SUBSCRIPTION_DISPLAY_NAME
+}
+
 type RawSubscription = {
   id?: number | string
   name?: string
@@ -17,7 +24,7 @@ export function mapSubscriptionRow(sub: RawSubscription): ClientSubscriptionOpti
     : undefined
   return {
     id,
-    name: sub.subscriptionName || sub.name || `Subscription #${id}`,
+    name: sub.subscriptionName || sub.name || pendingSubscriptionDisplayName(),
     status: sub.status,
     organizationNames,
   }
@@ -28,7 +35,7 @@ function optionsFromProfileIds(subscriptionIds: number[]): ClientSubscriptionOpt
   for (const rawId of subscriptionIds) {
     const id = typeof rawId === "number" ? rawId : Number(rawId)
     if (!Number.isInteger(id) || id < 1 || byId.has(id)) continue
-    byId.set(id, { id, name: `Subscription #${id}` })
+    byId.set(id, { id, name: pendingSubscriptionDisplayName() })
   }
   return Array.from(byId.values())
 }
@@ -55,6 +62,10 @@ export function subscriptionOptionsFromProfileIds(
   return mergeSubscriptionOptions(enriched, fallback)
 }
 
-export function isPlaceholderSubscriptionName(name: string, id: number): boolean {
-  return name === `Subscription #${id}`
+export function isPlaceholderSubscriptionName(name: string, id?: number): boolean {
+  if (!name || name === PENDING_SUBSCRIPTION_DISPLAY_NAME) return true
+  // Legacy placeholders from older builds that exposed subscription ids
+  if (/^Subscription #\d+$/.test(name.trim())) return true
+  if (id != null && name === `Subscription #${id}`) return true
+  return false
 }

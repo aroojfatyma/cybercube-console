@@ -70,6 +70,8 @@ const organizationsSlice = createSlice({
       state.organizations = []
       state.selectedOrganizationId = null
       state.lastFetched = null
+      state.error = null
+      state.isLoading = false
     },
   },
 })

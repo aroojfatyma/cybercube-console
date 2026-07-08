@@ -224,7 +224,7 @@ function normalizeSubscriptionLinks(
     return [
       {
         subscriptionId: Number(link.subscriptionId),
-        tag: link.tag?.trim() || `Subscription #${link.subscriptionId}`,
+        tag: link.tag?.trim() || "",
         details: link.details ?? {},
         allowedUserIds: (link.allowedUserIds ?? []).filter((id): id is number => Number.isFinite(id)),
       },
