@@ -8,6 +8,7 @@ import { OrganizationsProvider } from "@/hooks/use-organizations"
 import { CubeSightUIProvider } from "@/hooks/use-cubesight-ui"
 import { AuthProvider } from "@/contexts/auth-context"
 import { AuthGuard } from "@/components/auth/auth-guard"
+import { ClientSubscriptionGate } from "@/components/auth/client-subscription-gate"
 import { ReduxProvider } from "@/components/providers/redux-provider"
 import { NotificationsSocketProvider } from "@/components/notifications-socket-provider"
 import { CacheWarmup } from "@/components/cache-warmup"
@@ -71,6 +72,7 @@ export default function RootLayout({
           <ReduxProvider>
             <AuthProvider>
               <AuthGuard>
+                <ClientSubscriptionGate>
                 <NotificationsSocketProvider />
                 <OrganizationsProvider>
                   <CubeSightUIProvider>
@@ -84,6 +86,7 @@ export default function RootLayout({
                 </OrganizationsProvider>
                 {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
                 <RouteTitleManager />
+                </ClientSubscriptionGate>
               </AuthGuard>
             </AuthProvider>
           </ReduxProvider>

@@ -3,11 +3,15 @@ import { safeFetchWithAuth } from '@/lib/api-utils'
 
 export async function GET(request: NextRequest) {
   try {
+    // Forward query params (e.g. subscriptionId for client subscription scoping)
+    const queryString = request.nextUrl.searchParams.toString()
+    const endpoint = queryString ? `/organizations?${queryString}` : '/organizations'
+
     // safeFetchWithAuth automatically uses getApiUrl() which routes to http://13.48.56.36
     // Organizations endpoint doesn't require org_id (handled automatically by safeFetchWithAuth)
     const { data, status } = await safeFetchWithAuth(
       request,
-      '/organizations',
+      endpoint,
       {
         method: 'GET',
       }

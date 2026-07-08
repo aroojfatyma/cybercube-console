@@ -59,6 +59,50 @@ export function getOrgIdsToFetch(
   return organizations[0] ? [organizations[0].id] : []
 }
 
+/** All org UUIDs from the current scoped organization list (e.g. active subscription). */
+export function getAllOrganizationIds(organizations: OrgWithNumericId[]): string[] {
+  return organizations
+    .map((organization) => organization.id)
+    .filter((organizationId): organizationId is string => Boolean(organizationId))
+}
+
+/** Comma-separated org_id values for dashboard/BFF queries. */
+export function buildOrganizationScopeKey(
+  organizations: OrgWithNumericId[],
+  selectedOrganizations: number[],
+  options?: { useAllWhenEmpty?: boolean },
+): string {
+  if (selectedOrganizations.length > 0) {
+    const ids = [
+      ...new Set(
+        selectedOrganizations
+          .map((selectedId) => findOrganizationBySelectedId(organizations, selectedId)?.id ?? null)
+          .filter((orgId): orgId is string => orgId != null),
+      ),
+    ].sort()
+    return ids.join(",")
+  }
+
+  if (options?.useAllWhenEmpty) {
+    return getAllOrganizationIds(organizations).sort().join(",")
+  }
+
+  return ""
+}
+
+/** Drop selected org ids that are not in the current scoped organization list. */
+export function filterSelectedOrganizationsToScope(
+  organizations: OrgWithNumericId[],
+  selectedOrganizations: number[],
+): number[] {
+  const validNumericIds = new Set(
+    organizations
+      .map((organization) => getResolvedNumericOrgId(organization))
+      .filter((organizationId): organizationId is number => organizationId != null),
+  )
+  return selectedOrganizations.filter((organizationId) => validNumericIds.has(organizationId))
+}
+
 /** Match org by UUID or numeric id (API may return organizationId: 67). */
 export function findOrganizationByEntityId<T extends OrgWithNumericId>(
   organizations: T[],

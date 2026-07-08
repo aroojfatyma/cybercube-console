@@ -21,6 +21,8 @@ import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { apiClient } from "@/lib/api-client"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
 import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
+import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useOrgScopedCredits } from "@/hooks/use-org-scoped-credits"
 import { creditDisplayRemaining } from "@/lib/me-subscription-credits"
 import { notifyCreditError } from "@/lib/credit-error-toast"
@@ -197,26 +199,11 @@ export default function OnDemandAnalysisPage() {
   const [observationsCollapsed, setObservationsCollapsed] = useState(false)
   const lastHandledDeepLink = useRef<string | null>(null)
 
-  const [profileUserType, setProfileUserType] = useState<string | null>(null)
-  const [profileSubscriptionId, setProfileSubscriptionId] = useState<number | null>(null)
-  const [currentUserEmail, setCurrentUserEmail] = useState<string>("")
-  const [isProfileResolved, setIsProfileResolved] = useState(false)
-  useEffect(() => {
-    let cancelled = false
-    apiClient.get<{ userType?: string; subscriptionId?: number; email?: string }>("/auth/profile").then((res) => {
-      if (cancelled || res.error) return
-      const data = res.data as { userType?: string; subscriptionId?: number; email?: string }
-      setProfileUserType(data?.userType ?? null)
-      const subId = data?.subscriptionId
-      setProfileSubscriptionId(
-        subId != null && Number.isInteger(subId) && subId >= 1 ? subId : null,
-      )
-      setCurrentUserEmail((data?.email ?? "").trim() || "")
-    }).finally(() => {
-      if (!cancelled) setIsProfileResolved(true)
-    })
-    return () => { cancelled = true }
-  }, [])
+  const { activeSubscriptionId: profileSubscriptionId } = useClientActiveSubscription()
+  const { profile, isLoading: profileLoading } = useCurrentUserProfile()
+  const profileUserType = profile?.userType ?? null
+  const currentUserEmail = (profile?.email ?? "").trim()
+  const isProfileResolved = !profileLoading
 
   const isInternalUser = isInternalStaffUserType(profileUserType)
 

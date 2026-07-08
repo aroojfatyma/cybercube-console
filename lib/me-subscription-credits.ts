@@ -1,4 +1,5 @@
 import { apiClient } from "@/lib/api-client"
+import { getClientActiveSubscriptionId } from "@/lib/client-active-subscription"
 
 export type MeSubscriptionCreditBalanceRow = {
   creditType?: string
@@ -165,7 +166,7 @@ export async function fetchClientActionCreditSummary(
   platform: "DRP" | "EASM" = "DRP",
   context: ClientCreditFetchContext = {},
 ): Promise<CreditRowSummary | null> {
-  const subId = context.subscriptionId
+  const subId = context.subscriptionId ?? getClientActiveSubscriptionId()
   if (subId != null && Number.isInteger(subId) && subId >= 1) {
     const direct = await fetchCreditSummaryForSubscription(subId, creditTypeSnake, platform)
     if (direct.summary != null) return direct.summary
@@ -181,7 +182,12 @@ export async function fetchClientActionCreditSummary(
   if (fromMe != null) return fromMe
 
   if (subId == null || !Number.isInteger(subId) || subId < 1) {
-    const profileRes = await apiClient.get<{ subscriptionId?: number }>("/auth/profile", undefined, true)
+    const profileQuerySubId = getClientActiveSubscriptionId()
+    const profileRes = await apiClient.get<{ subscriptionId?: number }>(
+      "/auth/profile",
+      profileQuerySubId != null ? { subscriptionId: String(profileQuerySubId) } : undefined,
+      true,
+    )
     const profileSubId = profileRes.data?.subscriptionId
     if (profileSubId != null && Number.isInteger(profileSubId) && profileSubId >= 1) {
       const direct = await fetchCreditSummaryForSubscription(profileSubId, creditTypeSnake, platform)

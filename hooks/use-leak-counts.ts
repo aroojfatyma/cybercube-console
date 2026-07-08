@@ -18,6 +18,8 @@ type UseLeakCountsOptions = {
 }
 
 const infostealerTypes: InfostealerType[] = ["EMPLOYEE", "THIRD_PARTY", "CUSTOMER"]
+const EMPTY_ORG_IDS: string[] = []
+const EMPTY_NUMERIC_ORG_IDS: number[] = []
 
 /**
  * Same org selection as CubeX leaks section: when none selected (header "All organizations")
@@ -46,11 +48,11 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
 
   const orgIds = useMemo(() => {
     if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
-      return []
+      return EMPTY_ORG_IDS
     }
 
     if (isAllOrganizationsMode && isProfileLoading) {
-      return []
+      return EMPTY_ORG_IDS
     }
 
     if (forceAllOrganizations) {
@@ -86,11 +88,11 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
 
   const numericOrgIds = useMemo(() => {
     if (!hasHydratedSelectedOrganizations || organizations.length === 0) {
-      return []
+      return EMPTY_NUMERIC_ORG_IDS
     }
 
     if (isAllOrganizationsMode && isProfileLoading) {
-      return []
+      return EMPTY_NUMERIC_ORG_IDS
     }
 
     if (selectedOrganizations.length > 0) {
@@ -103,7 +105,7 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
         .filter((organizationId): organizationId is number => organizationId != null)
     }
 
-    return []
+    return EMPTY_NUMERIC_ORG_IDS
   }, [
     forceAllOrganizations,
     hasHydratedSelectedOrganizations,
@@ -267,11 +269,10 @@ export function useLeakCounts(options: UseLeakCountsOptions = {}): {
       // Invalidate any older in-flight request while we wait for the
       // correct profile/org-selection state before choosing a fetch path.
       fetchIdRef.current += 1
-      setIsLoading(true)
       return
     }
 
-    fetchCounts()
+    void fetchCounts()
   }, [fetchCounts, hasHydratedSelectedOrganizations, isProfileLoading])
 
   return { data, isLoading, error, refetch: fetchCounts }

@@ -1,7 +1,10 @@
 "use client"
 
-import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback, useRef } from "react"
 import { DEFAULT_CUBESIGHT_DATE_FILTER_MODE, type CubeSightDateFilterMode } from "@/lib/cubesight-timeline"
+import { CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, getClientActiveSubscriptionId } from "@/lib/client-active-subscription"
+import { filterSelectedOrganizationsToScope } from "@/lib/cubex-org-ids"
+import { useOrganizations } from "@/hooks/use-organizations"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 const CUBESIGHT_DATE_FILTER_MODE_KEY = "cubesight.dateFilterMode"
@@ -30,11 +33,20 @@ type CubeSightUIContextValue = {
 const CubeSightUIContext = createContext<CubeSightUIContextValue | undefined>(undefined)
 
 export function CubeSightUIProvider({ children }: { children: ReactNode }) {
+  const { organizations } = useOrganizations()
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [dateFilterMode, setDateFilterMode] = useState<CubeSightDateFilterMode>(DEFAULT_CUBESIGHT_DATE_FILTER_MODE)
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
+
+  const scopedSelectedOrganizations = useMemo(
+    () => filterSelectedOrganizationsToScope(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations],
+  )
+
+  // Initialize with current subscription ID so we can detect actual changes
+  const previousSubscriptionIdRef = useRef<number | null>(getClientActiveSubscriptionId())
 
   // Load persisted selected organizations from localStorage on mount
   useEffect(() => {
@@ -51,6 +63,27 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     } finally {
       setHasHydratedSelectedOrganizations(true)
     }
+  }, [])
+
+  // Clear in-memory selected organizations when subscription changes
+  // (localStorage is already cleared by setClientActiveSubscriptionId)
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const handleSubscriptionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      const newSubscriptionId = detail?.subscriptionId ?? null
+
+      // Only clear if this is an actual subscription change (not the initial load)
+      if (previousSubscriptionIdRef.current !== null && previousSubscriptionIdRef.current !== newSubscriptionId) {
+        setSelectedOrganizations([])
+      }
+
+      previousSubscriptionIdRef.current = newSubscriptionId
+    }
+
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, handleSubscriptionChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, handleSubscriptionChanged)
   }, [])
 
   useEffect(() => {
@@ -84,16 +117,16 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (typeof window === "undefined") return
     if (!hasHydratedSelectedOrganizations) return
-    if (selectedOrganizations.length > 0) {
-      window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
+    if (scopedSelectedOrganizations.length > 0) {
+      window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(scopedSelectedOrganizations))
     } else {
       window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
     }
 
     window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
-      detail: { selectedOrganizations },
+      detail: { selectedOrganizations: scopedSelectedOrganizations },
     }))
-  }, [selectedOrganizations, hasHydratedSelectedOrganizations])
+  }, [scopedSelectedOrganizations, hasHydratedSelectedOrganizations])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -134,7 +167,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
     const handleCustomChange = (e: CustomEvent) => {
       if (e.detail?.selectedOrganizations) {
         const newOrgs = e.detail.selectedOrganizations
-        if (JSON.stringify(newOrgs) !== JSON.stringify(selectedOrganizations)) {
+        if (JSON.stringify(newOrgs) !== JSON.stringify(scopedSelectedOrganizations)) {
           setSelectedOrganizations(Array.isArray(newOrgs) ? normalizeToNumberIds(newOrgs) : [])
         }
       }
@@ -147,7 +180,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", handleStorageChange)
       window.removeEventListener("organizations-selection-changed", handleCustomChange as EventListener)
     }
-  }, [selectedOrganizations])
+  }, [scopedSelectedOrganizations])
 
   const handleSetSelectedOrganizations = useCallback((ids: number[]) => {
     setSelectedOrganizations(normalizeToNumberIds(ids))
@@ -155,7 +188,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      selectedOrganizations,
+      selectedOrganizations: scopedSelectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
       hasHydratedSelectedOrganizations,
       dateFilterMode,
@@ -166,7 +199,7 @@ export function CubeSightUIProvider({ children }: { children: ReactNode }) {
       setCustomEndDate,
     }),
     [
-      selectedOrganizations,
+      scopedSelectedOrganizations,
       handleSetSelectedOrganizations,
       hasHydratedSelectedOrganizations,
       dateFilterMode,

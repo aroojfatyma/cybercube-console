@@ -5,6 +5,10 @@ import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/contexts/auth-context"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
 import { internalHasFullProductAccess } from "@/lib/platform-rbac"
+import {
+  CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
+  getClientActiveSubscriptionId,
+} from "@/lib/client-active-subscription"
 
 export type AllowedByProduct = Map<string, Set<string>>
 
@@ -34,6 +38,18 @@ export function useSubscriptionModuleAccess(): {
   const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<Error | null>(null)
+  const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
+    getClientActiveSubscriptionId(),
+  )
+
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      setActiveSubscriptionId(detail?.subscriptionId ?? getClientActiveSubscriptionId())
+    }
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+  }, [])
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -45,8 +61,13 @@ export function useSubscriptionModuleAccess(): {
     let cancelled = false
     setLoading(true)
     setErr(null)
+    // Use the state variable to ensure we're using the latest subscription ID
+    const endpoint =
+      isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1
+        ? `/auth/me/module-access?subscriptionId=${activeSubscriptionId}`
+        : "/auth/me/module-access"
     apiClient
-      .get<ModuleAccessResponse>("/auth/me/module-access")
+      .get<ModuleAccessResponse>(endpoint, undefined, true)
       .then((res) => {
         if (cancelled) return
         if (res.error) {
@@ -73,7 +94,7 @@ export function useSubscriptionModuleAccess(): {
     return () => {
       cancelled = true
     }
-  }, [isAuthenticated])
+  }, [isAuthenticated, isClientUser, activeSubscriptionId])
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
     if (isInternalUser && internalHasFullProductAccess(internalPermissions)) return null
