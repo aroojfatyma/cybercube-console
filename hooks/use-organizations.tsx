@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import type { IssueScanResult, ScanReport } from "@/types/scan"
 import { BACKEND_MODE } from "@/src/config/featureFlags"
 import { queueMockScan } from "@/src/services/mockClient"
@@ -188,6 +188,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
   const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
     getClientActiveSubscriptionId(),
   )
+  const previousSubscriptionIdRef = useRef<number | null>(activeSubscriptionId)
 
   useEffect(() => {
     const onSubscriptionChanged = (event: Event) => {
@@ -197,6 +198,17 @@ function useProvideOrganizations(): OrganizationsContextValue {
     window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
     return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
   }, [])
+
+  // Clear organizations when subscription changes for client users
+  useEffect(() => {
+    if (!isClientUser) return
+    if (previousSubscriptionIdRef.current !== activeSubscriptionId) {
+      previousSubscriptionIdRef.current = activeSubscriptionId
+      if (activeSubscriptionId != null) {
+        dispatch(clearOrganizations())
+      }
+    }
+  }, [activeSubscriptionId, dispatch, isClientUser])
   
   // Sync Redux state to local state
   useEffect(() => {

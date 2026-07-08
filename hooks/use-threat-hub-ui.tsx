@@ -1,6 +1,7 @@
 "use client"
 
-import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback, useRef } from "react"
+import { CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, getClientActiveSubscriptionId } from "@/lib/client-active-subscription"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
@@ -22,6 +23,21 @@ const ThreatHubUIContext = createContext<ThreatHubUIContextValue | undefined>(un
 export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
+  const previousSubscriptionIdRef = useRef<number | null>(getClientActiveSubscriptionId())
+
+  // Clear selected organizations when subscription changes
+  useEffect(() => {
+    const onSubscriptionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      const newSubscriptionId = detail?.subscriptionId ?? getClientActiveSubscriptionId()
+      if (previousSubscriptionIdRef.current !== newSubscriptionId) {
+        previousSubscriptionIdRef.current = newSubscriptionId
+        setSelectedOrganizations([])
+      }
+    }
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
+  }, [])
 
   // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
   useEffect(() => {
