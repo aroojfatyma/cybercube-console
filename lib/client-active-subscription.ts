@@ -1,4 +1,22 @@
 const CLIENT_ACTIVE_SUB_STORAGE_KEY = "shared.clientActiveSubscriptionId"
+const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
+const PERSIST_ORGANIZATIONS_KEY = "persist:organizations"
+const EASM_SELECTED_ORG_KEY = "easm.selectedOrganization"
+const LEGACY_SELECTED_ORG_ID_KEY = "selected_org_id"
+const LEGACY_PERSISTED_ORG_KEY = "persisted_organization"
+
+function clearClientSubscriptionScopedStorage(): void {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.removeItem(PERSIST_ORGANIZATIONS_KEY)
+    window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
+    window.localStorage.removeItem(EASM_SELECTED_ORG_KEY)
+    window.localStorage.removeItem(LEGACY_SELECTED_ORG_ID_KEY)
+    window.localStorage.removeItem(LEGACY_PERSISTED_ORG_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const CLIENT_ACTIVE_SUBSCRIPTION_CHANGED = "client-active-subscription-changed"
 
@@ -28,10 +46,20 @@ export function getClientActiveSubscriptionId(): number | null {
 export function setClientActiveSubscriptionId(subscriptionId: number): void {
   if (typeof window === "undefined") return
   if (!Number.isInteger(subscriptionId) || subscriptionId < 1) return
+  
+  const previousId = readStoredId()
+  const isSubscriptionChange = previousId !== null && previousId !== subscriptionId
+  
+  // Clear all subscription-scoped data when switching subscriptions
+  // This ensures clean state for the new subscription's organizations and data
+  if (isSubscriptionChange || previousId === null) {
+    clearClientSubscriptionScopedStorage()
+  }
+  
   window.localStorage.setItem(CLIENT_ACTIVE_SUB_STORAGE_KEY, String(subscriptionId))
   window.dispatchEvent(
     new CustomEvent(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, {
-      detail: { subscriptionId },
+      detail: { subscriptionId, previousSubscriptionId: previousId },
     }),
   )
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import type { IssueScanResult, ScanReport } from "@/types/scan"
 import { BACKEND_MODE } from "@/src/config/featureFlags"
 import { queueMockScan } from "@/src/services/mockClient"
@@ -28,6 +28,8 @@ import {
   type Organization as ReduxOrganization,
   clearOrganizations,
 } from "@/store/slices/organizationsSlice"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCache } from "@/store/slices/apiCacheSlice"
 
 const STORAGE_KEY = "easm.organizations"
 const SELECTED_STORAGE_KEY = "easm.selectedOrganization"
@@ -189,20 +191,33 @@ function useProvideOrganizations(): OrganizationsContextValue {
     getClientActiveSubscriptionId(),
   )
 
+  const previousSubscriptionIdRef = useRef<number | null>(activeSubscriptionId)
+
   useEffect(() => {
     const onSubscriptionChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
-      setActiveSubscriptionId(detail?.subscriptionId ?? getClientActiveSubscriptionId())
+      const newSubscriptionId = detail?.subscriptionId ?? getClientActiveSubscriptionId()
+      
+      // Clear in-memory organizations when subscription changes
+      // (localStorage is already cleared by setClientActiveSubscriptionId)
+      if (isClientUser && previousSubscriptionIdRef.current !== null && previousSubscriptionIdRef.current !== newSubscriptionId) {
+        dispatch(clearOrganizations())
+        dispatch(clearDashboardCache())
+        dispatch(clearCache())
+        setOrganizations(defaultOrganizations)
+        setSelectedOrganizationId(null)
+      }
+      
+      previousSubscriptionIdRef.current = newSubscriptionId
+      setActiveSubscriptionId(newSubscriptionId)
     }
     window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
     return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
-  }, [])
+  }, [dispatch, isClientUser])
   
   // Sync Redux state to local state
   useEffect(() => {
-    if (reduxOrganizations.length > 0) {
-      setOrganizations(reduxOrganizations)
-    }
+    setOrganizations(reduxOrganizations)
   }, [reduxOrganizations])
   
   useEffect(() => {
@@ -363,24 +378,13 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
     
     // Check if selected organization exists in the list first
-    // If not found, try to preserve it if it looks like a valid hash (32+ chars)
     if (reduxSelectedOrganizationId && !reduxOrganizations.some((org) => org.id === reduxSelectedOrganizationId)) {
-      // Check if it's a valid hash format (32+ hex characters)
-      const isValidHash = /^[a-f0-9]{32,}$/i.test(reduxSelectedOrganizationId)
-      if (isValidHash) {
-        // It's a valid hash but not in the list - might be from a different session
-        // Keep it for now, don't reset - let the user's selection persist
-        console.warn(`Selected organization ${reduxSelectedOrganizationId} not found in organizations list, but keeping selection`)
-        return // Don't auto-select, preserve user's choice
+      if (reduxOrganizations.length > 0) {
+        dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
       } else {
-        // Invalid format or not found, but only reset if it's clearly invalid
-        // Don't reset valid-looking IDs that just aren't in the current list
-        console.warn(`Selected organization ${reduxSelectedOrganizationId} has invalid format, resetting`)
-        if (reduxOrganizations.length > 0) {
-          dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
-        }
-        return
+        dispatch(setReduxSelectedOrganizationId(null))
       }
+      return
     }
     
     // Only set default if no organization is selected AND nothing is stored in Redux
