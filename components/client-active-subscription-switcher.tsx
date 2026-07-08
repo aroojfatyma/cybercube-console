@@ -23,22 +23,18 @@ const heroGlassControlClassName =
 
 function SubscriptionIdentityBlock({
   name,
-  id,
   showPickerIcon,
   isLoading = false,
   className,
   labelClassName,
   nameClassName,
-  idClassName,
 }: {
   name: string
-  id: number
   showPickerIcon?: boolean
   isLoading?: boolean
   className?: string
   labelClassName?: string
   nameClassName?: string
-  idClassName?: string
 }) {
   return (
     <div className={cn("min-w-0 space-y-0.5 text-left", className)}>
@@ -51,17 +47,11 @@ function SubscriptionIdentityBlock({
         ) : null}
       </div>
       {isLoading ? (
-        <>
-          <Skeleton className={cn("h-4 w-32", nameClassName)} />
-          <Skeleton className={cn("h-3 w-16", idClassName)} />
-        </>
+        <Skeleton className={cn("h-4 w-32", nameClassName)} />
       ) : (
-        <>
-          <p className={cn("truncate text-sm font-semibold text-foreground sm:text-base", nameClassName)}>
-            {name}
-          </p>
-          <p className={cn("text-xs text-muted-foreground", idClassName)}>ID: {id}</p>
-        </>
+        <p className={cn("truncate text-sm font-semibold text-foreground sm:text-base", nameClassName)}>
+          {name}
+        </p>
       )}
     </div>
   )
@@ -91,7 +81,7 @@ function CardSubscriptionSkeleton({ className }: { className?: string }) {
   return (
     <Card className={cn("border-border/60 bg-card/80", className)}>
       <CardContent className="p-3 sm:p-4">
-        <SubscriptionIdentityBlock name="" id={0} isLoading />
+        <SubscriptionIdentityBlock name="" isLoading />
       </CardContent>
     </Card>
   )
@@ -243,17 +233,11 @@ export function ClientActiveSubscriptionSwitcher({
                       onSelect={() => handleSelect(sub.id)}
                     >
                       <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                        <div className="min-w-0 space-y-1">
+                        <div className="min-w-0">
                           {nameLoading ? (
-                            <>
-                              <Skeleton className="h-4 w-32" />
-                              <Skeleton className="h-3 w-14" />
-                            </>
+                            <Skeleton className="h-4 w-32" />
                           ) : (
-                            <>
-                              <p className="truncate text-sm font-medium">{sub.name}</p>
-                              <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
-                            </>
+                            <p className="truncate text-sm font-medium">{sub.name}</p>
                           )}
                         </div>
                         {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
@@ -273,7 +257,7 @@ export function ClientActiveSubscriptionSwitcher({
     return (
       <Card className={cn("border-border/60 bg-card/80", className)}>
         <CardContent className="p-3 sm:p-4">
-          <SubscriptionIdentityBlock name={activeSubscription.name} id={activeSubscription.id} />
+          <SubscriptionIdentityBlock name={activeSubscription.name} />
         </CardContent>
       </Card>
     )
@@ -290,7 +274,6 @@ export function ClientActiveSubscriptionSwitcher({
             >
               <SubscriptionIdentityBlock
                 name={activeSubscription.name}
-                id={activeSubscription.id}
                 showPickerIcon
               />
             </button>
@@ -311,17 +294,11 @@ export function ClientActiveSubscriptionSwitcher({
                         onSelect={() => handleSelect(sub.id)}
                       >
                         <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                          <div className="min-w-0 space-y-1">
+                          <div className="min-w-0">
                             {nameLoading ? (
-                              <>
-                                <Skeleton className="h-4 w-32" />
-                                <Skeleton className="h-3 w-14" />
-                              </>
+                              <Skeleton className="h-4 w-32" />
                             ) : (
-                              <>
-                                <p className="truncate text-sm font-medium">{sub.name}</p>
-                                <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
-                              </>
+                              <p className="truncate text-sm font-medium">{sub.name}</p>
                             )}
                           </div>
                           {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}

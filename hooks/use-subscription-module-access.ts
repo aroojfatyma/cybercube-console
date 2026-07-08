@@ -61,10 +61,10 @@ export function useSubscriptionModuleAccess(): {
     let cancelled = false
     setLoading(true)
     setErr(null)
-    const storedSubId = getClientActiveSubscriptionId()
+    // Use the state variable to ensure we're using the latest subscription ID
     const endpoint =
-      isClientUser && storedSubId != null && storedSubId >= 1
-        ? `/auth/me/module-access?subscriptionId=${storedSubId}`
+      isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1
+        ? `/auth/me/module-access?subscriptionId=${activeSubscriptionId}`
         : "/auth/me/module-access"
     apiClient
       .get<ModuleAccessResponse>(endpoint, undefined, true)
