@@ -22,7 +22,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useToast } from "@/components/ui/use-toast"
 import { SearchableOrganizationSelect } from "@/components/searchable-organization-select"
-import { SearchableFilterSelect } from "@/components/searchable-filter-select"
+import { OrganizationScopeAvatars } from "@/components/organization/organization-scope-avatars"
+import { toOrganizationSwitchItem } from "@/components/organization-switch-dialog"
 import { StringMultiSelect } from "@/components/ui/string-multi-select"
 import {
   Select,
@@ -37,10 +38,14 @@ import { useThreatsHubItemsPerPage } from "@/hooks/use-threats-hub-items-per-pag
 import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
 import { useIncidentTypeMetadata } from "@/hooks/use-incident-type-metadata"
 import { SubmitThreatDialog } from "@/app/cubex/(cubex-app)/threats-hub/components/SubmitThreatDialog"
+import { ThreatIncidentCard, ThreatHubOrgBadge } from "@/app/cubex/(cubex-app)/threats-hub/components/ThreatIncidentCard"
+import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { exportIncidentsToXlsx } from "@/app/cubex/(cubex-app)/threats-hub/utils/exportIncidents"
+import type { OrganizationBrandFields } from "@/lib/organization-brand"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { ORG_SCOPE_MAX_VISIBLE_LOGOS, resolveOrganizationScopeDisplay } from "@/lib/organization-scope-display"
 import { formatCreditErrorMessage, isCreditLimitError, isOrgSubscriptionCreditError } from "@/lib/credit-constants"
 import { notifyCreditError, showCreditErrorToast } from "@/lib/credit-error-toast"
 import { isInternalStaffUserType } from "@/lib/internal-credit-billing"
@@ -53,7 +58,7 @@ import {
   getPlatformSourceTheme,
   normalizePlatformSource,
 } from "@/lib/platform-source"
-import { fetchWithAuth, getAuthToken } from "@/lib/utils"
+import { fetchWithAuth, getAuthToken, cn } from "@/lib/utils"
 import { useAppSelector } from "@/store/hooks"
 import {
   enablePreAuthorizationRules,
@@ -89,11 +94,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  Activity,
   AlertTriangle,
   Archive,
+  Building2,
+  Calendar,
   Camera,
   CheckCircle2,
   ChevronDown,
+  CircleDot,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -104,16 +113,17 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  Globe,
   Info,
-  LayoutGrid,
+  List,
   Loader2,
   Pencil,
   RefreshCw,
+  Rss,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
   Settings,
-  Table2,
   Tag,
   Trash2,
   Upload,
@@ -121,9 +131,12 @@ import {
   MessageSquare,
   Paperclip,
   Search,
-  SlidersHorizontal,
   Link2,
+  Layers,
+  LayoutGrid,
   ShieldX,
+  SlidersHorizontal,
+  Table2,
   X,
 } from "lucide-react"
 
@@ -132,6 +145,21 @@ import {
 type ViewMode = "cards" | "table"
 type ColumnKey = "platform" | "type" | "tags" | "created" | "severity" | "status"
 type DateFilterMode = "last24" | "last7" | "last30" | "last90" | "last365" | "custom"
+
+const DATE_FILTER_LABELS: Record<DateFilterMode, string> = {
+  last24: "Last 24 hours",
+  last7: "Last 7 days",
+  last30: "Last 30 days",
+  last90: "Last 90 days",
+  last365: "Last year",
+  custom: "Custom range",
+}
+
+const HUB_FILTER_TRIGGER_CLASS =
+  "h-8 w-[8.25rem] min-w-[8.25rem] shrink-0 justify-between gap-1.5 rounded-lg border border-border/60 bg-muted/20 px-2.5 text-xs font-normal shadow-sm sm:h-9 sm:w-[9rem] sm:min-w-[9rem] sm:gap-2 sm:px-3 sm:text-sm [&>svg]:h-3.5 [&>svg]:w-3.5 sm:[&>svg]:h-4 sm:[&>svg]:w-4 [&>svg]:shrink-0"
+
+const HUB_ORG_FILTER_TOOLTIP_CLASS =
+  "border border-white/10 bg-[#1e1f23] px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 shadow-lg"
 type BulkAction =
   | "reopen"
   | "bulkTag"
@@ -478,7 +506,27 @@ function detectionSourceToApiReportedBy(value: string): string {
 
 /** Fixed severity list so filter and action menus always show all 4 options. */
 const SEVERITY_OPTIONS = ["Critical", "High", "Medium", "Low"] as const
-const DASHBOARD_STATUSES = ["Awaiting Feedback"] as const
+const DASHBOARD_STATUSES = ["Awaiting Feedback", "Takedown Completed"] as const
+const WORKFLOW_TAB_ACCENT: Record<string, { line: string; lineInactive: string; icon: string; activeBg: string }> = {
+  all: {
+    line: "bg-primary",
+    lineInactive: "bg-primary/30",
+    icon: "text-primary",
+    activeBg: "bg-primary/10",
+  },
+  "Awaiting Feedback": {
+    line: "bg-[#00A3FF]",
+    lineInactive: "bg-[#00A3FF]/30",
+    icon: "text-[#00A3FF]",
+    activeBg: "bg-muted/95",
+  },
+  "Takedown Completed": {
+    line: "bg-[#0F766E]",
+    lineInactive: "bg-[#0F766E]/30",
+    icon: "text-[#0F766E] dark:text-teal-400",
+    activeBg: "bg-muted/95",
+  },
+}
 const TAKEDOWN_MONITOR_RESOLVED_TAG = "resolved_by_takedown_monitor"
 const BULK_CHANGE_STATUS_OPTIONS = [
   "Awaiting Feedback",
@@ -684,6 +732,7 @@ export default function ThreatsHubPage() {
   useEffect(() => {
     setMounted(true)
   }, [])
+
   const [activeIncidentId, setActiveIncidentId] = useState("")
   
   const [selectedIncidentIds, setSelectedIncidentIds] = useState<string[]>([])
@@ -691,65 +740,30 @@ export default function ThreatsHubPage() {
   const [debouncedGlobalSearchQuery, setDebouncedGlobalSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [severityFilter, setSeverityFilter] = useState("all")
+  const [hoveredSeverity, setHoveredSeverity] = useState<string | null>(null)
   const [typeFilter, setTypeFilter] = useState("all")
   const [sourceFilter, setSourceFilter] = useState("all")
   const [platformFilter, setPlatformFilter] = useState("all")
+  const [tagFilter, setTagFilter] = useState("all")
   const [dateFilterMode, setDateFilterMode] = useState<DateFilterMode>("last365")
   const [customStartDate, setCustomStartDate] = useState("")
   const [customEndDate, setCustomEndDate] = useState("")
-  const debouncedAllOrgSearchQuery = debouncedGlobalSearchQuery.trim()
-  const allOrgSearchLooksLikeId =
-    debouncedAllOrgSearchQuery.toLowerCase().startsWith("inc-") ||
-    debouncedAllOrgSearchQuery.toLowerCase().startsWith("fnd-")
-  const supportsServerSourceFilter =
-    sourceFilter === "CyberCube" || sourceFilter === "Member Submitted"
-  const allOrgDateRange = useMemo(
-    () => getThreatsApiDateRange(dateFilterMode, customStartDate, customEndDate),
-    [dateFilterMode, customStartDate, customEndDate],
-  )
-  const allOrgQueryParams = useMemo(() => {
-    const nextParams: Record<string, string> = {}
+  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false)
 
-    if (statusFilter !== "all") {
-      nextParams.threatStatus = threatStatusToApiFormat(statusFilter)
+  useEffect(() => {
+    if (
+      tagFilter !== "all" ||
+      platformFilter !== "all" ||
+      sourceFilter !== "all" ||
+      dateFilterMode !== "last365" ||
+      customStartDate.trim().length > 0 ||
+      customEndDate.trim().length > 0
+    ) {
+      setMoreFiltersOpen(true)
     }
+  }, [tagFilter, platformFilter, sourceFilter, dateFilterMode, customStartDate, customEndDate])
 
-    if (severityFilter !== "all") {
-      nextParams.severity = severityToApiFormat(severityFilter)
-    }
-
-    if (sourceFilter !== "all" && supportsServerSourceFilter) {
-      nextParams.reportedBy = detectionSourceToApiReportedBy(sourceFilter)
-    }
-
-    if (platformFilter !== "all") {
-      nextParams.platformSource = platformFilter
-    }
-
-    if (debouncedAllOrgSearchQuery && !allOrgSearchLooksLikeId) {
-      nextParams.matchedKeyword = debouncedAllOrgSearchQuery
-    }
-
-    if (allOrgDateRange.createdAtStart) {
-      nextParams.createdAtStart = allOrgDateRange.createdAtStart
-    }
-
-    if (allOrgDateRange.createdAtEnd) {
-      nextParams.createdAtEnd = allOrgDateRange.createdAtEnd
-    }
-
-    return nextParams
-  }, [
-    allOrgDateRange.createdAtEnd,
-    allOrgDateRange.createdAtStart,
-    allOrgSearchLooksLikeId,
-    debouncedAllOrgSearchQuery,
-    platformFilter,
-    severityFilter,
-    sourceFilter,
-    statusFilter,
-    supportsServerSourceFilter,
-  ])
+  const allOrgQueryParams = useMemo(() => ({}), [])
   const threatHookOptions = useMemo(
     () =>
       isAllOrganizationsMode
@@ -790,7 +804,6 @@ export default function ThreatsHubPage() {
   const [bulkActionFormError, setBulkActionFormError] = useState<string | null>(null)
   const [bulkTags, setBulkTags] = useState<string[]>([])
   const [bulkTagsToRemove, setBulkTagsToRemove] = useState<string[]>([])
-  const [tagFilter, setTagFilter] = useState("all")
   const [tagInventory, setTagInventory] = useState<TagInventoryItem[]>([])
   const [isLoadingTagInventory, setIsLoadingTagInventory] = useState(false)
   const [bulkAttachmentUrl, setBulkAttachmentUrl] = useState("")
@@ -822,6 +835,7 @@ export default function ThreatsHubPage() {
   const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
+  const [commentCountByIncidentId, setCommentCountByIncidentId] = useState<Record<string, number>>({})
   const [newCommentText, setNewCommentText] = useState("")
   const [isSendingNote, setIsSendingNote] = useState(false)
   const [commentFile, setCommentFile] = useState<File | null>(null)
@@ -915,6 +929,7 @@ export default function ThreatsHubPage() {
     screenshots: ["/placeholder.jpg"],
     attachments: [],
     comments: [],
+    commentCount: 0,
     timeline: [],
   }
 
@@ -958,6 +973,25 @@ export default function ThreatsHubPage() {
     return map
   }, [organizationOptions])
 
+  const organizationBrandById = useMemo(() => {
+    const map = new Map<string, OrganizationBrandFields>()
+    organizations.forEach((org) => {
+      map.set(org.id, {
+        name: org.name,
+        logoUrl: org.logoUrl ?? null,
+      })
+    })
+    incidentRows.forEach((incident) => {
+      if (!map.has(incident.organizationId)) {
+        map.set(incident.organizationId, {
+          name: incident.organizationName,
+          logoUrl: null,
+        })
+      }
+    })
+    return map
+  }, [organizations, incidentRows])
+
   const selectedOrganizationNames = useMemo(
     () =>
       organizations
@@ -967,6 +1001,55 @@ export default function ThreatsHubPage() {
         .filter((name): name is string => Boolean(name)),
     [organizationNameById, organizations, selectedOrganizations],
   )
+
+  const filterOrganizationScopeDisplay = useMemo(() => {
+    const switchOptionsMap = new Map<number, NonNullable<ReturnType<typeof toOrganizationSwitchItem>>>()
+
+    for (const org of organizations) {
+      const switchItem = toOrganizationSwitchItem(org)
+      if (switchItem && !switchOptionsMap.has(switchItem.id)) {
+        switchOptionsMap.set(switchItem.id, switchItem)
+      }
+    }
+
+    const switchOptions = Array.from(switchOptionsMap.values())
+
+    return resolveOrganizationScopeDisplay(switchOptions, selectedOrganizations)
+  }, [organizations, selectedOrganizations])
+
+  const showAllOrganizationsBuildingIcon =
+    isAllOrganizationsMode &&
+    isInternalUser &&
+    filterOrganizationScopeDisplay.totalCount > ORG_SCOPE_MAX_VISIBLE_LOGOS
+
+  const syncIncidentCommentCount = useCallback((incidentId: string, count: number) => {
+    setCommentCountByIncidentId((prev) =>
+      prev[incidentId] === count ? prev : { ...prev, [incidentId]: count },
+    )
+  }, [])
+
+  const getIncidentCommentCount = useCallback(
+    (incident: Incident) => {
+      const apiCount = incident.commentCount ?? 0
+      const localCount = commentCountByIncidentId[incident.id]
+      if (localCount !== undefined) return localCount
+      return apiCount
+    },
+    [commentCountByIncidentId],
+  )
+
+  const formatCommentActionLabel = useCallback((count: number) => {
+    if (count <= 0) return "Add Comment"
+    return count === 1 ? "1 comment" : `${count} comments`
+  }, [])
+
+  const wasLoadingThreatsRef = useRef(isLoading)
+  useEffect(() => {
+    if (wasLoadingThreatsRef.current && !isLoading) {
+      setCommentCountByIncidentId({})
+    }
+    wasLoadingThreatsRef.current = isLoading
+  }, [isLoading])
 
   const fetchCubexTagInventory = useCallback(async () => {
     setIsLoadingTagInventory(true)
@@ -1078,6 +1161,20 @@ export default function ThreatsHubPage() {
     }),
     [incidentRows],
   )
+
+  const headerSeverityItems = useMemo(
+    () =>
+      [
+        { label: "Critical", value: "Critical" as const, count: stats.critical, color: "#DC2626" },
+        { label: "High", value: "High" as const, count: stats.high, color: "#EA580C" },
+        { label: "Medium", value: "Medium" as const, count: stats.medium, color: "#CA8A04" },
+        { label: "Low", value: "Low" as const, count: stats.low, color: "#94A3B8" },
+      ] as const,
+    [stats.critical, stats.high, stats.medium, stats.low],
+  )
+
+  const highlightedHeaderSeverity =
+    hoveredSeverity ?? (severityFilter !== "all" ? severityFilter : null)
 
   // Removed initialization logic - let useThreatHubUI handle persistence from localStorage
   // This matches the approach used in cubesight module
@@ -1217,9 +1314,41 @@ export default function ThreatsHubPage() {
   const statusQuickCounts = useMemo(
     () => ({
       "Awaiting Feedback": incidentRows.filter((incident) => incident.status === "Awaiting Feedback").length,
+      "Takedown Completed": incidentRows.filter((incident) => incident.status === "Takedown Completed").length,
     }),
     [incidentRows],
   )
+
+  const workflowTabs = useMemo(
+    () => [
+      {
+        label: "All Incidents",
+        value: "all",
+        count: incidentRows.length,
+        icon: List,
+      },
+      {
+        label: "Awaiting Feedback",
+        value: "Awaiting Feedback",
+        count: statusQuickCounts["Awaiting Feedback"],
+        icon: Clock,
+      },
+      {
+        label: "Takedown Completed",
+        value: "Takedown Completed",
+        count: statusQuickCounts["Takedown Completed"],
+        icon: ShieldCheck,
+      },
+    ],
+    [incidentRows.length, statusQuickCounts],
+  )
+
+  const incidentListTitle = useMemo(() => {
+    return (
+      workflowTabs.find((tab) => tab.value === statusFilter)?.label ??
+      (statusFilter === "all" ? "All Incidents" : statusFilter)
+    )
+  }, [statusFilter, workflowTabs])
 
   const statusOptions = useMemo(() => {
     const unique = new Set(incidentRows.map((incident) => incident.status))
@@ -1273,15 +1402,21 @@ export default function ThreatsHubPage() {
     }, {})
   }, [incidentRows])
 
-  const hasClientOnlyAllOrganizationsFilter =
-    isAllOrganizationsMode &&
-    (
-      typeFilter !== "all" ||
-      (debouncedAllOrgSearchQuery.length > 0 && allOrgSearchLooksLikeId) ||
-      (sourceFilter !== "all" && !supportsServerSourceFilter)
-    )
+  const organizationScopedIncidentCount = useMemo(() => {
+    if (selectedOrganizations.length === 0) {
+      return incidentRows.length
+    }
 
-  const isBackendFilteredAllOrganizationsMode = isAllOrganizationsMode && isInternalUser
+    const selectedOrgIds = organizations
+      .filter((org) => matchesSelectedOrganization(org, selectedOrganizations))
+      .map((org) => org.id)
+
+    return incidentRows.filter(
+      (incident) =>
+        selectedOrgIds.includes(incident.organizationId) ||
+        selectedOrganizationNames.includes(incident.organizationName),
+    ).length
+  }, [incidentRows, organizations, selectedOrganizations, selectedOrganizationNames])
 
   const filteredIncidents = useMemo(() => {
     const normalizedQuery = debouncedGlobalSearchQuery.trim().toLowerCase()
@@ -1322,24 +1457,15 @@ export default function ThreatsHubPage() {
       const matchesQuery =
         !normalizedQuery ||
         (
-          isBackendFilteredAllOrganizationsMode && !allOrgSearchLooksLikeId
-            ? true
-            : (
-                (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
-                (incident.id && incident.id.toLowerCase().includes(normalizedIncidentId)) ||
-                (incident.findingId && String(incident.findingId).toLowerCase().includes(normalizedQuery)) ||
-                (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
-              )
+          (incident.url && incident.url.toLowerCase().includes(normalizedQuery)) ||
+          (incident.id && incident.id.toLowerCase().includes(normalizedIncidentId)) ||
+          (incident.findingId && String(incident.findingId).toLowerCase().includes(normalizedQuery)) ||
+          (incident.title && incident.title.toLowerCase().includes(normalizedQuery))
         )
-      const matchesStatus =
-        isBackendFilteredAllOrganizationsMode || statusFilter === "all" || incident.status === statusFilter
-      const matchesSeverity =
-        isBackendFilteredAllOrganizationsMode || severityFilter === "all" || incident.severity === severityFilter
+      const matchesStatus = statusFilter === "all" || incident.status === statusFilter
+      const matchesSeverity = severityFilter === "all" || incident.severity === severityFilter
       const matchesType = typeFilter === "all" || incident.type === typeFilter
-      const matchesSource =
-        isBackendFilteredAllOrganizationsMode && supportsServerSourceFilter
-          ? true
-          : sourceFilter === "all" || incident.source === sourceFilter
+      const matchesSource = sourceFilter === "all" || incident.source === sourceFilter
       const matchesPlatform =
         platformFilter === "all" || normalizePlatformSource(incident.platformSource) === platformFilter
       const matchesTag = tagFilter === "all" || (incident.tags || []).some((tag) => tag === tagFilter)
@@ -1348,9 +1474,7 @@ export default function ThreatsHubPage() {
         selectedOrgIds.includes(incident.organizationId) ||
         selectedOrganizationNames.includes(incident.organizationName)
       const matchesDate =
-        isBackendFilteredAllOrganizationsMode
-          ? true
-          : dateFilterMode === "custom"
+        dateFilterMode === "custom"
           ? hasValidIncidentDate &&
             (!customStartMs || incidentDateMs >= customStartMs) &&
             (!customEndMs || incidentDateMs <= customEndMs)
@@ -1387,9 +1511,6 @@ export default function ThreatsHubPage() {
     organizations,
     selectedOrganizations,
     selectedOrganizationNames,
-    allOrgSearchLooksLikeId,
-    isBackendFilteredAllOrganizationsMode,
-    supportsServerSourceFilter,
   ])
 
   // Pagination calculations (selected-org mode stays client-side; all-org mode uses backend page/limit)
@@ -2111,16 +2232,20 @@ export default function ThreatsHubPage() {
       )
       if (response.error) {
         setNotes([])
+        syncIncidentCommentCount(incidentId, 0)
       } else {
         const list = extractArrayData(response)
-        setNotes(Array.isArray(list) ? list : [])
+        const nextNotes = Array.isArray(list) ? list : []
+        setNotes(nextNotes)
+        syncIncidentCommentCount(incidentId, nextNotes.length)
       }
     } catch {
       setNotes([])
+      syncIncidentCommentCount(incidentId, 0)
     } finally {
       setIsLoadingNotes(false)
     }
-  }, [])
+  }, [syncIncidentCommentCount])
 
   const fetchChangeLogs = useCallback(async (incidentId: string, options?: { bustCache?: boolean }) => {
     if (!incidentId) return
@@ -2232,7 +2357,11 @@ export default function ThreatsHubPage() {
       setNewCommentText("")
       setCommentFile(null)
       if (response.data) {
-        setNotes((prev) => [response.data, ...prev])
+        setNotes((prev) => {
+          const next = [response.data, ...prev]
+          syncIncidentCommentCount(activeIncidentId, next.length)
+          return next
+        })
       } else {
         await fetchNotes(activeIncidentId)
       }
@@ -2302,7 +2431,15 @@ export default function ThreatsHubPage() {
         return
       }
       toast({ title: "Success", description: "Note deleted." })
-      setNotes((prev) => prev.filter((n) => n.id !== noteId))
+      setNotes((prev) => {
+        const deletedNote = prev.find((n) => n.id === noteId)
+        const next = prev.filter((n) => n.id !== noteId)
+        const incidentId = String(deletedNote?.incidentId ?? activeIncidentId ?? "")
+        if (incidentId) {
+          syncIncidentCommentCount(incidentId, next.length)
+        }
+        return next
+      })
     } catch (err: any) {
       toast({ title: "Error", description: err?.message || "Failed to delete note", variant: "destructive" })
     } finally {
@@ -3158,94 +3295,129 @@ export default function ThreatsHubPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <section className="relative overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-violet-500/[0.07] px-4 py-5 shadow-sm sm:px-5">
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-violet-500/10 blur-3xl" />
         <div className="relative flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-                Threats Hub
-              </h1>
-              <Badge variant="secondary" className="gap-1 font-medium">
-                <FileText className="h-3 w-3 shrink-0" aria-hidden />
-                {(isAllOrganizationsMode ? totalIncidents : incidentRows.length).toLocaleString()} Incidents
-              </Badge>
-              {DASHBOARD_STATUSES.map((status) => {
-              const isActive = statusFilter === status
-              const count = statusQuickCounts[status]
-              const StatusIcon = statusIcons[status]
-              const isAwaitingFeedback = status === "Awaiting Feedback"
-              const shouldPulse = isAwaitingFeedback && !isActive && count > 0
-              const statusTagStyle =
-              statusFilterTagStyles[status] ?? "border-border bg-muted/30 text-foreground"
-              
-              return (
-              <span
-              key={`status-tab-${status}`}
-              className={shouldPulse ? "inline-block animate-pulse-scale" : "inline-block"}
-              >
-              <Badge
-              asChild
-              className={`h-8 rounded-md border px-2.5 py-1 text-xs font-semibold shadow-sm ${statusTagStyle} ${
-              isActive
-              ? "ring-1 ring-offset-1 ring-sky-300/70 dark:ring-sky-500/70"
-              : "cursor-pointer opacity-95 hover:brightness-110"
-              }`}
-              >
-              <button
-              type="button"
-              className="inline-flex items-center gap-1"
-              onClick={() => setStatusFilter(isActive ? "all" : status)}
-              >
-              {StatusIcon && <StatusIcon className="mr-1.5 h-3 w-3 shrink-0" />}
-              {status}
-              <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-              {count}
-              </span>
-              </button>
-              </Badge>
-              </span>
-              )
-              })}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+            <div className="flex min-w-0 flex-1 flex-col justify-center gap-4 pt-2 sm:pt-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1 className="text-balance text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+                  Threats Hub
+                </h1>
+                <p className="text-sm font-medium text-muted-foreground">
+                  {organizationScopedIncidentCount.toLocaleString()} Incidents
+                </p>
+              </div>
+              <div className="max-w-md space-y-3">
+                <div className="flex h-1.5 gap-1">
+                  {headerSeverityItems.map((segment) => {
+                    const isEmphasized = highlightedHeaderSeverity === segment.value
+                    const isDimmed = highlightedHeaderSeverity != null && !isEmphasized
+                    return (
+                      <div
+                        key={`severity-segment-${segment.value}`}
+                        className={cn(
+                          "h-full min-w-[3px] flex-1 rounded-full transition-all duration-200",
+                          isEmphasized && "scale-y-[1.4] shadow-sm",
+                        )}
+                        style={{
+                          flexGrow: Math.max(segment.count, 1),
+                          backgroundColor: segment.color,
+                          opacity: isDimmed ? 0.28 : segment.count > 0 ? 1 : 0.25,
+                        }}
+                        aria-hidden
+                      />
+                    )
+                  })}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground sm:gap-x-6 sm:text-sm">
+                  {headerSeverityItems.map((item) => {
+                    const isActive = severityFilter === item.value
+                    const isHighlighted = highlightedHeaderSeverity === item.value
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setSeverityFilter(isActive ? "all" : item.value)}
+                        onMouseEnter={() => setHoveredSeverity(item.value)}
+                        onMouseLeave={() => setHoveredSeverity(null)}
+                        onFocus={() => setHoveredSeverity(item.value)}
+                        onBlur={() => setHoveredSeverity(null)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 transition",
+                          isActive || isHighlighted ? "text-foreground" : "hover:text-foreground",
+                        )}
+                        aria-label={`${item.label}: ${item.count}`}
+                      >
+                        <span
+                          className={cn(
+                            "h-2 w-2 shrink-0 rounded-full transition-transform duration-200",
+                            isHighlighted && "scale-125",
+                          )}
+                          style={{ backgroundColor: item.color }}
+                          aria-hidden
+                        />
+                        <span className="font-medium tabular-nums">
+                          {item.label} {item.count}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex w-full shrink-0 flex-col gap-2 sm:w-[16rem]">
               <div
-                className="flex w-auto max-w-[min(14rem,85vw)] shrink-0 items-center gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-1.5 shadow-sm ring-1 ring-border/40 backdrop-blur-sm"
+                className="flex h-11 w-full items-center gap-2.5 rounded-xl border border-border/70 bg-background/50 px-3 shadow-sm ring-1 ring-border/40 backdrop-blur-sm"
                 aria-live="polite"
               >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-500/15 ring-1 ring-violet-500/20">
-                  <ShieldX className="h-3.5 w-3.5 text-violet-400" aria-hidden />
-                </div>
-                <div className="min-w-0 flex-1">
-                  {takedownCredits.creditLoading ? (
-                    <p className="text-[11px] text-muted-foreground">Takedown credits…</p>
-                  ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
-                    <p className="text-[11px] leading-snug text-muted-foreground">Select one organization for takedown credits</p>
-                  ) : takedownCredits.needsSubscriptionPick ? (
-                    <p className="text-[11px] leading-snug text-muted-foreground">Select a subscription for takedown credits</p>
-                  ) : (
-                    <p className="text-[11px] leading-tight text-muted-foreground">takedown credits remaining</p>
-                  )}
-                </div>
-                {!takedownCredits.creditLoading &&
-                  !(takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null) &&
-                  !takedownCredits.needsSubscriptionPick && (
-                    <>
-                      <div className="h-6 w-px shrink-0 bg-border/60" aria-hidden />
-                      <span
-                        className={`flex min-w-[1.75rem] shrink-0 items-center justify-center px-1.5 text-center text-lg font-semibold tabular-nums leading-none ${
-                          hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
-                            ? "text-destructive"
-                            : "text-violet-400"
-                        }`}
-                      >
-                        {hubTakedownCreditsRemaining}
-                      </span>
-                    </>
-                  )}
+                <ShieldX className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                {takedownCredits.creditLoading ? (
+                  <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">Takedown credits…</p>
+                ) : takedownCredits.needsHeaderOrgPick && takedownCredits.billingOrgNumericId == null ? (
+                  <p className="min-w-0 flex-1 line-clamp-2 text-xs leading-snug text-muted-foreground">
+                    Select one organization for takedown credits
+                  </p>
+                ) : takedownCredits.needsSubscriptionPick ? (
+                  <p className="min-w-0 flex-1 line-clamp-2 text-sm leading-snug text-muted-foreground">
+                    Select a subscription for takedown credits
+                  </p>
+                ) : (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      <p className="whitespace-nowrap text-sm font-medium leading-none text-foreground">Takedown credits</p>
+                    </div>
+                    <div className="h-7 w-px shrink-0 bg-border/60" aria-hidden />
+                    <span
+                      className={`shrink-0 pr-0.5 text-xl font-semibold tabular-nums sm:text-2xl ${
+                        hubTakedownCreditsRemaining <= 0 && !takedownCredits.creditSummary?.unlimited
+                          ? "text-destructive"
+                          : "text-violet-400"
+                      }`}
+                    >
+                      {hubTakedownCreditsRemaining}
+                    </span>
+                  </>
+                )}
               </div>
+              {enablePreAuthorizationRules && canEditPreAuthRules ? (
+                <Button
+                  variant="outline"
+                  className="h-11 w-full justify-between border-border/70 bg-background/80 px-3 shadow-sm backdrop-blur-sm"
+                  onClick={() => {
+                    setPreAuthOrgId(effectivePreAuthOrgId)
+                    setPreAuthDrawerOpen(true)
+                  }}
+                >
+                  <span className="inline-flex items-center text-sm">
+                    <Settings className="mr-2 h-4 w-4" />
+                    Pre-Authorization
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
@@ -3273,175 +3445,145 @@ export default function ThreatsHubPage() {
                 <SubmitThreatDialog organizationOptions={organizationOptions} />
               ) : null}
               {canViewSubmittedThreats ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="h-10 w-10 bg-background/80 shadow-sm backdrop-blur-sm"
-                    onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
-                  >
-                    <Eye className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">View submitted threats</TooltipContent>
-              </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-10 w-10 bg-background/80 shadow-sm backdrop-blur-sm"
+                      onClick={() => router.push("/cubex/threats-hub/submitted-threats")}
+                    >
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">View submitted threats</TooltipContent>
+                </Tooltip>
               ) : null}
             </div>
           </div>
         </div>
       </section>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge
-          asChild
-          className={`${severityFilterTagStyles.Critical} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
-            severityFilter === "Critical"
-              ? "ring-1 ring-offset-1 ring-red-300/80 dark:ring-red-500/70"
-              : "cursor-pointer opacity-95 hover:brightness-110"
-          }`}
-        >
-          <button
-            type="button"
-            className="inline-flex items-center gap-1"
-            onClick={() => setSeverityFilter(severityFilter === "Critical" ? "all" : "Critical")}
-          >
-            Critical
-            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-              {stats.critical}
-            </span>
-          </button>
-        </Badge>
-        <Badge
-          asChild
-          className={`${severityFilterTagStyles.High} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
-            severityFilter === "High"
-              ? "ring-1 ring-offset-1 ring-orange-300/80 dark:ring-orange-500/70"
-              : "cursor-pointer opacity-95 hover:brightness-110"
-          }`}
-        >
-          <button
-            type="button"
-            className="inline-flex items-center gap-1"
-            onClick={() => setSeverityFilter(severityFilter === "High" ? "all" : "High")}
-          >
-            High
-            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-              {stats.high}
-            </span>
-          </button>
-        </Badge>
-        <Badge
-          asChild
-          className={`${severityFilterTagStyles.Medium} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
-            severityFilter === "Medium"
-              ? "ring-1 ring-offset-1 ring-yellow-300/80 dark:ring-yellow-500/70"
-              : "cursor-pointer opacity-95 hover:brightness-110"
-          }`}
-        >
-          <button
-            type="button"
-            className="inline-flex items-center gap-1"
-            onClick={() => setSeverityFilter(severityFilter === "Medium" ? "all" : "Medium")}
-          >
-            Medium
-            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-              {stats.medium}
-            </span>
-          </button>
-        </Badge>
-        <Badge
-          asChild
-          className={`${severityFilterTagStyles.Low} h-8 rounded-md px-2.5 py-1 text-xs font-semibold shadow-sm ${
-            severityFilter === "Low"
-              ? "ring-1 ring-offset-1 ring-slate-300/80 dark:ring-slate-500/70"
-              : "cursor-pointer opacity-95 hover:brightness-110"
-          }`}
-        >
-          <button
-            type="button"
-            className="inline-flex items-center gap-1"
-            onClick={() => setSeverityFilter(severityFilter === "Low" ? "all" : "Low")}
-          >
-            Low
-            <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-black/25 px-1.5 text-[10px] leading-none text-white">
-              {stats.low}
-            </span>
-          </button>
-        </Badge>
-      </div>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            <CardTitle>Active Incidents</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              {totalIncidents === 0
-                ? "Showing 0 of 0 incidents"
-                : `Showing ${startItem}-${endItem} of ${totalIncidents} incidents`}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Checkbox checked={headerCheckboxState} onCheckedChange={toggleSelectAllFiltered} />
-              <span>Select all</span>
-              {selectedIncidentIds.length > 0 && (
-                <Badge variant="secondary">{selectedIncidentIds.length} selected</Badge>
-              )}
+        <div
+          className="relative z-10 -mb-px flex w-fit items-stretch overflow-hidden rounded-t-lg border border-b-0 border-border/50 bg-card/80 shadow-sm"
+          role="tablist"
+          aria-label="Incident workflow views"
+        >
+          {workflowTabs.map((tab, index) => {
+            const isActive = statusFilter === tab.value
+            const TabIcon = tab.icon
+            const tabAccent = WORKFLOW_TAB_ACCENT[tab.value] ?? WORKFLOW_TAB_ACCENT.all
+
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => {
+                  setStatusFilter(tab.value)
+                  setCurrentPage(1)
+                }}
+                className={cn(
+                  "relative inline-flex h-11 shrink-0 items-center justify-center gap-2 px-4 text-xs font-medium transition sm:px-5",
+                  index > 0 && "border-l border-border/40",
+                  isActive
+                    ? cn("text-foreground", tabAccent.activeBg)
+                    : "text-muted-foreground hover:bg-muted/30 hover:text-foreground",
+                )}
+              >
+                <TabIcon
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    isActive ? tabAccent.icon : "text-muted-foreground",
+                  )}
+                />
+                <span className="whitespace-nowrap">{tab.label}</span>
+                {tab.value === "Awaiting Feedback" && tab.count > 0 ? (
+                  <span
+                    className={cn(
+                      "inline-flex",
+                      !isActive && "animate-pulse-scale",
+                    )}
+                  >
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-[#00A3FF] bg-[#1E3A53] px-1.5 text-[10px] font-semibold leading-none text-[#D7EEFF] tabular-nums">
+                      {tab.count > 99 ? "99+" : tab.count.toLocaleString()}
+                    </span>
+                  </span>
+                ) : null}
+                <span
+                  className={cn(
+                    "absolute inset-x-0 bottom-0 h-[3px]",
+                    isActive ? tabAccent.line : tabAccent.lineInactive,
+                  )}
+                  aria-hidden
+                />
+              </button>
+            )
+          })}
+        </div>
+
+        <Card className="!mt-0 gap-0 overflow-hidden rounded-tl-none py-0 shadow-sm">
+          <CardHeader className="flex flex-col gap-3 border-b border-border/50 !pb-3 pt-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>{incidentListTitle}</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {totalIncidents === 0
+                  ? "Showing 0 of 0 incidents"
+                  : `Showing ${startItem}-${endItem} of ${totalIncidents} incidents`}
+              </p>
             </div>
-            {enablePreAuthorizationRules && canEditPreAuthRules && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex h-8 items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox checked={headerCheckboxState} onCheckedChange={toggleSelectAllFiltered} />
+                <span className="whitespace-nowrap">Select all</span>
+                {selectedIncidentIds.length > 0 && (
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
+                    {selectedIncidentIds.length} selected
+                  </Badge>
+                )}
+              </div>
+              <div className="mx-0.5 hidden h-4 w-px shrink-0 bg-border/70 sm:block" aria-hidden />
               <Button
                 variant="outline"
                 size="sm"
-                className="bg-transparent"
-                onClick={() => {
-                  setPreAuthOrgId(effectivePreAuthOrgId)
-                  setPreAuthDrawerOpen(true)
+                className="h-8 bg-transparent"
+                disabled={selectedIncidentIds.length === 0}
+                onClick={async () => {
+                  const toExport = incidentRows.filter((inc) => selectedIncidentIds.includes(inc.id))
+                  if (toExport.length === 0) return
+                  await exportIncidentsToXlsx(
+                    toExport.map((inc) => ({
+                      id: inc.id,
+                      title: inc.title,
+                      summary: inc.summary,
+                      url: inc.url,
+                      platformSource: inc.platformSource,
+                      platformSourceLabel: inc.platformSourceLabel,
+                      type: inc.type,
+                      severity: inc.severity,
+                      status: inc.status,
+                      source: inc.source,
+                      organizationName: inc.organizationName,
+                      tags: inc.tags ?? [],
+                      added: inc.added,
+                      modified: inc.modified,
+                      screenshots: inc.screenshots ?? [],
+                      attachments: inc.attachments ?? [],
+                    })),
+                  )
                 }}
               >
-                <Settings className="mr-2 h-4 w-4" />
-                Pre-Authorization Rules
+                <FileDown className="mr-2 h-3.5 w-3.5" />
+                Export
               </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="bg-transparent"
-              disabled={selectedIncidentIds.length === 0}
-              onClick={async () => {
-                const toExport = incidentRows.filter((inc) => selectedIncidentIds.includes(inc.id))
-                if (toExport.length === 0) return
-                await exportIncidentsToXlsx(
-                  toExport.map((inc) => ({
-                    id: inc.id,
-                    title: inc.title,
-                    summary: inc.summary,
-                    url: inc.url,
-                    platformSource: inc.platformSource,
-                    platformSourceLabel: inc.platformSourceLabel,
-                    type: inc.type,
-                    severity: inc.severity,
-                    status: inc.status,
-                    source: inc.source,
-                    organizationName: inc.organizationName,
-                    tags: inc.tags ?? [],
-                    added: inc.added,
-                    modified: inc.modified,
-                    screenshots: inc.screenshots ?? [],
-                    attachments: inc.attachments ?? [],
-                  })),
-                )
-              }}
-            >
-              <FileDown className="mr-2 h-4 w-4" />
-              Export
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={selectedIncidentIds.length === 0}>
-                  Actions{selectedIncidentIds.length > 0 ? ` (${selectedIncidentIds.length})` : ""}
-                  <ChevronDown className="ml-2 h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" className="h-8" disabled={selectedIncidentIds.length === 0}>
+                    Actions{selectedIncidentIds.length > 0 ? ` (${selectedIncidentIds.length})` : ""}
+                    <ChevronDown className="ml-2 h-3.5 w-3.5" />
+                  </Button>
+                </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {canChangeIncidentStatus ? (
                   <>
@@ -3562,211 +3704,264 @@ export default function ThreatsHubPage() {
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
+              <div className="mx-0.5 hidden h-4 w-px shrink-0 bg-border/70 sm:block" aria-hidden />
+              <div className="flex items-center gap-1">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={viewMode === "cards" ? "secondary" : "outline"}
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => setViewMode("cards")}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Cards</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant={viewMode === "table" ? "secondary" : "outline"}
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => setViewMode("table")}
+                    >
+                      <Table2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Table</TooltipContent>
+                </Tooltip>
+              </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="h-9 min-w-[140px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((status) => (
-                    <SelectItem key={`status-${status}`} value={status}>
-                      {status === "all" ? "All Statuses" : status}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={severityFilter} onValueChange={setSeverityFilter}>
-                <SelectTrigger className="h-9 min-w-[140px]">
-                  <SelectValue placeholder="Severity" />
-                </SelectTrigger>
-                <SelectContent>
-                  {severityOptions.map((severity) => (
-                    <SelectItem key={`severity-${severity}`} value={severity}>
-                      {severity === "all" ? "All Severities" : severity}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
-                <SelectTrigger className="h-9 min-w-[160px]">
-                  <SelectValue placeholder="Type" />
-                </SelectTrigger>
-                <SelectContent>
-                  {typeOptions.map((type) => (
-                    <SelectItem key={`type-${type}`} value={type}>
-                      {type === "all" ? "All Types" : formatIncidentType(type)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={sourceFilter} onValueChange={setSourceFilter}>
-                <SelectTrigger className="h-9 min-w-[140px]">
-                  <SelectValue placeholder="Source" />
-                </SelectTrigger>
-                <SelectContent>
-                  {sourceOptions.map((source) => (
-                    <SelectItem key={`source-${source}`} value={source}>
-                      {source === "all" ? "All Sources" : source}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select value={platformFilter} onValueChange={setPlatformFilter}>
-                <SelectTrigger className="h-9 min-w-[170px]">
-                  <SelectValue placeholder="Platform source" />
-                </SelectTrigger>
-                <SelectContent>
-                  {platformOptions.map((platform) => (
-                    <SelectItem key={`platform-${platform}`} value={platform}>
-                      {platform === "all"
-                        ? "All Platforms"
-                        : (platformLabelBySource[platform] ?? formatPlatformSourceLabel(platform))}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <SearchableFilterSelect
-                value={tagFilter}
-                onChange={setTagFilter}
-                options={combinedTagOptions}
-                allLabel="All Tags"
-                searchPlaceholder="Search tags..."
-                emptyMessage="No tags found."
-                className="h-9 min-w-[170px]"
-              />
-              <Select
-                value={dateFilterMode}
-                onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}
-              >
-                <SelectTrigger className="h-9 min-w-[140px]">
-                  <SelectValue placeholder="Date" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="last24">Last 24 hours</SelectItem>
-                  <SelectItem value="last7">Last 7 days</SelectItem>
-                  <SelectItem value="last30">Last 30 days</SelectItem>
-                  <SelectItem value="last90">Last 90 days</SelectItem>
-                  <SelectItem value="last365">Last year</SelectItem>
-                  <SelectItem value="custom">Custom range</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-9 px-3"
-                onClick={resetAllFilters}
-                disabled={!hasActiveFilters}
-              >
-                Reset
-              </Button>
-              {viewMode === "table" && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-9 rounded-md px-3 py-2 bg-transparent shadow-xs"
-                  >
-                    <SlidersHorizontal className="h-4 w-4" />
-                    Columns
-                  </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuLabel>Visible Columns</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {columnOptions.map((option) => (
-                      <DropdownMenuCheckboxItem
-                        key={option.key}
-                        checked={visibleColumns[option.key]}
-                        onCheckedChange={(checked) =>
-                          setVisibleColumns((prev) => ({ ...prev, [option.key]: Boolean(checked) }))
-                        }
+        <div className="border-b border-border/50 px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="flex items-start gap-2 sm:gap-3">
+            {mounted && (isAllOrganizationsMode || filterOrganizationScopeDisplay.totalCount > 0) ? (
+              <div className="flex h-8 shrink-0 items-center gap-2 sm:h-9">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px]">
+                  Organizations
+                </span>
+                {showAllOrganizationsBuildingIcon ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span
+                        className="inline-flex h-8 w-8 shrink-0 cursor-default items-center justify-center rounded-full border border-border/60 bg-muted text-muted-foreground ring-2 ring-card sm:h-9 sm:w-9"
+                        tabIndex={0}
+                        aria-label="All organizations"
                       >
-                        {option.label}
-                      </DropdownMenuCheckboxItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
-            <div className="ml-auto flex items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant={viewMode === "cards" ? "secondary" : "outline"}
-                    size="icon"
-                    className="h-9 w-9 shrink-0"
-                    onClick={() => setViewMode("cards")}
+                        <Building2 className="h-4 w-4" />
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent
+                      side="top"
+                      sideOffset={8}
+                      showArrow={false}
+                      className={HUB_ORG_FILTER_TOOLTIP_CLASS}
+                    >
+                      All organizations
+                    </TooltipContent>
+                  </Tooltip>
+                ) : (
+                  <OrganizationScopeAvatars
+                    organizations={filterOrganizationScopeDisplay.visibleOrganizations}
+                    overflowCount={filterOrganizationScopeDisplay.overflowCount}
+                    allOrganizations={filterOrganizationScopeDisplay.scopedOrganizations}
+                    size="sm"
+                    showTooltips
+                    tooltipClassName={HUB_ORG_FILTER_TOOLTIP_CLASS}
+                  />
+                )}
+                <div className="hidden h-4 w-px shrink-0 bg-border/60 sm:block" aria-hidden />
+              </div>
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="flex h-8 items-center gap-2 sm:h-9 sm:gap-3">
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-[11px]">
+                  Filters
+                </span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2">
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <CircleDot className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {statusFilter === "all" ? "Statuses" : statusFilter}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {statusOptions.map((status) => (
+                        <SelectItem key={`status-${status}`} value={status}>
+                          {status === "all" ? "All Statuses" : status}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={severityFilter} onValueChange={setSeverityFilter}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <AlertTriangle className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {severityFilter === "all" ? "Severities" : severityFilter}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {severityOptions.map((severity) => (
+                        <SelectItem key={`severity-${severity}`} value={severity}>
+                          {severity === "all" ? "All Severities" : severity}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={typeFilter} onValueChange={setTypeFilter}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <Layers className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {typeFilter === "all" ? "Types" : formatIncidentType(typeFilter)}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {typeOptions.map((type) => (
+                        <SelectItem key={`type-${type}`} value={type}>
+                          {type === "all" ? "All Types" : formatIncidentType(type)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <button
+                    type="button"
+                    onClick={() => setMoreFiltersOpen((open) => !open)}
+                    className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground transition hover:text-foreground sm:text-xs"
                   >
-                    <LayoutGrid className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Cards</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant={viewMode === "table" ? "secondary" : "outline"}
-                    size="icon"
-                    className="h-9 w-9 shrink-0"
-                    onClick={() => setViewMode("table")}
-                  >
-                    <Table2 className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Table</TooltipContent>
-              </Tooltip>
+                    {moreFiltersOpen ? "Less Advanced" : "More Advanced"}
+                    {moreFiltersOpen ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground sm:h-9 sm:px-3 sm:text-sm"
+                  onClick={resetAllFilters}
+                  disabled={!hasActiveFilters}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Reset
+                </Button>
+              </div>
+              {moreFiltersOpen ? (
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2 sm:pl-[3.75rem]">
+                  <SearchableFilterSelect
+                    value={tagFilter}
+                    onChange={setTagFilter}
+                    options={combinedTagOptions}
+                    allLabel="All Tags"
+                    label="Tags"
+                    icon={<Tag className="text-muted-foreground" />}
+                    searchPlaceholder="Search tags..."
+                    emptyMessage="No tags found."
+                    className={HUB_FILTER_TRIGGER_CLASS}
+                  />
+                  <Select value={platformFilter} onValueChange={setPlatformFilter}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <Globe className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {platformFilter === "all"
+                          ? "Platform"
+                          : (platformLabelBySource[platformFilter] ?? formatPlatformSourceLabel(platformFilter))}
+                      </span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {platformOptions.map((platform) => (
+                        <SelectItem key={`platform-${platform}`} value={platform}>
+                          {platform === "all"
+                            ? "All Platforms"
+                            : (platformLabelBySource[platform] ?? formatPlatformSourceLabel(platform))}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={sourceFilter} onValueChange={setSourceFilter}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <Rss className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{sourceFilter === "all" ? "Source" : sourceFilter}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {sourceOptions.map((source) => (
+                        <SelectItem key={`source-${source}`} value={source}>
+                          {source === "all" ? "All Sources" : source}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={dateFilterMode} onValueChange={(value) => setDateFilterMode(value as DateFilterMode)}>
+                    <SelectTrigger className={HUB_FILTER_TRIGGER_CLASS}>
+                      <Calendar className="text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{DATE_FILTER_LABELS[dateFilterMode]}</span>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="last24">Last 24 hours</SelectItem>
+                      <SelectItem value="last7">Last 7 days</SelectItem>
+                      <SelectItem value="last30">Last 30 days</SelectItem>
+                      <SelectItem value="last90">Last 90 days</SelectItem>
+                      <SelectItem value="last365">Last year</SelectItem>
+                      <SelectItem value="custom">Custom range</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {viewMode === "table" ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" className={cn(HUB_FILTER_TRIGGER_CLASS, "bg-transparent")}>
+                          <SlidersHorizontal className="text-muted-foreground" />
+                          <span className="min-w-0 flex-1 truncate">Columns</span>
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        <DropdownMenuLabel>Visible Columns</DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        {columnOptions.map((option) => (
+                          <DropdownMenuCheckboxItem
+                            key={option.key}
+                            checked={visibleColumns[option.key]}
+                            onCheckedChange={(checked) =>
+                              setVisibleColumns((prev) => ({ ...prev, [option.key]: Boolean(checked) }))
+                            }
+                          >
+                            {option.label}
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
-          {dateFilterMode === "custom" && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-border/60 bg-muted/10 p-3 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] uppercase tracking-wide">From</span>
+          {dateFilterMode === "custom" ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] uppercase tracking-wide sm:text-[11px]">From</span>
                 <Input
                   type="date"
                   value={customStartDate}
                   onChange={(event) => setCustomStartDate(event.target.value)}
-                  className="h-8 w-[160px]"
+                  className="h-8 w-[130px] sm:w-[160px]"
                 />
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] uppercase tracking-wide">To</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] uppercase tracking-wide sm:text-[11px]">To</span>
                 <Input
                   type="date"
                   value={customEndDate}
                   onChange={(event) => setCustomEndDate(event.target.value)}
-                  className="h-8 w-[160px]"
+                  className="h-8 w-[130px] sm:w-[160px]"
                 />
               </div>
             </div>
-          )}
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            {mounted && selectedOrganizations.length > 0 && (
-              <Badge variant="outline">
-                Orgs: {(selectedOrganizationNames.length > 0 ? selectedOrganizationNames : selectedOrganizations).join(", ")}
-              </Badge>
-            )}
-            {statusFilter !== "all" && <Badge variant="outline">Status: {statusFilter}</Badge>}
-            {severityFilter !== "all" && <Badge variant="outline">Severity: {severityFilter}</Badge>}
-            {typeFilter !== "all" && <Badge variant="outline">Category: {formatIncidentType(typeFilter)}</Badge>}
-            {sourceFilter !== "all" && <Badge variant="outline">Source: {sourceFilter}</Badge>}
-            {platformFilter !== "all" && (
-              <Badge variant="outline">
-                Platform: {platformLabelBySource[platformFilter] ?? formatPlatformSourceLabel(platformFilter)}
-              </Badge>
-            )}
-            {tagFilter !== "all" && <Badge variant="outline">Tag: {tagFilter}</Badge>}
-            {dateFilterMode === "custom" && (customStartDate || customEndDate) && (
-              <Badge variant="outline">
-                Date: {customStartDate || "Any"} → {customEndDate || "Any"}
-              </Badge>
-            )}
-            {globalSearchQuery && <Badge variant="outline">Search: {globalSearchQuery}</Badge>}
-          </div>
+          ) : null}
+        </div>
+        <CardContent className="space-y-4 py-4">
           {filteredIncidents.length === 0 ? (
             <div className="rounded-lg border border-dashed border-border bg-muted/30 p-6 text-center text-sm text-muted-foreground">
               {isLoading && incidentRows.length === 0 ? (
@@ -3781,192 +3976,34 @@ export default function ThreatsHubPage() {
           ) : (
             <>
               {viewMode === "cards" ? (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {paginatedIncidents.map((incident) => (
-                  <Card
-                    key={incident.id}
-                    className={`cursor-pointer rounded-xl border border-border/80 shadow-xs transition hover:border-primary/60 hover:bg-muted/20 ${
-                      selectedIncident.id === incident.id ? "ring-1 ring-primary/40" : ""
-                    }`}
-                    onClick={() => openIncident(incident.id)}
-                  >
-                    <CardContent className="p-3">
-                      <div className="flex flex-col gap-3 md:flex-row md:items-stretch md:justify-between">
-                        <div className="flex-1 min-w-0 space-y-2.5">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="flex-1 min-w-0 space-y-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Checkbox
-                                  checked={selectedIncidentIds.includes(incident.id)}
-                                  onCheckedChange={() => toggleIncidentSelection(incident.id)}
-                                  onClick={(event) => event.stopPropagation()}
-                                />
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <button
-                                      type="button"
-                                      onClick={(event) => {
-                                        event.stopPropagation()
-                                        handleCopyIncidentId(incident.id)
-                                      }}
-                                      className="flex items-center gap-2 text-xs font-semibold text-foreground transition hover:text-primary"
-                                    >
-                                      <span>INC-{incident.id}</span>
-                                      <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                                    </button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Copy incident ID</TooltipContent>
-                                </Tooltip>
-                                {selectedOrganizations.length !== 1 && (
-                                  <>
-                                    <span className="text-xs text-muted-foreground">•</span>
-                                    <Badge
-                                      variant="outline"
-                                      className="border-[#5B21B6] bg-[#6A2FB4] text-[11px] text-[#C38FFF]"
-                                    >
-                                      {incident.organizationName}
-                                    </Badge>
-                                  </>
-                                )}
-                                {incident.tags?.length > 0 && (
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {incident.tags.slice(0, 3).map((tag) => (
-                                      <button
-                                        key={`${incident.id}-card-tag-${tag}`}
-                                        type="button"
-                                        onClick={(event) => {
-                                          event.stopPropagation()
-                                          setTagFilter(tag)
-                                        }}
-                                        className="inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/20 px-2 text-[10px] font-medium text-foreground transition hover:border-primary/50 hover:bg-muted/40"
-                                        title={`Filter by tag: ${tag}`}
-                                      >
-                                        <span
-                                          className="inline-block h-2 w-2 rounded-full"
-                                          style={{ backgroundColor: tagColorByName.get(tag) || FALLBACK_TAG_COLORS[0] }}
-                                        />
-                                        <span className="truncate max-w-[120px]">{tag}</span>
-                                      </button>
-                                    ))}
-                                    {incident.tags.length > 3 && (
-                                      <span className="text-[10px] text-muted-foreground">+{incident.tags.length - 3}</span>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="flex min-w-0 w-full items-center gap-2">
-                                <a
-                                  href={getExternalThreatHref(incident.url)}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={(event) => event.stopPropagation()}
-                                  className="flex min-w-0 w-full max-w-[520px] items-center gap-1 text-sm font-semibold text-primary hover:underline"
-                                >
-                                  <span className="min-w-0 truncate">{incident.url}</span>
-                                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                                </a>
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {canRequestTakedown ? (
-                              <Button
-                                size="sm"
-                                disabled={
-                                  incident.status?.toLowerCase() === "work in progress" ||
-                                  incident.status?.toLowerCase() === "closed" ||
-                                  incident.status?.toLowerCase() === "takedown completed"
-                                }
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  handleRequestTakedown(incident.id)
-                                }}
-                              >
-                                {incident.status?.toLowerCase() === "takedown completed"
-                                  ? "Takedown Completed"
-                                  : incident.status?.toLowerCase() === "work in progress"
-                                    ? "Takedown Requested"
-                                    : "Request Takedown"}
-                              </Button>
-                              ) : null}
-                              {canCommentOnIncidents && (
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={(event) => {
-                                        event.stopPropagation()
-                                        openIncident(incident.id, "comments")
-                                      }}
-                                      className="gap-2"
-                                    >
-                                      <MessageSquare className="h-4 w-4" />
-                                      Add Comment
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">Add comment</TooltipContent>
-                                </Tooltip>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="grid gap-2 sm:grid-cols-5">
-                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Created At</p>
-                              <p className="mt-1 text-xs font-semibold text-foreground">
-                                {formatLocalDateTime(incident.added)}
-                              </p>
-                            </div>
-                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Platform</p>
-                              <div className="mt-1">
-                                <PlatformSourceBadge
-                                  platformSource={incident.platformSource}
-                                  platformSourceLabel={incident.platformSourceLabel}
-                                  platformSourceIconUrl={incident.platformSourceIconUrl}
-                                  showLabel
-                                />
-                              </div>
-                            </div>
-                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Type</p>
-                              <p className="mt-1 text-xs font-semibold text-foreground">{formatIncidentType(incident.type)}</p>
-                            </div>
-                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Severity</p>
-                              <SeverityChip severity={incident.severity} className="mt-1" />
-                            </div>
-                            <div className="rounded-md border border-border/50 bg-muted/5 px-3 py-2">
-                              <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Status</p>
-                              <StatusChip status={incident.status} className="mt-1" />
-                            </div>
-                          </div>
-
-                        </div>
-
-                        {incident.screenshots[0] && (
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              setImagePreviewSrc(incident.screenshots[0])
-                            }}
-                            className="group relative flex h-28 w-full items-center justify-center overflow-hidden rounded-lg border border-border/50 bg-muted/5 md:h-32 md:w-44"
-                          >
-                            <img
-                              src={incident.screenshots[0]}
-                              alt={`Incident ${incident.id} screenshot`}
-                              className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
-                            />
-                            <span className="absolute inset-0 flex items-center justify-center bg-black/0 text-xs font-semibold text-white opacity-0 transition group-hover:bg-black/30 group-hover:opacity-100">
-                              Click to preview
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
+                    <ThreatIncidentCard
+                      key={incident.id}
+                      incident={incident}
+                      isActive={isSidePanelOpen && selectedIncident.id === incident.id}
+                      isChecked={selectedIncidentIds.includes(incident.id)}
+                      showOrgBadge={selectedOrganizations.length !== 1}
+                      organization={
+                        organizationBrandById.get(incident.organizationId) ?? {
+                          name: incident.organizationName,
+                          logoUrl: null,
+                        }
+                      }
+                      tagColorByName={tagColorByName}
+                      fallbackTagColors={FALLBACK_TAG_COLORS}
+                      canRequestTakedown={canRequestTakedown}
+                      canCommentOnIncidents={canCommentOnIncidents}
+                      onOpen={() => openIncident(incident.id)}
+                      onToggleCheck={() => toggleIncidentSelection(incident.id)}
+                      onCopyId={() => handleCopyIncidentId(incident.id)}
+                      onTagClick={setTagFilter}
+                      onRequestTakedown={() => handleRequestTakedown(incident.id)}
+                      onAddComment={() => openIncident(incident.id, "comments")}
+                      commentCount={getIncidentCommentCount(incident)}
+                      onPreviewImage={setImagePreviewSrc}
+                    />
+                  ))}
                 </div>
               ) : (
                 <div className="rounded-xl border border-border/60">
@@ -4002,22 +4039,34 @@ export default function ThreatsHubPage() {
                             />
                           </TableCell>
                           <TableCell>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <button
-                                  type="button"
-                                  className="inline-flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    handleCopyIncidentId(incident.id)
-                                  }}
-                                >
-                                  INC-{incident.id}
-                                  <Copy className="h-3.5 w-3.5 text-muted-foreground" />
-                                </button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">Copy incident ID</TooltipContent>
-                            </Tooltip>
+                            <div className="flex items-center gap-2">
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className="inline-flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary"
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      handleCopyIncidentId(incident.id)
+                                    }}
+                                  >
+                                    INC-{incident.id}
+                                    <Copy className="h-3.5 w-3.5 text-muted-foreground" />
+                                  </button>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">Copy incident ID</TooltipContent>
+                              </Tooltip>
+                              {selectedOrganizations.length !== 1 ? (
+                                <ThreatHubOrgBadge
+                                  organization={
+                                    organizationBrandById.get(incident.organizationId) ?? {
+                                      name: incident.organizationName,
+                                      logoUrl: null,
+                                    }
+                                  }
+                                />
+                              ) : null}
+                            </div>
                           </TableCell>
                           <TableCell className="max-w-[320px] whitespace-normal">
                             <a
@@ -4030,22 +4079,9 @@ export default function ThreatsHubPage() {
                               <span className="truncate">{incident.url}</span>
                               <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                             </a>
-                            {(selectedOrganizations.length !== 1 ||
-                              (incident.title && incident.title !== incident.type)) && (
-                              <div className="mt-1 flex flex-col gap-1">
-                                {selectedOrganizations.length !== 1 ? (
-                                  <Badge
-                                    variant="outline"
-                                    className="w-fit border-[#5B21B6] bg-[#6A2FB4] text-[#C38FFF]"
-                                  >
-                                    {incident.organizationName}
-                                  </Badge>
-                                ) : null}
-                                {incident.title && incident.title !== incident.type ? (
-                                  <p className="text-xs text-muted-foreground">{incident.title}</p>
-                                ) : null}
-                              </div>
-                            )}
+                            {incident.title && incident.title !== incident.type ? (
+                              <p className="mt-1 text-xs text-muted-foreground">{incident.title}</p>
+                            ) : null}
                           </TableCell>
                           {visibleColumns.platform && (
                             <TableCell>
@@ -4133,16 +4169,23 @@ export default function ThreatsHubPage() {
                                       <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-9 w-9 rounded-none"
+                                        className="relative h-9 w-9 rounded-none"
                                         onClick={(event) => {
                                           event.stopPropagation()
                                           openIncident(incident.id, "comments")
                                         }}
                                       >
                                         <MessageSquare className="h-4 w-4" />
+                                        {getIncidentCommentCount(incident) > 0 ? (
+                                          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
+                                            {getIncidentCommentCount(incident)}
+                                          </span>
+                                        ) : null}
                                       </Button>
                                     </TooltipTrigger>
-                                    <TooltipContent side="top">Add comment</TooltipContent>
+                                    <TooltipContent side="top">
+                                      {formatCommentActionLabel(getIncidentCommentCount(incident))}
+                                    </TooltipContent>
                                   </Tooltip>
                                 )}
                                 <Tooltip>
@@ -4245,7 +4288,7 @@ export default function ThreatsHubPage() {
             </>
           )}
         </CardContent>
-      </Card>
+        </Card>
 
       {isSidePanelOpen && selectedIncident && (
         <>
