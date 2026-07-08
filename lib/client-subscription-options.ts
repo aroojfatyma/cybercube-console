@@ -54,3 +54,7 @@ export function subscriptionOptionsFromProfileIds(
   const fallback = optionsFromProfileIds(subscriptionIds ?? [])
   return mergeSubscriptionOptions(enriched, fallback)
 }
+
+export function isPlaceholderSubscriptionName(name: string, id: number): boolean {
+  return name === `Subscription #${id}`
+}

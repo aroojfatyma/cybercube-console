@@ -13,8 +13,10 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { useClientActiveSubscription } from "@/hooks/use-client-active-subscription"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
 const heroGlassControlClassName =
   "border border-white/10 bg-white/[0.06] shadow-[0_16px_40px_-26px_rgba(124,92,255,0.85)] backdrop-blur-xl hover:border-white/20 hover:bg-white/[0.11]"
@@ -23,6 +25,7 @@ function SubscriptionIdentityBlock({
   name,
   id,
   showPickerIcon,
+  isLoading = false,
   className,
   labelClassName,
   nameClassName,
@@ -31,6 +34,7 @@ function SubscriptionIdentityBlock({
   name: string
   id: number
   showPickerIcon?: boolean
+  isLoading?: boolean
   className?: string
   labelClassName?: string
   nameClassName?: string
@@ -46,10 +50,77 @@ function SubscriptionIdentityBlock({
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
         ) : null}
       </div>
-      <p className={cn("truncate text-sm font-semibold text-foreground sm:text-base", nameClassName)}>
-        {name}
-      </p>
-      <p className={cn("text-xs text-muted-foreground", idClassName)}>ID: {id}</p>
+      {isLoading ? (
+        <>
+          <Skeleton className={cn("h-4 w-32", nameClassName)} />
+          <Skeleton className={cn("h-3 w-16", idClassName)} />
+        </>
+      ) : (
+        <>
+          <p className={cn("truncate text-sm font-semibold text-foreground sm:text-base", nameClassName)}>
+            {name}
+          </p>
+          <p className={cn("text-xs text-muted-foreground", idClassName)}>ID: {id}</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+function HeroSubscriptionSkeleton({ className }: { className?: string }) {
+  return (
+    <div
+      className={cn(
+        "flex h-[58px] w-[min(100%,320px)] items-center gap-3 rounded-2xl border px-3 sm:w-[320px]",
+        heroGlassControlClassName,
+        className,
+      )}
+      aria-hidden
+    >
+      <Skeleton className="h-9 w-9 shrink-0 rounded-xl bg-white/10" />
+      <div className="min-w-0 flex-1 space-y-2">
+        <Skeleton className="h-2.5 w-20 bg-white/10" />
+        <Skeleton className="h-4 w-36 bg-white/10" />
+      </div>
+      <Skeleton className="h-4 w-4 shrink-0 rounded bg-white/10" />
+    </div>
+  )
+}
+
+function CardSubscriptionSkeleton({ className }: { className?: string }) {
+  return (
+    <Card className={cn("border-border/60 bg-card/80", className)}>
+      <CardContent className="p-3 sm:p-4">
+        <SubscriptionIdentityBlock name="" id={0} isLoading />
+      </CardContent>
+    </Card>
+  )
+}
+
+function SubscriptionListItem({
+  sub,
+  isActive,
+  nameLoading,
+  showId = true,
+}: {
+  sub: { id: number; name: string }
+  isActive: boolean
+  nameLoading: boolean
+  showId?: boolean
+}) {
+  return (
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      <div className="min-w-0 space-y-1">
+        {nameLoading ? (
+          <Skeleton className="h-4 w-32" />
+        ) : (
+          <>
+            <p className="truncate text-sm font-medium">{sub.name}</p>
+            {showId ? <p className="text-xs text-muted-foreground">ID: {sub.id}</p> : null}
+          </>
+        )}
+      </div>
+      {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
     </div>
   )
 }
@@ -70,11 +141,28 @@ export function ClientActiveSubscriptionSwitcher({
     hasMultipleSubscriptions,
     needsSelection,
     isLoading,
+    isEnriching,
     isClientUser,
   } = useClientActiveSubscription()
   const [open, setOpen] = useState(false)
 
-  if (!isClientUser || isLoading) return null
+  const isResolvingActiveSubscription =
+    isLoading ||
+    isEnriching ||
+    (activeSubscription != null &&
+      isPlaceholderSubscriptionName(activeSubscription.name, activeSubscription.id))
+
+  if (!isClientUser) return null
+
+  if (isResolvingActiveSubscription && !needsSelection) {
+    return variant === "hero" ? (
+      <HeroSubscriptionSkeleton className={className} />
+    ) : (
+      <CardSubscriptionSkeleton className={className} />
+    )
+  }
+
+  if (isLoading) return null
 
   if (needsSelection) {
     const chooseLabel = "Choose subscription"
@@ -174,19 +262,20 @@ export function ClientActiveSubscriptionSwitcher({
               <CommandGroup>
                 {subscriptions.map((sub) => {
                   const isActive = sub.id === activeSubscription.id
+                  const nameLoading =
+                    isEnriching && isPlaceholderSubscriptionName(sub.name, sub.id)
                   return (
                     <CommandItem
                       key={sub.id}
-                      value={`${sub.name} ${sub.id}`}
+                      value={sub.name}
                       onSelect={() => handleSelect(sub.id)}
                     >
-                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="truncate text-sm font-medium">{sub.name}</p>
-                          <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
-                        </div>
-                        {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
-                      </div>
+                      <SubscriptionListItem
+                        sub={sub}
+                        isActive={isActive}
+                        nameLoading={nameLoading}
+                        showId={false}
+                      />
                     </CommandItem>
                   )
                 })}
@@ -231,19 +320,19 @@ export function ClientActiveSubscriptionSwitcher({
                 <CommandGroup>
                   {subscriptions.map((sub) => {
                     const isActive = sub.id === activeSubscription.id
+                    const nameLoading =
+                      isEnriching && isPlaceholderSubscriptionName(sub.name, sub.id)
                     return (
                       <CommandItem
                         key={sub.id}
                         value={`${sub.name} ${sub.id}`}
                         onSelect={() => handleSelect(sub.id)}
                       >
-                        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="truncate text-sm font-medium">{sub.name}</p>
-                            <p className="text-xs text-muted-foreground">ID: {sub.id}</p>
-                          </div>
-                          {isActive ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
-                        </div>
+                        <SubscriptionListItem
+                          sub={sub}
+                          isActive={isActive}
+                          nameLoading={nameLoading}
+                        />
                       </CommandItem>
                     )
                   })}

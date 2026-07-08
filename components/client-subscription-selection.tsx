@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import type { ClientSubscriptionOption } from "@/lib/client-active-subscription"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
 interface ClientSubscriptionSelectionProps {
   subscriptions: ClientSubscriptionOption[]
@@ -35,7 +36,23 @@ function statusBadgeClass(status?: string): string {
 }
 
 function isPlaceholderName(name: string, id: number): boolean {
-  return name === `Subscription #${id}`
+  return isPlaceholderSubscriptionName(name, id)
+}
+
+function SubscriptionSelectionSkeleton({ count = 2 }: { count?: number }) {
+  return (
+    <div className="space-y-4">
+      <div className={cn("grid gap-3", count === 1 ? "grid-cols-1" : "sm:grid-cols-2")}>
+        {Array.from({ length: count }, (_, key) => (
+          <div
+            key={key}
+            className="h-[88px] animate-pulse rounded-xl border border-border/40 bg-muted/20"
+          />
+        ))}
+      </div>
+      <div className="h-11 animate-pulse rounded-lg bg-muted/30" />
+    </div>
+  )
 }
 
 export function ClientSubscriptionSelection({
@@ -62,19 +79,16 @@ export function ClientSubscriptionSelection({
   }, [query, sortedSubscriptions])
 
   if (isLoading) {
-    return (
-      <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {[0, 1].map((key) => (
-            <div
-              key={key}
-              className="h-[88px] animate-pulse rounded-xl border border-border/40 bg-muted/20"
-            />
-          ))}
-        </div>
-        <div className="h-11 animate-pulse rounded-lg bg-muted/30" />
-      </div>
-    )
+    return <SubscriptionSelectionSkeleton />
+  }
+
+  const isResolvingNames =
+    isEnriching &&
+    subscriptions.length > 0 &&
+    subscriptions.every((sub) => isPlaceholderName(sub.name, sub.id))
+
+  if (isResolvingNames) {
+    return <SubscriptionSelectionSkeleton count={Math.min(subscriptions.length, 4)} />
   }
 
   if (subscriptions.length === 0) {
@@ -153,7 +167,11 @@ export function ClientSubscriptionSelection({
                     <p className="truncate text-sm font-semibold text-foreground">{sub.name}</p>
                   )}
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">ID {sub.id}</span>
+                    {nameLoading ? (
+                      <div className="h-3 w-16 animate-pulse rounded bg-muted/50" />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">ID {sub.id}</span>
+                    )}
                     {statusLabel ? (
                       <Badge
                         variant="outline"
