@@ -23,18 +23,6 @@ function normalizePositiveInteger(value: unknown): number | null {
   return parsed
 }
 
-function resolveActiveSubscriptionId(request: Request): number | null {
-  const header =
-    request.headers.get("x-active-subscription-id") ||
-    request.headers.get("X-Active-Subscription-Id")
-  const cookieHeader = request.headers.get("cookie") || ""
-  const cookieMatch = cookieHeader.match(/(?:^|;\s*)cybercube_active_subscription_id=([^;]*)/)
-  const fromCookie = cookieMatch?.[1] ? decodeURIComponent(cookieMatch[1].trim()) : ""
-  const raw = (header || fromCookie || "").trim()
-  if (!raw || !/^\d+$/.test(raw)) return null
-  return normalizePositiveInteger(raw)
-}
-
 export async function fetchActorProfileFromRequest(
   request: Request,
   options?: { subscriptionId?: number },
@@ -43,23 +31,14 @@ export async function fetchActorProfileFromRequest(
   if (!authorization) return null
 
   const base = API_CONFIG.baseURL.replace(/\/$/, "")
-  const subscriptionId =
-    normalizePositiveInteger(options?.subscriptionId) ?? resolveActiveSubscriptionId(request)
-  const profileUrl = new URL(`${base}/auth/profile`)
-  if (subscriptionId != null) {
-    profileUrl.searchParams.set("subscriptionId", String(subscriptionId))
-  }
-
+  const subscriptionId = normalizePositiveInteger(options?.subscriptionId)
+  const profilePath =
+    subscriptionId != null
+      ? `${base}/auth/profile?subscriptionId=${subscriptionId}`
+      : `${base}/auth/profile`
   try {
-    const headers: Record<string, string> = {
-      Authorization: authorization,
-      Accept: "application/json",
-    }
-    if (subscriptionId != null) {
-      headers["X-Active-Subscription-Id"] = String(subscriptionId)
-    }
-    const res = await fetch(profileUrl.toString(), {
-      headers,
+    const res = await fetch(profilePath, {
+      headers: { Authorization: authorization, Accept: "application/json" },
       cache: "no-store",
     })
     if (!res.ok) return null
