@@ -1251,6 +1251,26 @@ export default function GlobalUsersPage() {
     )
   }, [])
 
+  const handleClientPermissionOverridesChange = useCallback(
+    (overrides: ClientPermissionOverrides) => {
+      setClientPermissionOverrides(overrides)
+      if (clientSubscriptionId == null || clientSubscriptionId === "") return
+      const key = String(clientSubscriptionId)
+      setSubscriptionScopeById((prev) => ({
+        ...prev,
+        [key]: {
+          selectedOrgIds: prev[key]?.selectedOrgIds ?? [...selectedOrgIds],
+          moduleBindings: prev[key]?.moduleBindings ?? { ...moduleBindings },
+          role: clientRole,
+          permissionOverrides: sanitizeClientPermissionOverrides(clientRole, overrides),
+          assignedModuleAccess: prev[key]?.assignedModuleAccess,
+          modulesHydrated: prev[key]?.modulesHydrated,
+        },
+      }))
+    },
+    [clientRole, clientSubscriptionId, moduleBindings, selectedOrgIds],
+  )
+
   const handleClientRoleChange = useCallback(
     (role: string) => {
       const overrides = createDefaultClientPermissionOverrides(role)
@@ -1275,6 +1295,8 @@ export default function GlobalUsersPage() {
                 (String(rawId) === String(clientSubscriptionId) ? { ...moduleBindings } : {}),
               role,
               permissionOverrides: overrides,
+              assignedModuleAccess: next[key]?.assignedModuleAccess,
+              modulesHydrated: next[key]?.modulesHydrated,
             }
           }
           return next
@@ -1750,12 +1772,14 @@ export default function GlobalUsersPage() {
           for (const binding of subBindings) {
             const displayRole = roleClientToDisplayLabel(binding.roleClient)
             const bindingConfigured = binding.clientAccessConfigured === true
+            // Prefer binding-scoped overrides once configured; otherwise fall back to legacy user-level.
+            // When configured as Admin, overrides are intentionally null.
             const overridesForSub = bindingConfigured
               ? binding.clientPermissionOverrides
-              : rawClientOverrides
+              : (binding.clientPermissionOverrides ?? rawClientOverrides)
             const modulesForSub = bindingConfigured
               ? binding.assignedModuleAccess
-              : assignedModuleAccess
+              : (binding.assignedModuleAccess ?? assignedModuleAccess)
             initialDrafts[String(binding.scopeId)] = {
               selectedOrgIds: [],
               moduleBindings: {},
@@ -2494,7 +2518,9 @@ export default function GlobalUsersPage() {
       if (params.canAssignRoles) {
         const roleRes = await apiClient.put(`/subscriptions/${params.subscriptionId}/users/${params.userId}/role`, {
           role: params.role,
-          ...(params.role !== "client_admin" ? { permissionOverrides: params.permissionOverrides } : {}),
+          ...(params.role !== "client_admin"
+            ? { permissionOverrides: params.permissionOverrides ?? {} }
+            : {}),
           assignedModuleAccess: params.assignedModuleAccess,
         })
         if (roleRes.error) return { error: roleRes.error }
@@ -2663,8 +2689,10 @@ export default function GlobalUsersPage() {
         const displayRole = resolveDisplayRoleForSub(rawSubId)
         const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
         const permissionOverrides = canAssignRoles
-          ? draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
-            sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
+          ? String(rawSubId) === String(clientSubscriptionId)
+            ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
+            : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
+              sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
           : undefined
         const scopeBindings =
           String(rawSubId) === String(clientSubscriptionId)
@@ -2711,8 +2739,10 @@ export default function GlobalUsersPage() {
         const displayRole = resolveDisplayRoleForSub(rawSubId)
         const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
         const permissionOverrides = canAssignRoles
-          ? draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
-            sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
+          ? String(rawSubId) === String(clientSubscriptionId)
+            ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
+            : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
+              sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
           : undefined
 
         if (!bindings.some((b) => b.scopeType === "subscription" && Number(b.scopeId) === targetSubId)) {
@@ -2736,14 +2766,15 @@ export default function GlobalUsersPage() {
           )
           const modulesHydrated =
             draft?.modulesHydrated === true ||
-            Object.keys(draft?.moduleBindings ?? {}).length > 0
+            Object.keys(draft?.moduleBindings ?? {}).length > 0 ||
+            String(rawSubId) === String(clientSubscriptionId)
           const shouldSendModules =
             assignedModuleAccess === null || modulesHydrated
           const roleRes = await apiClient.put(
             `/subscriptions/${rawSubId}/users/${editUserId}/role`,
             {
               role,
-              ...(role !== "client_admin" ? { permissionOverrides } : {}),
+              ...(role !== "client_admin" ? { permissionOverrides: permissionOverrides ?? {} } : {}),
               ...(shouldSendModules ? { assignedModuleAccess } : {}),
             },
           )
@@ -4182,7 +4213,7 @@ export default function GlobalUsersPage() {
                     <ClientPermissionsEditor
                       displayRole={clientRole}
                       overrides={clientPermissionOverrides}
-                      onChange={setClientPermissionOverrides}
+                      onChange={handleClientPermissionOverridesChange}
                       readOnly={!canAssignRoles}
                     />
                   ) : clientDrafts.length === 1 ? (
