@@ -312,7 +312,7 @@ export function useOrgScopedCredits({
     ensureBillingSubscription,
     billingOrgDisplayName,
     platformSubscriptions.length,
-    clientSubscriptionId: resolvedClientSubscriptionId,
+    resolvedClientSubscriptionId,
     clientOrganizationNumericId,
   ])
 
