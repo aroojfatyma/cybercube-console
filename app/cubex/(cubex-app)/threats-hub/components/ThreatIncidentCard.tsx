@@ -3,8 +3,10 @@
 import type React from "react"
 import { useState } from "react"
 import {
+  AlertTriangle,
   Archive,
   Calendar,
+  CircleDot,
   Clock,
   Copy,
   ExternalLink,
@@ -506,10 +508,10 @@ export function ThreatIncidentCard({
                 <StatCell label="Type" icon={Layers}>
                   <span className="line-clamp-2">{formatIncidentType(incident.type)}</span>
                 </StatCell>
-                <StatCell label="Severity" icon={ShieldCheck}>
+                <StatCell label="Severity" icon={AlertTriangle}>
                   <SeverityChip severity={incident.severity} />
                 </StatCell>
-                <StatCell label="Status" icon={Clock}>
+                <StatCell label="Status" icon={CircleDot}>
                   <StatusChip status={incident.status} />
                 </StatCell>
               </div>
