@@ -34,7 +34,13 @@ export function useSubscriptionModuleAccess(): {
   error: Error | null
 } {
   const { isAuthenticated } = useAuth()
-  const { isInternalUser, isClientUser, internalPermissions, isLoading: rbacLoading } = useActorRbac()
+  const {
+    profile,
+    isInternalUser,
+    isClientUser,
+    internalPermissions,
+    isLoading: rbacLoading,
+  } = useActorRbac()
   const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<Error | null>(null)
@@ -51,6 +57,13 @@ export function useSubscriptionModuleAccess(): {
     return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
   }, [])
 
+  const subscriptionIds = profile?.subscriptionIds
+  const multiSubClientWaitingForActive =
+    isClientUser &&
+    Array.isArray(subscriptionIds) &&
+    subscriptionIds.length > 1 &&
+    activeSubscriptionId == null
+
   useEffect(() => {
     if (!isAuthenticated) {
       setRaw(null)
@@ -58,10 +71,15 @@ export function useSubscriptionModuleAccess(): {
       setErr(null)
       return
     }
+    // Wait for profile/RBAC so we don't fetch the wrong scope, then briefly lock products.
+    if (rbacLoading || multiSubClientWaitingForActive) {
+      setLoading(true)
+      return
+    }
+
     let cancelled = false
     setLoading(true)
     setErr(null)
-    // Use the state variable to ensure we're using the latest subscription ID
     const endpoint =
       isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1
         ? `/auth/me/module-access?subscriptionId=${activeSubscriptionId}`
@@ -72,7 +90,8 @@ export function useSubscriptionModuleAccess(): {
         if (cancelled) return
         if (res.error) {
           setErr(new Error(res.error))
-          setRaw({ allowedModules: [] })
+          // Keep previous access on error so the home page doesn't flash Locked.
+          setRaw((prev) => prev ?? { allowedModules: [] })
           return
         }
         const body = (res as { data?: ModuleAccessResponse }).data
@@ -85,7 +104,7 @@ export function useSubscriptionModuleAccess(): {
       .catch((e) => {
         if (!cancelled) {
           setErr(e instanceof Error ? e : new Error(String(e)))
-          setRaw({ allowedModules: [] })
+          setRaw((prev) => prev ?? { allowedModules: [] })
         }
       })
       .finally(() => {
@@ -94,13 +113,23 @@ export function useSubscriptionModuleAccess(): {
     return () => {
       cancelled = true
     }
-  }, [isAuthenticated, isClientUser, activeSubscriptionId])
+  }, [
+    isAuthenticated,
+    isClientUser,
+    activeSubscriptionId,
+    rbacLoading,
+    multiSubClientWaitingForActive,
+  ])
+
+  const accessPending = loading || rbacLoading || multiSubClientWaitingForActive
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
     if (isInternalUser && internalHasFullProductAccess(internalPermissions)) return null
+    // While loading, do not fail closed to an empty map (that looks like Locked).
+    if (accessPending && raw == null) return null
     const list = raw?.allowedModules
     if (list == null) {
-      // Client users must never fail open when subscription modules are unknown.
+      // Client users must never fail open when subscription modules are unknown after load.
       return isClientUser ? new Map<string, Set<string>>() : null
     }
     const map = new Map<string, Set<string>>()
@@ -108,11 +137,11 @@ export function useSubscriptionModuleAccess(): {
       map.set(product, new Set(subModules ?? []))
     }
     return map
-  }, [internalPermissions, isClientUser, isInternalUser, raw?.allowedModules])
+  }, [accessPending, internalPermissions, isClientUser, isInternalUser, raw])
 
   return {
     allowedByProduct: allowedByProduct ?? null,
-    isLoading: loading || rbacLoading,
+    isLoading: accessPending,
     error: err,
   }
 }
