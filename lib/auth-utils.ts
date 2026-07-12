@@ -65,6 +65,8 @@ type RequestUserProfile = {
 
 /**
  * Resolve the current user profile from the backend using the bearer token.
+ * Role/permissions are user-level. Active subscription (header/cookie → query)
+ * sets profile.subscriptionId for data, billing, and module-access context.
  */
 export async function getCurrentUserProfile(
   request: NextRequest

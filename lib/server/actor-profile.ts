@@ -11,7 +11,7 @@ export type ServerActorProfile = {
   userType: string
   internalPermissions: string[]
   clientPermissions: string[]
-  /** Active subscription from /auth/profile (client users). */
+  /** Active subscription for data/billing/module context (client users). */
   subscriptionId: number | null
   /** All subscription bindings for the user (client users). */
   subscriptionIds: number[]
@@ -31,6 +31,7 @@ export async function fetchActorProfileFromRequest(
   if (!authorization) return null
 
   const base = API_CONFIG.baseURL.replace(/\/$/, "")
+  // Role/permissions are user-level. subscriptionId sets active data/billing context.
   const subscriptionId = normalizePositiveInteger(options?.subscriptionId)
   const profilePath =
     subscriptionId != null
@@ -73,7 +74,7 @@ export async function fetchActorProfileFromRequest(
       userType: String(data.userType ?? "").toLowerCase(),
       internalPermissions: resolvedInternal,
       clientPermissions: resolvedClient,
-      subscriptionId: normalizePositiveInteger(data.subscriptionId),
+      subscriptionId: normalizePositiveInteger(data.subscriptionId) ?? subscriptionId,
       subscriptionIds,
     }
   } catch {
