@@ -498,7 +498,7 @@ export default function ApiKeysPage() {
                 <SelectContent>
                   {eligibleSubscriptions.map((subscription) => (
                     <SelectItem key={subscription.id} value={String(subscription.id)}>
-                      {subscription.name} #{subscription.id}
+                      {subscription.name}
                       {subscription.publicId ? ` (${subscription.publicId})` : ""}
                     </SelectItem>
                   ))}

@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 import type { IssueScanResult, ScanReport } from "@/types/scan"
 import { BACKEND_MODE } from "@/src/config/featureFlags"
 import { queueMockScan } from "@/src/services/mockClient"
@@ -10,6 +10,11 @@ import { useAuth } from "@/contexts/auth-context"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { usePathname } from "next/navigation"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
+import {
+  CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
+  getClientActiveSubscriptionId,
+} from "@/lib/client-active-subscription"
+import { withClientSubscriptionQuery } from "@/lib/client-subscription-query"
 import {
   setOrganizations as setReduxOrganizations,
   addOrganization as addReduxOrganization,
@@ -23,6 +28,8 @@ import {
   type Organization as ReduxOrganization,
   clearOrganizations,
 } from "@/store/slices/organizationsSlice"
+import { clearDashboardCache } from "@/store/slices/dashboardSlice"
+import { clearCache } from "@/store/slices/apiCacheSlice"
 
 const STORAGE_KEY = "easm.organizations"
 const SELECTED_STORAGE_KEY = "easm.selectedOrganization"
@@ -67,6 +74,7 @@ type OrganizationsContextValue = {
   organizations: Organization[]
   selectedOrganization: Organization | undefined
   selectedOrganizationId: string | null
+  isLoading: boolean
   addOrganization: (input: OrganizationInput) => Organization
   importAssets: (orgId: string, assets: number) => void
   triggerScan: (orgId: string, type: "assets" | "issues") => Promise<ScanReport | undefined>
@@ -178,37 +186,63 @@ function useProvideOrganizations(): OrganizationsContextValue {
   const [organizations, setOrganizations] = useState<Organization[]>(reduxOrganizations.length > 0 ? reduxOrganizations : defaultOrganizations)
   const [selectedOrganizationId, setSelectedOrganizationId] = useState<string | null>(reduxSelectedOrganizationId)
   const { isAuthenticated, isLoading: authLoading } = useAuth()
-  const { profile } = useCurrentUserProfile()
+  const { profile, isClientUser } = useCurrentUserProfile()
   const pathname = usePathname()
-  
-  // Sync Redux state to local state
+  const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
+    getClientActiveSubscriptionId(),
+  )
+
+  const previousSubscriptionIdRef = useRef<number | null>(activeSubscriptionId)
+  const fetchGenerationRef = useRef(0)
+  const forceSelectFirstOnNextLoadRef = useRef(false)
+  const selectedOrganizationIdRef = useRef<string | null>(reduxSelectedOrganizationId)
+
   useEffect(() => {
-    if (reduxOrganizations.length > 0) {
-      setOrganizations(reduxOrganizations)
-    }
-  }, [reduxOrganizations])
-  
-  useEffect(() => {
-    setSelectedOrganizationId(reduxSelectedOrganizationId)
+    selectedOrganizationIdRef.current = reduxSelectedOrganizationId
   }, [reduxSelectedOrganizationId])
 
-  // Fetch organizations from API when not in mock mode
-  useEffect(() => {
-    // Don't fetch organizations during invite onboarding (short-lived invite tokens).
-    if (pathname?.startsWith('/login') || pathname?.startsWith('/complete-invite')) {
-      return
-    }
+  const applyOrganizationsResponse = useCallback(
+    (apiOrgs: any[], options?: { forceSelectFirst?: boolean }) => {
+      const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
+      dispatch(setReduxOrganizations(mappedOrgs))
 
-    // Don't fetch if user is not authenticated yet
-    if (authLoading || !isAuthenticated) {
-      return
-    }
+      if (mappedOrgs.length === 0) {
+        dispatch(setReduxSelectedOrganizationId(null))
+        return mappedOrgs
+      }
 
-    if (BACKEND_MODE === "mock") {
-      // Load from localStorage for mock mode
-      if (typeof window === "undefined") return
-      const stored = window.localStorage.getItem(STORAGE_KEY)
-      if (stored) {
+      const currentSelected = selectedOrganizationIdRef.current
+      const stillValid =
+        currentSelected != null && mappedOrgs.some((org) => org.id === currentSelected)
+      if (options?.forceSelectFirst || !stillValid) {
+        dispatch(setReduxSelectedOrganizationId(mappedOrgs[0].id))
+      }
+
+      if (typeof window !== "undefined") {
+        const oldNumericId = window.localStorage.getItem("_migration_old_org_id")
+        if (oldNumericId) {
+          const matchingOrg = apiOrgs.find((org: any) => String(org.id) === oldNumericId)
+          if (matchingOrg && matchingOrg.org_id) {
+            dispatch(setReduxSelectedOrganizationId(matchingOrg.org_id))
+          }
+          window.localStorage.removeItem("_migration_old_org_id")
+        }
+      }
+
+      return mappedOrgs
+    },
+    [dispatch],
+  )
+
+  const loadOrganizations = useCallback(
+    async (subscriptionId: number | null, options?: { forceSelectFirst?: boolean }) => {
+      if (BACKEND_MODE === "mock") {
+        if (typeof window === "undefined") return
+        const stored = window.localStorage.getItem(STORAGE_KEY)
+        if (!stored) {
+          dispatch(setReduxLoading(false))
+          return
+        }
         try {
           const parsed = JSON.parse(stored) as Organization[]
           const hydrated = parsed.map((org) => ({
@@ -223,64 +257,100 @@ function useProvideOrganizations(): OrganizationsContextValue {
           setOrganizations(hydrated)
         } catch (error) {
           console.error("Failed to parse stored organizations", error)
+        } finally {
+          dispatch(setReduxLoading(false))
         }
+        return
       }
-      return
-    }
 
-    // Fetch from API: INTERNAL users get all organizations; CLIENT users get only assigned orgs.
-    const fetchOrganizations = async () => {
+      const generation = ++fetchGenerationRef.current
       dispatch(setReduxLoading(true))
+      dispatch(setReduxError(null))
+
       try {
-        const response = await apiClient.get<any[]>('/organizations', undefined, true)
-        
+        const endpoint =
+          isClientUser || subscriptionId != null
+            ? withClientSubscriptionQuery("/organizations", subscriptionId)
+            : "/organizations"
+        const response = await apiClient.get<any[]>(endpoint, undefined, true)
+        if (generation !== fetchGenerationRef.current) return
+
         if (response.error) {
           console.error("Failed to fetch organizations:", response.error)
           dispatch(setReduxError(response.error))
-          // Fallback to Redux persisted state if API fails
-          if (reduxOrganizations.length > 0) {
-            // Use existing Redux state
-            return
-          }
-        } else {
-          const apiOrgs = extractArrayData(response)
-          const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
-          
-          // Update Redux store (this will persist automatically)
-          dispatch(setReduxOrganizations(mappedOrgs))
-          
-          // Handle migration from old numeric ID to new hash format
-          if (typeof window !== "undefined") {
-            const oldNumericId = window.localStorage.getItem('_migration_old_org_id')
-            if (oldNumericId) {
-              // Find the organization with matching numeric id in raw API data
-              const matchingOrg = apiOrgs.find((org: any) => String(org.id) === oldNumericId)
-              if (matchingOrg && matchingOrg.org_id) {
-                // Found it! Update to use the hash org_id
-                const newHashId = matchingOrg.org_id
-                dispatch(setReduxSelectedOrganizationId(newHashId))
-                console.log(`[Organizations] Migrated org ID from ${oldNumericId} to ${newHashId}`)
-              }
-              // Clear the migration flag
-              window.localStorage.removeItem('_migration_old_org_id')
-            }
-          }
-        }
-      } catch (error: any) {
-        console.error("Error fetching organizations:", error)
-        dispatch(setReduxError(error.message || "Failed to fetch organizations"))
-        // Fallback to Redux persisted state
-        if (reduxOrganizations.length > 0) {
-          // Use existing Redux state
           return
         }
+
+        const apiOrgs = extractArrayData(response)
+        applyOrganizationsResponse(apiOrgs, options)
+      } catch (error: any) {
+        if (generation !== fetchGenerationRef.current) return
+        console.error("Error fetching organizations:", error)
+        dispatch(setReduxError(error.message || "Failed to fetch organizations"))
       } finally {
-        dispatch(setReduxLoading(false))
+        if (generation === fetchGenerationRef.current) {
+          dispatch(setReduxLoading(false))
+        }
       }
+    },
+    [applyOrganizationsResponse, dispatch, isClientUser],
+  )
+
+  useEffect(() => {
+    const onSubscriptionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      const newSubscriptionId = detail?.subscriptionId ?? getClientActiveSubscriptionId()
+      const previousId = previousSubscriptionIdRef.current
+      const changed = previousId !== newSubscriptionId
+
+      previousSubscriptionIdRef.current = newSubscriptionId
+      if (!changed) return
+
+      // Invalidate in-flight fetches from the previous subscription.
+      fetchGenerationRef.current += 1
+      forceSelectFirstOnNextLoadRef.current = true
+      dispatch(clearOrganizations())
+      dispatch(clearDashboardCache())
+      dispatch(clearCache())
+      dispatch(setReduxLoading(true))
+      setOrganizations(defaultOrganizations)
+      setSelectedOrganizationId(null)
+      setActiveSubscriptionId(newSubscriptionId)
+    }
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onSubscriptionChanged)
+  }, [dispatch])
+  
+  // Sync Redux state to local state
+  useEffect(() => {
+    setOrganizations(reduxOrganizations)
+  }, [reduxOrganizations])
+  
+  useEffect(() => {
+    setSelectedOrganizationId(reduxSelectedOrganizationId)
+  }, [reduxSelectedOrganizationId])
+
+  // Fetch organizations when auth/profile/subscription context changes.
+  useEffect(() => {
+    if (pathname?.startsWith('/login') || pathname?.startsWith('/complete-invite') || pathname?.startsWith('/select-subscription')) {
+      return
     }
 
-    fetchOrganizations()
-  }, [isAuthenticated, authLoading, pathname, profile?.id, dispatch])
+    if (isClientUser && activeSubscriptionId == null) {
+      fetchGenerationRef.current += 1
+      dispatch(clearOrganizations())
+      dispatch(setReduxLoading(false))
+      return
+    }
+
+    if (authLoading || !isAuthenticated) {
+      return
+    }
+
+    const forceSelectFirst = forceSelectFirstOnNextLoadRef.current
+    forceSelectFirstOnNextLoadRef.current = false
+    void loadOrganizations(activeSubscriptionId, { forceSelectFirst })
+  }, [isAuthenticated, authLoading, pathname, profile?.id, isClientUser, activeSubscriptionId, dispatch, loadOrganizations])
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -328,24 +398,13 @@ function useProvideOrganizations(): OrganizationsContextValue {
     }
     
     // Check if selected organization exists in the list first
-    // If not found, try to preserve it if it looks like a valid hash (32+ chars)
     if (reduxSelectedOrganizationId && !reduxOrganizations.some((org) => org.id === reduxSelectedOrganizationId)) {
-      // Check if it's a valid hash format (32+ hex characters)
-      const isValidHash = /^[a-f0-9]{32,}$/i.test(reduxSelectedOrganizationId)
-      if (isValidHash) {
-        // It's a valid hash but not in the list - might be from a different session
-        // Keep it for now, don't reset - let the user's selection persist
-        console.warn(`Selected organization ${reduxSelectedOrganizationId} not found in organizations list, but keeping selection`)
-        return // Don't auto-select, preserve user's choice
+      if (reduxOrganizations.length > 0) {
+        dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
       } else {
-        // Invalid format or not found, but only reset if it's clearly invalid
-        // Don't reset valid-looking IDs that just aren't in the current list
-        console.warn(`Selected organization ${reduxSelectedOrganizationId} has invalid format, resetting`)
-        if (reduxOrganizations.length > 0) {
-          dispatch(setReduxSelectedOrganizationId(reduxOrganizations[0].id))
-        }
-        return
+        dispatch(setReduxSelectedOrganizationId(null))
       }
+      return
     }
     
     // Only set default if no organization is selected AND nothing is stored in Redux
@@ -505,41 +564,9 @@ function useProvideOrganizations(): OrganizationsContextValue {
   )
 
   const refetchOrganizations = useCallback(async () => {
-    // Don't refetch if user is not authenticated
-    if (!isAuthenticated) {
-      return
-    }
-
-    if (BACKEND_MODE === "mock") {
-      // Load from Redux persisted state for mock mode
-      if (reduxOrganizations.length > 0) {
-        return
-      }
-      return
-    }
-
-    // Fetch from API
-    dispatch(setReduxLoading(true))
-    try {
-      const response = await apiClient.get<any[]>('/organizations')
-      
-      if (response.error) {
-        console.error("Failed to fetch organizations:", response.error)
-        dispatch(setReduxError(response.error))
-      } else {
-        const apiOrgs = extractArrayData(response)
-        const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
-        
-        // Update Redux store (this will persist automatically)
-        dispatch(setReduxOrganizations(mappedOrgs))
-      }
-    } catch (error: any) {
-      console.error("Error fetching organizations:", error)
-      dispatch(setReduxError(error.message || "Failed to fetch organizations"))
-    } finally {
-      dispatch(setReduxLoading(false))
-    }
-  }, [isAuthenticated, dispatch, reduxOrganizations])
+    if (!isAuthenticated) return
+    await loadOrganizations(activeSubscriptionId)
+  }, [isAuthenticated, loadOrganizations, activeSubscriptionId])
 
   const selectedOrganization = useMemo(
     () => reduxSelectedOrganization || organizations.find((org) => org.id === selectedOrganizationId),
@@ -550,6 +577,7 @@ function useProvideOrganizations(): OrganizationsContextValue {
     organizations,
     selectedOrganization,
     selectedOrganizationId,
+    isLoading: reduxIsLoading,
     addOrganization,
     importAssets,
     triggerScan,

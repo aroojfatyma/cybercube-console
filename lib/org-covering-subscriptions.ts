@@ -16,7 +16,7 @@ function normalizeSubscriptionRow(raw: unknown): OrgCoveringSubscription | null 
   const name =
     (typeof row.subscriptionName === "string" && row.subscriptionName.trim()) ||
     (typeof row.name === "string" && row.name.trim()) ||
-    `Subscription #${id}`
+    ""
   const platformAccess = Array.isArray(row.platformAccess)
     ? row.platformAccess.filter((p): p is string => typeof p === "string")
     : undefined

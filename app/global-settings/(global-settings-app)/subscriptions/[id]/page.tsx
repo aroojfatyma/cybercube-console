@@ -723,7 +723,6 @@ export default function SubscriptionDetailPage({ params }: { params: Promise<{ i
         <ShieldCheck className="h-5 w-5" />
         <div>
           <h1 className="text-3xl font-bold">{subscription.name || 'Unnamed Subscription'}</h1>
-          <p className="text-sm text-muted-foreground">Subscription ID {subscription.id || subscriptionId || 'N/A'}</p>
         </div>
         <Badge
           variant={

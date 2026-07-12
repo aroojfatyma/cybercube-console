@@ -572,7 +572,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     {assignedSubscriptions.map((sub) => (
                       <Link key={sub.id} href={`/global-settings/subscriptions/${sub.id}`}>
                         <Badge variant="secondary" className="cursor-pointer hover:bg-muted">
-                          {sub.subscriptionName ?? sub.name ?? `Subscription ${sub.id}`}
+                          {sub.subscriptionName ?? sub.name ?? "Unnamed subscription"}
                           {sub.status ? ` (${sub.status})` : ""}
                         </Badge>
                       </Link>
