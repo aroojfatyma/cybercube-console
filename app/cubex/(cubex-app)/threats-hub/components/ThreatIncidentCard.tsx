@@ -3,8 +3,10 @@
 import type React from "react"
 import { useState } from "react"
 import {
+  AlertTriangle,
   Archive,
   Calendar,
+  CircleDot,
   Clock,
   Copy,
   ExternalLink,
@@ -132,20 +134,6 @@ function getExternalThreatHref(value: string | null | undefined): string {
   if (trimmed.startsWith("/")) return trimmed
   if (trimmed.includes("@") && !trimmed.includes("/")) return `mailto:${trimmed}`
   return `https://${trimmed}`
-}
-
-function getDomainDisplay(url: string): string {
-  const trimmed = url.trim()
-  if (!trimmed) return "—"
-  try {
-    const href = getExternalThreatHref(trimmed)
-    if (/^https?:\/\//i.test(href)) {
-      return new URL(href).hostname.replace(/^www\./i, "")
-    }
-  } catch {
-    // fall through
-  }
-  return trimmed.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0] || trimmed
 }
 
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
@@ -311,7 +299,6 @@ export function ThreatIncidentCard({
   onAddComment,
   onPreviewImage,
 }: ThreatIncidentCardProps) {
-  const domainTitle = getDomainDisplay(incident.url)
   const externalHref = getExternalThreatHref(incident.url)
   const screenshot = incident.screenshots[0]
   const statusLower = incident.status?.toLowerCase() ?? ""
@@ -419,9 +406,10 @@ export function ThreatIncidentCard({
                       target="_blank"
                       rel="noreferrer"
                       onClick={stopPropagation}
-                      className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                      className="inline-flex min-w-0 max-w-[min(100%,28rem)] items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                      title={incident.url || undefined}
                     >
-                      <span className="min-w-0 truncate">{domainTitle}</span>
+                      <span className="min-w-0 truncate">{incident.url || "—"}</span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
 
@@ -506,10 +494,10 @@ export function ThreatIncidentCard({
                 <StatCell label="Type" icon={Layers}>
                   <span className="line-clamp-2">{formatIncidentType(incident.type)}</span>
                 </StatCell>
-                <StatCell label="Severity" icon={ShieldCheck}>
+                <StatCell label="Severity" icon={AlertTriangle}>
                   <SeverityChip severity={incident.severity} />
                 </StatCell>
-                <StatCell label="Status" icon={Clock}>
+                <StatCell label="Status" icon={CircleDot}>
                   <StatusChip status={incident.status} />
                 </StatCell>
               </div>

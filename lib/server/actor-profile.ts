@@ -11,17 +11,33 @@ export type ServerActorProfile = {
   userType: string
   internalPermissions: string[]
   clientPermissions: string[]
+  /** Active subscription from /auth/profile (client users). */
+  subscriptionId: number | null
+  /** All subscription bindings for the user (client users). */
+  subscriptionIds: number[]
+}
+
+function normalizePositiveInteger(value: unknown): number | null {
+  const parsed = typeof value === "number" ? value : Number(value)
+  if (!Number.isInteger(parsed) || parsed <= 0) return null
+  return parsed
 }
 
 export async function fetchActorProfileFromRequest(
   request: Request,
+  options?: { subscriptionId?: number },
 ): Promise<ServerActorProfile | null> {
   const authorization = request.headers.get("Authorization")
   if (!authorization) return null
 
   const base = API_CONFIG.baseURL.replace(/\/$/, "")
+  const subscriptionId = normalizePositiveInteger(options?.subscriptionId)
+  const profilePath =
+    subscriptionId != null
+      ? `${base}/auth/profile?subscriptionId=${subscriptionId}`
+      : `${base}/auth/profile`
   try {
-    const res = await fetch(`${base}/auth/profile`, {
+    const res = await fetch(profilePath, {
       headers: { Authorization: authorization, Accept: "application/json" },
       cache: "no-store",
     })
@@ -48,10 +64,17 @@ export async function fetchActorProfileFromRequest(
       internalPermissionOverrides,
     )
     const resolvedClient = resolveClientGrantedPermissionKeys(roleClient, clientPermissionOverrides)
+    const subscriptionIds = Array.isArray(data.subscriptionIds)
+      ? data.subscriptionIds
+          .map((id) => normalizePositiveInteger(id))
+          .filter((id): id is number => id != null)
+      : []
     return {
       userType: String(data.userType ?? "").toLowerCase(),
       internalPermissions: resolvedInternal,
       clientPermissions: resolvedClient,
+      subscriptionId: normalizePositiveInteger(data.subscriptionId),
+      subscriptionIds,
     }
   } catch {
     return null
