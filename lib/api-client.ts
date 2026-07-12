@@ -903,18 +903,37 @@ class ApiClient {
     return this.delete(`/cs-domains/${id}`)
   }
 
-  // Domain Scan
-  async scanDomain(domain: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
+  // Asset enrichment (cs-asset-enrichment) — replaces legacy /cs-domains/scan/* for discovery
+  async enrichDomainAssets(
+    domain: string,
+    orgId?: string,
+  ): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
     const queryParams = new URLSearchParams()
     queryParams.append('domain', domain)
     if (orgId) {
       queryParams.append('organization_id', orgId)
     }
-    return this.get(`/cs-domains/scan/complete?${queryParams.toString()}`, undefined, true)
+    return this.get(`/cs-asset-enrichment/domains/enrich?${queryParams.toString()}`, undefined, true)
   }
 
+  async enrichOrganizationAssets(
+    organizationId: string | number,
+  ): Promise<ApiResponse<{ message: string; organizationId: number; jobId: string }>> {
+    return this.post(`/cs-asset-enrichment/domains/enrich/organization/${organizationId}`, {})
+  }
+
+  async getAssetEnrichmentJob(jobId: string): Promise<ApiResponse<any>> {
+    return this.get(`/cs-asset-enrichment/domains/enrich/job/${jobId}`)
+  }
+
+  /** @deprecated Prefer enrichDomainAssets — now routes to cs-asset-enrichment */
+  async scanDomain(domain: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
+    return this.enrichDomainAssets(domain, orgId)
+  }
+
+  /** @deprecated Prefer getAssetEnrichmentJob */
   async getDomainScanJobStatus(jobId: string): Promise<ApiResponse<any>> {
-    return this.get(`/cs-domains/scan/job/${jobId}`)
+    return this.getAssetEnrichmentJob(jobId)
   }
 
   // Website discovery (domain -> discover websites)
