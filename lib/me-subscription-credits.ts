@@ -134,6 +134,11 @@ export async function fetchCreditSummaryFromMeSubscriptions(
   platform?: "DRP" | "EASM",
 ): Promise<CreditRowSummary | null> {
   const want = creditTypeSnake.trim().toLowerCase()
+  const activeId = getClientActiveSubscriptionId()
+  if (activeId != null && Number.isInteger(activeId) && activeId >= 1) {
+    const direct = await fetchCreditSummaryForSubscription(activeId, creditTypeSnake, platform)
+    if (direct.summary != null) return direct.summary
+  }
   const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
   if ((subRes as { error?: string }).error) return null
   const subList = subscriptionRowsFromResponse(subRes)
@@ -141,6 +146,7 @@ export async function fetchCreditSummaryFromMeSubscriptions(
   for (const sub of subList) {
     const subId = sub.id != null ? String(sub.id) : ""
     if (!subId) continue
+    if (activeId != null && String(activeId) === subId) continue
     const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
       `/subscriptions/${subId}/credits/balances${qs}`,
     )

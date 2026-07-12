@@ -66,7 +66,10 @@ export function getAllOrganizationIds(organizations: OrgWithNumericId[]): string
     .filter((organizationId): organizationId is string => Boolean(organizationId))
 }
 
-/** Comma-separated org_id values for dashboard/BFF queries. */
+/** Comma-separated org_id values for dashboard/BFF queries.
+ * Empty string means “all accessible orgs” — callers must omit `org_id` on the request.
+ * Prefer omitting the param over expanding every org id when the header is “All organizations”.
+ */
 export function buildOrganizationScopeKey(
   organizations: OrgWithNumericId[],
   selectedOrganizations: number[],
@@ -83,6 +86,7 @@ export function buildOrganizationScopeKey(
     return ids.join(",")
   }
 
+  // Deprecated path: expanding all ids creates huge URLs. Prefer "".
   if (options?.useAllWhenEmpty) {
     return getAllOrganizationIds(organizations).sort().join(",")
   }

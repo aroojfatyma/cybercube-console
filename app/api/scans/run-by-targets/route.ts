@@ -43,14 +43,27 @@ export async function POST(request: NextRequest) {
 
     let consumedRescan = false
     if (debitRescanCredit && token && orgNum != null && authHeader) {
+      const activeFromHeader =
+        request.headers.get("x-active-subscription-id") ||
+        request.headers.get("X-Active-Subscription-Id")
+      const activeFromCookie = request.cookies.get("cybercube_active_subscription_id")?.value
+      const billingFromHeader =
+        request.headers.get("x-billing-subscription-id") ||
+        request.headers.get("X-Billing-Subscription-Id")
+      const activeSub = (billingFromHeader || activeFromHeader || activeFromCookie || "").trim()
+      const creditHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        Authorization: authHeader,
+      }
+      if (activeSub && /^\d+$/.test(activeSub)) {
+        creditHeaders["X-Active-Subscription-Id"] = activeSub
+        creditHeaders["X-Billing-Subscription-Id"] = activeSub
+      }
       const { data: consumeData, status: consumeStatus } = await safeFetch(
         `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNum}/credits/consume?platform=EASM`,
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: authHeader,
-          },
+          headers: creditHeaders,
           body: JSON.stringify({ creditType: "issues_rescan", amount: 1 }),
         }
       )
@@ -76,14 +89,27 @@ export async function POST(request: NextRequest) {
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       if (consumedRescan && orgNum != null && authHeader) {
+        const activeFromHeader =
+          request.headers.get("x-active-subscription-id") ||
+          request.headers.get("X-Active-Subscription-Id")
+        const activeFromCookie = request.cookies.get("cybercube_active_subscription_id")?.value
+        const billingFromHeader =
+          request.headers.get("x-billing-subscription-id") ||
+          request.headers.get("X-Billing-Subscription-Id")
+        const activeSub = (billingFromHeader || activeFromHeader || activeFromCookie || "").trim()
+        const releaseHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+          Authorization: authHeader,
+        }
+        if (activeSub && /^\d+$/.test(activeSub)) {
+          releaseHeaders["X-Active-Subscription-Id"] = activeSub
+          releaseHeaders["X-Billing-Subscription-Id"] = activeSub
+        }
         await safeFetch(
           `${API_CONFIG.baseURL}/subscriptions/organizations/${orgNum}/credits/release?platform=EASM`,
           {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: authHeader,
-            },
+            headers: releaseHeaders,
             body: JSON.stringify({ creditType: "issues_rescan", amount: 1 }),
           }
         )
