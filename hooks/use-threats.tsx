@@ -74,6 +74,26 @@ const normalizeSeverity = (severity: string): "Critical" | "High" | "Medium" | "
   return severityMap[normalized.toLowerCase()] || "Medium"
 }
 
+const resolveThreatCommentCount = (threat: Record<string, unknown>): number => {
+  const explicit =
+    threat.commentCount ??
+    threat.comment_count ??
+    threat.notesCount ??
+    threat.notes_count ??
+    threat.noteCount ??
+    threat.note_count
+  if (typeof explicit === "number" && Number.isFinite(explicit)) {
+    return Math.max(0, explicit)
+  }
+  if (typeof explicit === "string" && explicit.trim().length > 0) {
+    const parsed = Number(explicit)
+    if (Number.isFinite(parsed)) return Math.max(0, parsed)
+  }
+  if (Array.isArray(threat.comments)) return threat.comments.length
+  if (Array.isArray(threat.notes)) return threat.notes.length
+  return 0
+}
+
 export type Comment = {
   id: string
   author: string
@@ -112,6 +132,7 @@ export type Incident = {
   screenshots: string[]
   attachments: string[]
   comments: Comment[]
+  commentCount: number
   timeline: TimelineEvent[]
 }
 
@@ -326,6 +347,35 @@ function buildAllOrganizationsThreatsEndpoint(params: {
   }
 
   return `/organizations/threats?${searchParams.toString()}`
+}
+
+function getThreatDedupeKey(threat: any): string {
+  const incidentId =
+    threat.incidentId ?? threat.incidentUUID ?? threat.incidentUuid ?? threat.uuid ?? threat.incident_id
+  if (incidentId != null && String(incidentId).trim().length > 0) {
+    return `incident:${String(incidentId).trim()}`
+  }
+
+  const threatId = threat.id ?? threat.threatId ?? threat.threat_id
+  const orgId = threat.organizationId ?? threat.orgId ?? threat.organization_id ?? ""
+  if (threatId != null && String(threatId).trim().length > 0) {
+    return `threat:${String(orgId)}:${String(threatId).trim()}`
+  }
+
+  return `fallback:${String(threat.url || "")}:${String(threat.createdAt || threat.discoveryDate || "")}`
+}
+
+function dedupeThreatRecords(threats: any[]): any[] {
+  const seen = new Map<string, any>()
+
+  for (const threat of threats) {
+    const key = getThreatDedupeKey(threat)
+    if (!seen.has(key)) {
+      seen.set(key, threat)
+    }
+  }
+
+  return Array.from(seen.values())
 }
 
 export function useThreats(hookOptions?: UseThreatsOptions) {
@@ -558,6 +608,8 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
       if (process.env.NODE_ENV === 'development') {
         console.log("[useThreats] Total threats fetched:", allThreats.length)
       }
+
+      allThreats = dedupeThreatRecords(allThreats)
       
       // Transform API response to match our incident structure
       const transformedIncidents = allThreats.map((threat: any) => {
@@ -616,7 +668,14 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
         const rawFindingId = threat.findingId || threat.id || fallbackFindingId
         const safeFindingId = String(rawFindingId)
         
-        const resolvedIncidentId = String(threat.incidentId || threat.id || fallbackId)
+        const resolvedIncidentId = String(
+          threat.incidentId ??
+            threat.incidentUUID ??
+            threat.incidentUuid ??
+            threat.uuid ??
+            threat.id ??
+            fallbackId,
+        )
         const rawTagCandidates = [
           resolvedIncidentId,
           safeFindingId,
@@ -684,6 +743,7 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
           screenshots: screenshots,
           attachments: attachments,
           comments: threat.comments || [],
+          commentCount: resolveThreatCommentCount(threat),
           timeline: threat.timeline || [],
         }
       })

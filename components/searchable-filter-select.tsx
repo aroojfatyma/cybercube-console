@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Check, ChevronsUpDown } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -23,6 +23,8 @@ interface SearchableFilterSelectProps {
   searchPlaceholder: string
   emptyMessage: string
   className?: string
+  icon?: ReactNode
+  label?: string
 }
 
 export function SearchableFilterSelect({
@@ -33,11 +35,14 @@ export function SearchableFilterSelect({
   searchPlaceholder,
   emptyMessage,
   className,
+  icon,
+  label,
 }: SearchableFilterSelectProps) {
   const [open, setOpen] = useState(false)
 
   const dedupedOptions = useMemo(() => Array.from(new Set(options)), [options])
   const selectedLabel = value === "all" ? allLabel : value
+  const triggerLabel = value === "all" ? (label ?? selectedLabel) : selectedLabel
 
   return (
     <Popover
@@ -52,9 +57,12 @@ export function SearchableFilterSelect({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className={cn("h-9 w-[180px] justify-between bg-transparent font-normal", className)}
+          className={cn("h-8 min-w-0 justify-between bg-transparent text-xs font-normal", className ?? "w-[9rem]")}
         >
-          <span className="truncate">{selectedLabel}</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {icon}
+            <span className="truncate">{triggerLabel}</span>
+          </span>
           <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
