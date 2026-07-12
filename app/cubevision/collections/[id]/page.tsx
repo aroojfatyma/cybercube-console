@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -28,6 +29,7 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeVisionUI } from "@/hooks/use-cubevision-ui"
 import { useCubeVisionRbac } from "@/hooks/use-cubevision-rbac"
 import { apiClient } from "@/lib/api-client"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 import { COUNTRIES_SORTED } from "@/lib/organization-data"
 import { cn } from "@/lib/utils"
 import {
@@ -246,7 +248,7 @@ export default function CubeVisionCollectionDetailPage() {
               subscriptionId,
               {
                 id: subscriptionId,
-                name: body.subscriptionName?.trim() || body.name?.trim() || `Subscription #${subscriptionId}`,
+                name: body.subscriptionName?.trim() || body.name?.trim() || "",
               },
             ] as const
           }),
@@ -341,7 +343,7 @@ export default function CubeVisionCollectionDetailPage() {
       return linkedSubscription.name
     }
 
-    return tag || linkedSubscription?.name || `Subscription #${primaryLink.subscriptionId}`
+    return tag || linkedSubscription?.name || "Subscription"
   }, [collection?.subscriptionLinks, collection?.subscriptionTag, linkedSubscriptions])
 
   const organizationOptions = useMemo(
@@ -855,14 +857,25 @@ export default function CubeVisionCollectionDetailPage() {
                     No subscription links are currently attached to this collection.
                   </div>
                 ) : (
-                  subscriptionDetailsPreview.map((link) => (
+                  subscriptionDetailsPreview.map((link) => {
+                    const hasLoaded = link.subscriptionId in linkedSubscriptions
+                    const subscriptionLabel =
+                      linkedSubscriptions[link.subscriptionId]?.name?.trim() ?? ""
+                    const namePending =
+                      !hasLoaded ||
+                      isPlaceholderSubscriptionName(subscriptionLabel, link.subscriptionId)
+
+                    return (
                     <div key={link.subscriptionId} className="rounded-lg border bg-muted/20 p-3">
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="text-sm font-medium text-foreground">
-                            {linkedSubscriptions[link.subscriptionId]?.name || link.tag}
+                            {namePending ? (
+                              <Skeleton className="h-4 w-36" />
+                            ) : (
+                              subscriptionLabel || "Unnamed Subscription"
+                            )}
                           </p>
-                          <p className="text-xs text-muted-foreground">Subscription #{link.subscriptionId}</p>
                         </div>
                         <Badge variant="secondary">{link.allowedUserIds.length} allowed users</Badge>
                       </div>
@@ -877,7 +890,8 @@ export default function CubeVisionCollectionDetailPage() {
                         </div>
                       ) : null}
                     </div>
-                  ))
+                    )
+                  })
                 )}
               </div>
             </CardContent>

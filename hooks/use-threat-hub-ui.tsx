@@ -1,6 +1,9 @@
 "use client"
 
-import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback } from "react"
+import { createContext, type ReactNode, useContext, useMemo, useState, useEffect, useCallback, useRef } from "react"
+import { CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, getClientActiveSubscriptionId } from "@/lib/client-active-subscription"
+import { filterSelectedOrganizationsToScope } from "@/lib/cubex-org-ids"
+import { useOrganizations } from "@/hooks/use-organizations"
 
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 
@@ -20,8 +23,16 @@ type ThreatHubUIContextValue = {
 const ThreatHubUIContext = createContext<ThreatHubUIContextValue | undefined>(undefined)
 
 export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
+  const { organizations } = useOrganizations()
   const [selectedOrganizations, setSelectedOrganizations] = useState<number[]>([])
   const [hasHydratedSelectedOrganizations, setHasHydratedSelectedOrganizations] = useState(false)
+  // Initialize with current subscription ID so we can detect actual changes
+  const previousSubscriptionIdRef = useRef<number | null>(getClientActiveSubscriptionId())
+
+  const scopedSelectedOrganizations = useMemo(
+    () => filterSelectedOrganizationsToScope(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations],
+  )
 
   // Load persisted selected organizations from localStorage on mount (same key as CubeSight)
   useEffect(() => {
@@ -40,20 +51,41 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  // Clear in-memory selected organizations when subscription changes
+  // (localStorage is already cleared by setClientActiveSubscriptionId)
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const handleSubscriptionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      const newSubscriptionId = detail?.subscriptionId ?? null
+
+      // Only clear if this is an actual subscription change (not the initial load)
+      if (previousSubscriptionIdRef.current !== null && previousSubscriptionIdRef.current !== newSubscriptionId) {
+        setSelectedOrganizations([])
+      }
+
+      previousSubscriptionIdRef.current = newSubscriptionId
+    }
+
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, handleSubscriptionChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, handleSubscriptionChanged)
+  }, [])
+
   // Persist selected organizations to localStorage
   useEffect(() => {
     if (typeof window === "undefined") return
     if (!hasHydratedSelectedOrganizations) return
-    if (selectedOrganizations.length > 0) {
-      window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(selectedOrganizations))
+    if (scopedSelectedOrganizations.length > 0) {
+      window.localStorage.setItem(SHARED_SELECTED_ORGS_STORAGE_KEY, JSON.stringify(scopedSelectedOrganizations))
     } else {
       window.localStorage.removeItem(SHARED_SELECTED_ORGS_STORAGE_KEY)
     }
     
     window.dispatchEvent(new CustomEvent("organizations-selection-changed", {
-      detail: { selectedOrganizations },
+      detail: { selectedOrganizations: scopedSelectedOrganizations },
     }))
-  }, [selectedOrganizations, hasHydratedSelectedOrganizations])
+  }, [scopedSelectedOrganizations, hasHydratedSelectedOrganizations])
 
   // Listen for storage changes from other tabs/windows
   useEffect(() => {
@@ -75,7 +107,7 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
     const handleCustomChange = (e: CustomEvent) => {
       if (e.detail?.selectedOrganizations) {
         const newOrgs = e.detail.selectedOrganizations
-        if (JSON.stringify(newOrgs) !== JSON.stringify(selectedOrganizations)) {
+        if (JSON.stringify(newOrgs) !== JSON.stringify(scopedSelectedOrganizations)) {
           setSelectedOrganizations(Array.isArray(newOrgs) ? normalizeToNumberIds(newOrgs) : [])
         }
       }
@@ -88,7 +120,7 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", handleStorageChange)
       window.removeEventListener("organizations-selection-changed", handleCustomChange as EventListener)
     }
-  }, [selectedOrganizations])
+  }, [scopedSelectedOrganizations])
 
   const handleSetSelectedOrganizations = useCallback((ids: number[]) => {
     setSelectedOrganizations(normalizeToNumberIds(ids))
@@ -96,11 +128,11 @@ export function ThreatHubUIProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      selectedOrganizations,
+      selectedOrganizations: scopedSelectedOrganizations,
       setSelectedOrganizations: handleSetSelectedOrganizations,
       hasHydratedSelectedOrganizations,
     }),
-    [selectedOrganizations, handleSetSelectedOrganizations, hasHydratedSelectedOrganizations],
+    [scopedSelectedOrganizations, handleSetSelectedOrganizations, hasHydratedSelectedOrganizations],
   )
 
   return <ThreatHubUIContext.Provider value={value}>{children}</ThreatHubUIContext.Provider>

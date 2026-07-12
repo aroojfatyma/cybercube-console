@@ -6,6 +6,8 @@ import {
   ORG_METRIC_CHART_PRIMARY,
   buildMetricSparkline,
 } from "@/components/organization/organization-overview-metric-card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { isPlaceholderSubscriptionName } from "@/lib/client-subscription-options"
 
 const ICON_PRIMARY = "bg-primary/20 text-primary"
 const ICON_EMERALD = "bg-emerald-500/20 text-emerald-400"
@@ -95,23 +97,31 @@ export function SubscriptionOverviewMetrics({
 
   if (isClientView) {
     const status = clientSubscription?.status || "Unavailable"
-    const planSubtitle = clientHasMultipleSubscriptions
-      ? clientSubscription?.name || "No subscription assigned"
-      : [
-          clientSubscription?.name || "No subscription assigned",
-          clientSubscription?.id && clientSubscription.id !== "N/A"
-            ? `ID: ${clientSubscription.id}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
+    const subscriptionName = clientSubscription?.name?.trim() ?? ""
+    const subscriptionId =
+      typeof clientSubscription?.id === "number"
+        ? clientSubscription.id
+        : Number(clientSubscription?.id)
+    const nameLoading =
+      !subscriptionName ||
+      isPlaceholderSubscriptionName(
+        subscriptionName,
+        Number.isFinite(subscriptionId) ? subscriptionId : undefined,
+      )
+    const planSubtitle = nameLoading ? "Loading subscription" : subscriptionName || "No subscription assigned"
 
     return (
       <div className={gridClass}>
         <OrganizationOverviewMetricCard
           title="Plan Status"
           value={status}
-          subtitle={planSubtitle}
+          subtitle={
+            nameLoading ? (
+              <Skeleton className="mt-1 h-3 w-28" />
+            ) : (
+              planSubtitle
+            )
+          }
           icon={<ShieldCheck className={metricIconClass} strokeWidth={1.75} />}
           iconClassName={planStatusIconClass(clientSubscription?.status)}
         />

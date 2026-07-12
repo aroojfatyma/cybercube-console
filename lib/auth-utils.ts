@@ -60,6 +60,7 @@ type RequestUserProfile = {
   userType?: string
   role?: string
   subscriptionId?: number
+  subscriptionIds?: number[]
 }
 
 /**

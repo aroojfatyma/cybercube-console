@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo } from "react"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
+import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { resolveCubeSightDateRange } from "@/lib/cubesight-timeline"
+import { buildOrganizationScopeKey } from "@/lib/cubex-org-ids"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchDashboardData,
@@ -37,29 +39,22 @@ export function useDashboardData(): {
   const dispatch = useAppDispatch()
   const { selectedOrganizations, dateFilterMode, customStartDate, customEndDate } = useCubeSightUI()
   const { organizations } = useOrganizations()
+  const { isInternalUser } = useCurrentUserProfile()
 
   const { startDate, endDate } = useMemo(
     () => resolveCubeSightDateRange(dateFilterMode, customStartDate, customEndDate),
     [dateFilterMode, customStartDate, customEndDate],
   )
 
-  // orgKey = comma-separated org_id for drp-be. Empty = all subscription orgs.
-  const { orgKey } = useMemo(() => {
-    if (selectedOrganizations.length === 0) return { orgKey: "" }
-    const matchedOrgs = selectedOrganizations
-      .map((selectedId) =>
-        organizations.find(
-          (o) =>
-            o.numericId === selectedId ||
-            String(o.numericId) === String(selectedId) ||
-            o.id === String(selectedId)
-        )
-      )
-      .filter((o): o is NonNullable<typeof o> => o != null)
-    const ids = [...new Set(matchedOrgs.map((o) => o.id).filter(Boolean))].sort()
-    const orgKey = ids.join(",")
-    return { orgKey }
-  }, [selectedOrganizations, organizations])
+  // orgKey = comma-separated org_id for drp-be.
+  // Client users with no explicit selection use all orgs from the active subscription list.
+  const orgKey = useMemo(
+    () =>
+      buildOrganizationScopeKey(organizations, selectedOrganizations, {
+        useAllWhenEmpty: !isInternalUser,
+      }),
+    [isInternalUser, organizations, selectedOrganizations],
+  )
 
   const queryKey = useMemo(() => `${orgKey}|${startDate}|${endDate}`, [orgKey, startDate, endDate])
 
@@ -70,6 +65,7 @@ export function useDashboardData(): {
 
   // Refetch only when no cache or cache is stale (past TTL). Cached data is always shown by selector so UI is instant when switching orgs.
   useEffect(() => {
+    if (organizations.length === 0 && !isInternalUser) return
     if (loading) return
     const hasFreshCache = entry && Date.now() - entry.ts < CACHE_TTL_MS
     if (hasFreshCache) return
@@ -81,7 +77,7 @@ export function useDashboardData(): {
         endDate,
       }),
     )
-  }, [dispatch, endDate, entry?.ts, loading, orgKey, queryKey, startDate])
+  }, [dispatch, endDate, entry?.ts, isInternalUser, loading, orgKey, organizations.length, queryKey, startDate])
 
   const refetch = useCallback(async () => {
     await dispatch(
