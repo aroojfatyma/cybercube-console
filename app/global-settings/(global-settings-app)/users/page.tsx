@@ -2049,6 +2049,14 @@ export default function GlobalUsersPage() {
         }
       }
       const roleKey = (["View-Only", "Custom", "Admin"] as const).find((r) => r === user.role) ?? "View-Only"
+      const emailSubscriptionIds = Array.from(
+        new Set(
+          [
+            ...(user.subscriptionMemberships ?? []).map((m) => Number(m.scopeId)),
+            user.scopeId != null ? Number(user.scopeId) : NaN,
+          ].filter((id) => Number.isFinite(id) && id > 0),
+        ),
+      )
       return apiClient.post(
         `/subscriptions/${subscriptionId}/users/invite`,
         {
@@ -2061,6 +2069,7 @@ export default function GlobalUsersPage() {
           phoneNumber: user.phoneNumber,
           phone: user.phone,
           ...(frontendBaseUrl && { frontendBaseUrl }),
+          ...(emailSubscriptionIds.length > 0 ? { emailSubscriptionIds } : {}),
         },
         undefined,
         true,
@@ -2954,6 +2963,9 @@ export default function GlobalUsersPage() {
             ...(requestedModulesForSub.length > 0 ? { requestedModules: requestedModulesForSub } : {}),
             ...(frontendBaseUrl ? { frontendBaseUrl } : {}),
             ...(createClientEmailOtpEnabled ? { emailOtpEnabled: true } : {}),
+            ...(selectedClientSubscriptionIds.length > 0
+              ? { emailSubscriptionIds: selectedClientSubscriptionIds.map((id) => Number(id)) }
+              : {}),
           })
           if (response.error) {
             toast.error(`${email}: ${response.error}`)
