@@ -145,22 +145,44 @@ export async function requireTaxiiKeyManager(
     return NextResponse.json({ error: "Forbidden. Unable to resolve current user." }, { status: 403 })
   }
 
-  const result = await pool.query<{ exists: boolean }>(
+  // Client admin is organization-wide across all associated subscriptions:
+  // membership on the target sub + client_admin on any subscription binding.
+  const result = await pool.query<{
+    hasMembership: boolean
+    isClientAdmin: boolean
+  }>(
     `
-      SELECT EXISTS (
-        SELECT 1
-        FROM user_bindings
-        WHERE "userId" = $1
-          AND "scopeType" = 'subscription'
-          AND "scopeId" = $2
-          AND "roleClient" = 'client_admin'
-          AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
-      ) AS exists
+      SELECT
+        EXISTS (
+          SELECT 1
+          FROM user_bindings
+          WHERE "userId" = $1
+            AND "scopeType" = 'subscription'
+            AND "scopeId" = $2
+            AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
+        ) AS "hasMembership",
+        EXISTS (
+          SELECT 1
+          FROM user_bindings
+          WHERE "userId" = $1
+            AND "scopeType" = 'subscription'
+            AND "roleClient" = 'client_admin'
+            AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
+        ) AS "isClientAdmin"
     `,
     [userId, subscriptionId],
   )
 
-  if (result.rows[0]?.exists === true) {
+  const row = result.rows[0]
+  if (row?.hasMembership === true && row?.isClientAdmin === true) {
+    return null
+  }
+
+  // Custom roles may still opt into manage_integrations_keys via profile permissions.
+  if (
+    row?.hasMembership === true &&
+    (actorProfile?.clientPermissions ?? []).includes("manage_integrations_keys")
+  ) {
     return null
   }
 
