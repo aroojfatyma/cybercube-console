@@ -136,20 +136,6 @@ function getExternalThreatHref(value: string | null | undefined): string {
   return `https://${trimmed}`
 }
 
-function getDomainDisplay(url: string): string {
-  const trimmed = url.trim()
-  if (!trimmed) return "—"
-  try {
-    const href = getExternalThreatHref(trimmed)
-    if (/^https?:\/\//i.test(href)) {
-      return new URL(href).hostname.replace(/^www\./i, "")
-    }
-  } catch {
-    // fall through
-  }
-  return trimmed.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split("/")[0] || trimmed
-}
-
 function StatusChip({ status, className = "" }: { status: string; className?: string }) {
   const Icon = statusIcons[status]
   const chipClass = statusChipStyles[status] ?? "border-border bg-muted/30 text-foreground"
@@ -313,7 +299,6 @@ export function ThreatIncidentCard({
   onAddComment,
   onPreviewImage,
 }: ThreatIncidentCardProps) {
-  const domainTitle = getDomainDisplay(incident.url)
   const externalHref = getExternalThreatHref(incident.url)
   const screenshot = incident.screenshots[0]
   const statusLower = incident.status?.toLowerCase() ?? ""
@@ -421,9 +406,10 @@ export function ThreatIncidentCard({
                       target="_blank"
                       rel="noreferrer"
                       onClick={stopPropagation}
-                      className="inline-flex min-w-0 max-w-full items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                      className="inline-flex min-w-0 max-w-[min(100%,28rem)] items-center gap-1 text-sm font-semibold text-primary hover:underline"
+                      title={incident.url || undefined}
                     >
-                      <span className="min-w-0 truncate">{domainTitle}</span>
+                      <span className="min-w-0 truncate">{incident.url || "—"}</span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                     </a>
 
