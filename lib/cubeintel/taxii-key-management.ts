@@ -131,8 +131,8 @@ export async function requireTaxiiKeyManager(
     return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
   }
 
-  // Scope client role/permissions to the target subscription (matches Settings → Integrations).
-  const actorProfile = await fetchActorProfileFromRequest(request, { subscriptionId })
+  // User-level RBAC; membership checked via subscriptionIds.
+  const actorProfile = await fetchActorProfileFromRequest(request)
   if (!actorProfile) {
     return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
   }
@@ -148,8 +148,7 @@ export async function requireTaxiiKeyManager(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  // Auth profile only activates the requested subscription when the user is bound to it.
-  if (actorProfile.subscriptionId !== subscriptionId) {
+  if (!actorProfile.subscriptionIds.includes(subscriptionId)) {
     return NextResponse.json(
       { error: "Forbidden. You do not have access to this subscription." },
       { status: 403 },
