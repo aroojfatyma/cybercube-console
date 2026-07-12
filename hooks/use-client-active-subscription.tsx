@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
+  clearClientActiveSubscriptionId,
   getClientActiveSubscriptionId,
   resolveClientActiveSubscriptionId,
   setClientActiveSubscriptionId,
@@ -60,11 +61,11 @@ export function useClientActiveSubscription() {
   }, [isClientUser, profile?.subscriptionIds, profileLoading])
 
   useEffect(() => {
-    if (profileLoading || !isClientUser) {
-      if (!isClientUser) {
-        setSubscriptions([])
-        setActiveSubscriptionIdState(null)
-      }
+    if (profileLoading) return
+    if (!isClientUser) {
+      setSubscriptions([])
+      setActiveSubscriptionIdState(null)
+      clearClientActiveSubscriptionId()
       return
     }
     prefetchClientSubscriptionOptions(profile?.subscriptionIds)

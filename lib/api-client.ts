@@ -37,6 +37,7 @@ import {
 import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 import { formatUserFacingErrorMessage } from './user-facing-error-messages'
+import { activeSubscriptionHeaders } from './client-active-subscription'
 
 // Store promises outside of Redux (non-serializable)
 // This Map is used for request deduplication
@@ -505,6 +506,7 @@ class ApiClient {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
+      ...activeSubscriptionHeaders(),
       ...(options.headers as Record<string, string>),
     }
 

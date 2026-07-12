@@ -1,6 +1,6 @@
 /**
  * Server-side subscription product checks for Next.js API routes.
- * Client users must have the product enabled on their subscription (via drp-be module-access).
+ * Client users must have the product enabled on their selected subscription (via drp-be module-access).
  */
 import { NextRequest, NextResponse } from "next/server"
 import { safeFetchWithAuth } from "@/lib/api-utils"
@@ -11,8 +11,24 @@ type ModuleAccessPayload = {
   allowedModules?: Array<{ product: string; subModules?: string[] }> | null
 }
 
+function resolveActiveSubscriptionId(request: NextRequest): number | null {
+  const fromHeader =
+    request.headers.get("x-active-subscription-id") ||
+    request.headers.get("X-Active-Subscription-Id")
+  const fromCookie = request.cookies.get("cybercube_active_subscription_id")?.value
+  const raw = (fromHeader || fromCookie || "").trim()
+  if (!raw || !/^\d+$/.test(raw)) return null
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 1 ? n : null
+}
+
 async function fetchAllowedModules(request: NextRequest): Promise<ModuleAccessPayload | null> {
-  const res = await safeFetchWithAuth(request, "/auth/me/module-access", { method: "GET" }, true)
+  const activeId = resolveActiveSubscriptionId(request)
+  const endpoint =
+    activeId != null
+      ? `/auth/me/module-access?subscriptionId=${activeId}`
+      : "/auth/me/module-access"
+  const res = await safeFetchWithAuth(request, endpoint, { method: "GET" }, true)
   if (res.status >= 400 || !res.data || typeof res.data !== "object") {
     return null
   }
