@@ -1,9 +1,13 @@
 const CLIENT_ACTIVE_SUB_STORAGE_KEY = "shared.clientActiveSubscriptionId"
+const CLIENT_ACTIVE_SUB_COOKIE = "cybercube_active_subscription_id"
 const SHARED_SELECTED_ORGS_STORAGE_KEY = "shared.selectedOrganizations"
 const PERSIST_ORGANIZATIONS_KEY = "persist:organizations"
 const EASM_SELECTED_ORG_KEY = "easm.selectedOrganization"
 const LEGACY_SELECTED_ORG_ID_KEY = "selected_org_id"
 const LEGACY_PERSISTED_ORG_KEY = "persisted_organization"
+
+/** Forwarded on every API request so backend scopes modules/credits/RBAC. */
+export const ACTIVE_SUBSCRIPTION_ID_HEADER = "X-Active-Subscription-Id"
 
 function clearClientSubscriptionScopedStorage(): void {
   if (typeof window === "undefined") return
@@ -15,6 +19,19 @@ function clearClientSubscriptionScopedStorage(): void {
     window.localStorage.removeItem(LEGACY_PERSISTED_ORG_KEY)
   } catch {
     // Ignore storage errors
+  }
+}
+
+function syncActiveSubscriptionCookie(subscriptionId: number | null): void {
+  if (typeof document === "undefined") return
+  try {
+    if (subscriptionId == null || !Number.isInteger(subscriptionId) || subscriptionId < 1) {
+      document.cookie = `${CLIENT_ACTIVE_SUB_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+      return
+    }
+    document.cookie = `${CLIENT_ACTIVE_SUB_COOKIE}=${subscriptionId}; Path=/; Max-Age=31536000; SameSite=Lax`
+  } catch {
+    // Ignore cookie errors
   }
 }
 
@@ -43,6 +60,15 @@ export function getClientActiveSubscriptionId(): number | null {
   return readStoredId()
 }
 
+/** Headers to attach so backend uses the client's selected subscription. */
+export function activeSubscriptionHeaders(
+  subscriptionId?: number | null,
+): Record<string, string> {
+  const id = subscriptionId ?? getClientActiveSubscriptionId()
+  if (id == null || !Number.isInteger(id) || id < 1) return {}
+  return { [ACTIVE_SUBSCRIPTION_ID_HEADER]: String(id) }
+}
+
 export function setClientActiveSubscriptionId(subscriptionId: number): void {
   if (typeof window === "undefined") return
   if (!Number.isInteger(subscriptionId) || subscriptionId < 1) return
@@ -57,6 +83,7 @@ export function setClientActiveSubscriptionId(subscriptionId: number): void {
   }
   
   window.localStorage.setItem(CLIENT_ACTIVE_SUB_STORAGE_KEY, String(subscriptionId))
+  syncActiveSubscriptionCookie(subscriptionId)
   window.dispatchEvent(
     new CustomEvent(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, {
       detail: { subscriptionId, previousSubscriptionId: previousId },
@@ -67,6 +94,7 @@ export function setClientActiveSubscriptionId(subscriptionId: number): void {
 export function clearClientActiveSubscriptionId(): void {
   if (typeof window === "undefined") return
   window.localStorage.removeItem(CLIENT_ACTIVE_SUB_STORAGE_KEY)
+  syncActiveSubscriptionCookie(null)
   window.dispatchEvent(
     new CustomEvent(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, {
       detail: { subscriptionId: null },

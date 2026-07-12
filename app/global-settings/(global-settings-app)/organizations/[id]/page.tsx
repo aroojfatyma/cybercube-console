@@ -26,6 +26,11 @@ import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
 import {
+  countEnrichmentAssets,
+  pollAssetEnrichmentJob,
+  type AssetEnrichmentAssetCounts,
+} from "@/lib/cs-asset-enrichment"
+import {
   domainManagementRowsFromOrganization,
   extractHostnameListFromOrganization,
   normalizeGlobalSettingsOrganizationPayload,
@@ -108,12 +113,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isFindingsScanning, setIsFindingsScanning] = useState(false)
   const [isIpCveScanning, setIsIpCveScanning] = useState(false)
   const [isPortIssuesScanning, setIsPortIssuesScanning] = useState(false)
-  const [scanAssets, setScanAssets] = useState<{
-    domains: any[]
-    certificates: any[]
-    hostnames: any[]
-    ips: any[]
-  } | null>(null)
+  const [scanAssetCounts, setScanAssetCounts] = useState<AssetEnrichmentAssetCounts | null>(null)
   const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
   const [isRemovingDomain, setIsRemovingDomain] = useState(false)
   const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
@@ -287,123 +287,46 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
         refetchOrganizations()
         dispatch(clearDashboardCache())
 
-        // Trigger scan for each added domain and poll status
+        // Trigger asset enrichment for each added domain and poll status
         for (const domain of domainList) {
           try {
-            // Get org_id as string for scan endpoint
             const orgIdString = typeof orgId === 'string' ? orgId : String(orgId)
-            
-            // Trigger domain scan
-            const scanResponse = await apiClient.scanDomain(domain, orgIdString)
-            
+            const scanResponse = await apiClient.enrichDomainAssets(domain, orgIdString)
+
             if (scanResponse.error) {
-              console.warn(`Failed to trigger scan for domain ${domain}:`, scanResponse.error)
+              console.warn(`Failed to trigger enrichment for domain ${domain}:`, scanResponse.error)
               continue
             }
 
             const jobId = scanResponse.data?.jobId
             if (!jobId) {
-              console.warn(`No job ID returned for domain ${domain} scan`)
+              console.warn(`No job ID returned for domain ${domain} enrichment`)
               continue
             }
 
-            // Show toast when scan is triggered
-            toast.info(`Domain scan for "${domain}" has started. Checking status every 10 seconds...`)
+            toast.info(`Asset enrichment for "${domain}" has started. Checking status every 10 seconds...`)
 
-            // Poll job status every 10 seconds
-            let pollAttempts = 0
-            const maxPollAttempts = 60 // 10 minutes max (60 * 10 seconds)
-            let jobStatus = 'pending'
-            let lastShownStatus: string | null = null
-
-            while (pollAttempts < maxPollAttempts) {
-              await new Promise(resolve => setTimeout(resolve, 10000)) // Wait 10 seconds
-
-              try {
-                // Use fetch directly with Cache-Control headers to bypass API client cache
-                const apiUrl = `/api/proxy/cs-domains/scan/job/${jobId}`
-                const token = localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
-
-                const headers: Record<string, string> = {
-                  'Content-Type': 'application/json',
-                  'Accept': 'application/json',
-                  'Cache-Control': 'no-cache, no-store, must-revalidate',
-                  'Pragma': 'no-cache',
-                  'Expires': '0',
+            const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId, {
+              onStatus: (normalizedStatus) => {
+                if (normalizedStatus === 'running') {
+                  toast.info(`Asset enrichment for "${domain}" is running. This may take a few minutes.`)
                 }
+              },
+            })
 
-                if (token) {
-                  headers['Authorization'] = `Bearer ${token}`
-                }
-
-                const pollResponse = await fetch(apiUrl, {
-                  method: 'GET',
-                  headers,
-                  cache: 'no-store',
-                })
-
-                if (!pollResponse.ok) {
-                  const errorData = await pollResponse.json().catch(() => ({}))
-                  throw new Error(errorData.message || errorData.error || `HTTP ${pollResponse.status}`)
-                }
-
-                const pollData = await pollResponse.json()
-                const jobStatusResponse = {
-                  data: pollData,
-                  error: undefined,
-                  status: pollResponse.status,
-                }
-
-                // Extract status from response
-                jobStatus = jobStatusResponse.data?.job?.status ||
-                           jobStatusResponse.data?.status ||
-                           jobStatusResponse.data?.state ||
-                           'pending'
-
-                pollAttempts++
-
-                // Normalize status to lowercase for comparison
-                const normalizedStatus = jobStatus?.toLowerCase() || 'pending'
-
-                // Show toast when scan is running (or similar intermediate states)
-                if (normalizedStatus === 'running' || normalizedStatus === 'inprogress' || normalizedStatus === 'processing') {
-                  if (lastShownStatus !== normalizedStatus) {
-                    toast.info(`Domain scan for "${domain}" is running. This may take a few minutes.`)
-                    lastShownStatus = normalizedStatus
-                  }
-                }
-
-                // If status is success or completed, break the loop
-                if (normalizedStatus === 'success' || normalizedStatus === 'completed') {
-                  const responseMessage = jobStatusResponse.data?.message ||
-                                         jobStatusResponse.data?.job?.message ||
-                                         `Domain scan for "${domain}" completed successfully.`
-                  toast.success(responseMessage)
-                  break
-                }
-
-                // If status is failed or error, also break to show error message
-                if (normalizedStatus === 'failed' || normalizedStatus === 'error') {
-                  const responseMessage = jobStatusResponse.data?.message ||
-                                         jobStatusResponse.data?.job?.message ||
-                                         `Scan failed for ${domain}`
-                  toast.error(responseMessage)
-                  break
-                }
-              } catch (err: any) {
-                console.warn(`Error polling job status for domain ${domain}:`, err)
-                pollAttempts++
-                // Continue polling on error
-              }
-            }
-
-            // If still pending after max attempts
-            if (jobStatus === 'pending' && pollAttempts >= maxPollAttempts) {
-              toast.warning(`Scan for ${domain} is still pending after ${maxPollAttempts * 10} seconds`)
+            if (status === 'completed' || status === 'success') {
+              toast.success(`Asset enrichment for "${domain}" completed successfully.`)
+            } else if (status === 'failed' || status === 'error') {
+              toast.error(
+                data?.job?.error ||
+                  data?.message ||
+                  `Enrichment failed for ${domain}`,
+              )
+            } else if (timedOut) {
+              toast.warning(`Enrichment for ${domain} is still pending after 10 minutes`)
             }
           } catch (err: any) {
-            console.warn(`Failed to scan domain ${domain}:`, err)
-            // Don't show error toast for scan failures, just log
+            console.warn(`Failed to enrich domain ${domain}:`, err)
           }
         }
       }
@@ -679,256 +602,88 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Set how often the initial scan should run for assets (domains, hostnames, certificates, IPs) for this organization.
+                  Runs asset enrichment for this organization (domains, DNS, hostnames, IPs, certificates, websites, technologies, social media, mobile apps).
                 </p>
               </div>
               {canConfigureInitialScan && (
-              <div className="pt-4">
+              <div className="pt-4 space-y-4">
                 <Button
                   onClick={async () => {
                     if (!resolvedParams?.id) {
                       toast.error('Organization ID not found')
                       return
                     }
-                    const orgId = getOrgIdFromOrganization(organization) || resolvedParams.id
-                    if (!orgId) {
-                      toast.error('Organization ID not found')
+
+                    const domainList = domainManagementRowsFromOrganization(organization)
+                    if (domainList.length === 0) {
+                      toast.error('No domains found for this organization. Please add domains first.')
                       return
                     }
-                    
+
                     setIsScanning(true)
+                    setScanAssetCounts(null)
                     try {
-                      const domainList = domainManagementRowsFromOrganization(organization).map((r) => ({
-                        domain: r.domain,
-                        name: r.name,
-                      }))
-                      
-                      if (domainList.length === 0) {
-                        toast.error('No domains found for this organization. Please add domains first.')
-                        setIsScanning(false)
+                      const orgScanResponse = await apiClient.enrichOrganizationAssets(resolvedParams.id)
+
+                      if (orgScanResponse.error) {
+                        toast.error(
+                          orgScanResponse.error ||
+                            orgScanResponse.message ||
+                            'Failed to start asset enrichment',
+                        )
                         return
                       }
 
-                      // Get org_id as string for API calls
-                      
-                      // Step 1: Trigger scan for each domain
-                      const errors: string[] = []
-                      
-                      for (const domain of domainList) {
-                        const domainName = domain.domain || domain.name
-                        if (!domainName) continue
-                        
-                        try {
-                          await apiClient.post(`/cs-domains/scan/${encodeURIComponent(domainName)}`, {})
-                        } catch (err: any) {
-                          const errorMsg = err.message || err.error || String(err)
-                          errors.push(`Domain ${domainName}: ${errorMsg}`)
-                        }
+                      const jobId =
+                        orgScanResponse.data?.jobId ||
+                        (orgScanResponse.data as { job_id?: string } | undefined)?.job_id ||
+                        null
+                      const startMessage =
+                        orgScanResponse.data?.message ||
+                        orgScanResponse.message ||
+                        null
+
+                      if (startMessage) {
+                        toast.success(startMessage)
+                      } else if (jobId) {
+                        toast.success(`Asset enrichment started. Job ID: ${jobId}`)
                       }
-                      
-                      // Step 2: Trigger organization-level scan
-                      let jobId: string | null = null
-                      let orgScanMessage: string | null = null
-                      try {
-                        const orgScanResponse = await apiClient.post(`/cs-domains/scan/organization/${resolvedParams?.id}`, {
-                          frequency: scanFrequency,
-                        })
-                        
-                        if (orgScanResponse.error) {
-                          // Show error message from response
-                          const errorMsg = orgScanResponse.error || orgScanResponse.message || 'Failed to initiate organization scan'
-                          toast.error(errorMsg)
-                          setIsScanning(false)
-                          return
-                        }
-                        
-                        // Extract job ID from response
-                        jobId = orgScanResponse.data?.jobId || 
-                                orgScanResponse.data?.job_id || 
-                                orgScanResponse.data?.id ||
-                                orgScanResponse.data?.job?.id ||
-                                null
-                        
-                        // Extract message from response
-                        orgScanMessage = orgScanResponse.data?.message || 
-                                        orgScanResponse.message || 
-                                        orgScanResponse.data?.job?.message ||
-                                        null
-                        
-                        // Show message from response if available
-                        if (orgScanMessage) {
-                          toast.success(orgScanMessage)
-                        } else if (jobId) {
-                          toast.success(`Scan initiated. Job ID: ${jobId}`)
-                        }
-                        
-                        if (!jobId) {
-                          console.warn('No job ID returned from organization scan:', orgScanResponse.data)
-                        }
-                      } catch (err: any) {
-                        // Show error message from exception
-                        const errorMsg = err.message || err.error || err.response?.data?.message || 'Failed to initiate organization scan'
-                        toast.error(errorMsg)
-                        setIsScanning(false)
+
+                      if (!jobId) {
+                        toast.warning('Enrichment started but no job ID was returned for polling.')
                         return
                       }
-                      
-                      // Step 3: Poll job status every 10 seconds until success status is received
-                      if (jobId) {
-                        let jobStatus = 'pending'
-                        let pollAttempts = 0
-                        const maxPollAttempts = 60 // 10 minutes max (60 * 10 seconds)
-                        let lastJobResponse: any = null
-                        let lastShownStatus: string | null = null
-                        
-                        // Poll job status every 10 seconds until status is success or completed
-                        // Continue polling for intermediate states: pending, running, inprogress, etc.
-                        while (pollAttempts < maxPollAttempts) {
-                          await new Promise(resolve => setTimeout(resolve, 10000)) // Wait 10 seconds
-                          
-                          try {
-                            // Use fetch directly with Cache-Control headers to bypass API client cache
-                            // This ensures each poll request gets fresh data without query parameters
-                            const apiUrl = `/api/proxy/cs-domains/scan/job/${jobId}`
-                            const token = localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
-                            
-                            const headers: Record<string, string> = {
-                              'Content-Type': 'application/json',
-                              'Accept': 'application/json',
-                              'Cache-Control': 'no-cache, no-store, must-revalidate',
-                              'Pragma': 'no-cache',
-                              'Expires': '0',
-                            }
-                            
-                            if (token) {
-                              headers['Authorization'] = `Bearer ${token}`
-                            }
-                            
-                            const response = await fetch(apiUrl, {
-                              method: 'GET',
-                              headers,
-                              cache: 'no-store', // Browser-level cache bypass
-                            })
-                            
-                            if (!response.ok) {
-                              const errorData = await response.json().catch(() => ({}))
-                              throw new Error(errorData.message || errorData.error || `HTTP ${response.status}`)
-                            }
-                            
-                            const data = await response.json()
-                            const jobStatusResponse = {
-                              data: data,
-                              error: undefined,
-                              status: response.status,
-                            }
-                            
-                            lastJobResponse = jobStatusResponse.data
-                            
-                            // Extract status from response (check multiple possible paths)
-                            jobStatus = jobStatusResponse.data?.job?.status || 
-                                       jobStatusResponse.data?.status || 
-                                       jobStatusResponse.data?.state || 
-                                       'pending'
-                            
-                            pollAttempts++
-                            
-                            // Normalize status to lowercase for comparison
-                            const normalizedStatus = jobStatus?.toLowerCase() || 'pending'
-                            
-                            // Show toast message if status is running (or similar intermediate states)
-                            if (normalizedStatus === 'running' || normalizedStatus === 'inprogress' || normalizedStatus === 'processing') {
-                              // Only show toast if status changed to avoid spamming
-                              if (lastShownStatus !== normalizedStatus) {
-                                const statusMessage = jobStatusResponse.data?.message || 
-                                                     jobStatusResponse.data?.job?.message ||
-                                                     `Scan is ${jobStatus}...`
-                                toast.info(statusMessage)
-                                lastShownStatus = normalizedStatus
-                              }
-                            }
-                            
-                            // Log progress every 60 seconds (6 attempts)
-                            if (pollAttempts % 6 === 0) {
-                              console.log(`Job ${jobId} status: ${jobStatus} (polling attempt ${pollAttempts})`)
-                            }
-                            
-                            // If status is success or completed, extract assets and break the loop
-                            if (normalizedStatus === 'success' || normalizedStatus === 'completed') {
-                              // Extract assets from the response (assets are at top level of response)
-                              if (jobStatusResponse.data) {
-                                const assets = {
-                                  domains: Array.isArray(jobStatusResponse.data.domains) ? jobStatusResponse.data.domains : [],
-                                  certificates: Array.isArray(jobStatusResponse.data.certificates) ? jobStatusResponse.data.certificates : [],
-                                  hostnames: Array.isArray(jobStatusResponse.data.hostnames) ? jobStatusResponse.data.hostnames : [],
-                                  ips: Array.isArray(jobStatusResponse.data.ips) ? jobStatusResponse.data.ips : [],
-                                }
-                                setScanAssets(assets)
-                              }
-                              break
-                            }
-                            
-                            // If status is failed or error, also break to show error message
-                            if (normalizedStatus === 'failed' || normalizedStatus === 'error') {
-                              break
-                            }
-                            
-                            // Continue polling for all other states: pending, running, inprogress, processing, etc.
-                            // The loop will continue until success, completed, failed, error, or max attempts
-                          } catch (err: any) {
-                            console.warn('Error polling job status:', err)
-                            pollAttempts++
-                            // Continue polling on error
+
+                      const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId, {
+                        onStatus: (normalizedStatus) => {
+                          if (normalizedStatus === 'running') {
+                            toast.info('Asset enrichment is running...')
                           }
-                        }
-                        
-                        // Show message from response
-                        if (lastJobResponse) {
-                          const responseMessage = lastJobResponse.message || 
-                                                 lastJobResponse.job?.message ||
-                                                 lastJobResponse.data?.message ||
-                                                 null
-                          
-                          if (responseMessage) {
-                            // Determine toast type based on status
-                            if (jobStatus === 'completed' || jobStatus === 'success') {
-                              toast.success(responseMessage)
-                            } else if (jobStatus === 'failed' || jobStatus === 'error') {
-                              toast.error(responseMessage)
-                            } else if (jobStatus === 'pending' && pollAttempts >= maxPollAttempts) {
-                              toast.warning(responseMessage || `Scan job ${jobId} is still pending after ${maxPollAttempts * 5} seconds`)
-                            } else {
-                              toast.success(responseMessage)
-                            }
-                          } else {
-                            // Fallback if no message in response
-                            if (jobStatus === 'pending' && pollAttempts >= maxPollAttempts) {
-                              toast.warning(`Scan job ${jobId} is still pending after ${maxPollAttempts * 5} seconds`)
-                            } else if (jobStatus === 'completed' || jobStatus === 'success') {
-                              toast.success(`Scan completed. Status: ${jobStatus}`)
-                            } else if (jobStatus === 'failed' || jobStatus === 'error') {
-                              toast.error(`Scan failed. Status: ${jobStatus}`)
-                            } else {
-                              toast.success(`Scan job status: ${jobStatus}`)
-                            }
-                          }
-                        }
-                      } else {
-                        // If no job ID, show messages from domain scan responses
-                        if (errors.length === 0) {
-                          // Try to show message from org scan response if available
-                          if (orgScanMessage) {
-                            toast.success(orgScanMessage)
-                          } else {
-                            toast.success('Initial scan initiated successfully')
-                          }
-                        } else if (errors.length < domainList.length) {
-                          toast.warning(`Scan initiated with some issues: ${errors.slice(0, 2).join('; ')}`)
-                        } else {
-                          toast.error(`Scan failed: ${errors.slice(0, 2).join('; ')}`)
-                        }
+                        },
+                      })
+
+                      if (data) {
+                        setScanAssetCounts(countEnrichmentAssets(data))
+                      }
+
+                      if (status === 'completed' || status === 'success') {
+                        const counts = countEnrichmentAssets(data)
+                        toast.success(
+                          `Asset enrichment completed. Hostnames: ${counts.hostnames}, IPs: ${counts.ips}, Certificates: ${counts.certificates}, Websites: ${counts.websites}.`,
+                        )
+                      } else if (status === 'failed' || status === 'error') {
+                        toast.error(
+                          data?.job?.error ||
+                            data?.message ||
+                            'Asset enrichment failed',
+                        )
+                      } else if (timedOut) {
+                        toast.warning(
+                          `Asset enrichment job ${jobId} is still running after 10 minutes. You can check status later.`,
+                        )
                       }
                     } catch (err: any) {
-                      toast.error(err.message || 'Failed to initiate scan')
+                      toast.error(err.message || 'Failed to start asset enrichment')
                     } finally {
                       setIsScanning(false)
                     }
@@ -939,7 +694,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   {isScanning ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Initiating Scan...
+                      Enriching Assets...
                     </>
                   ) : (
                     <>
@@ -948,6 +703,21 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     </>
                   )}
                 </Button>
+                {scanAssetCounts && (
+                  <div className="rounded-md border p-3 text-sm text-muted-foreground">
+                    <p className="font-medium text-foreground mb-2">Last enrichment results</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      <span>Hostnames: {scanAssetCounts.hostnames}</span>
+                      <span>IPs: {scanAssetCounts.ips}</span>
+                      <span>Certificates: {scanAssetCounts.certificates}</span>
+                      <span>Websites: {scanAssetCounts.websites}</span>
+                      <span>Technologies: {scanAssetCounts.technologies}</span>
+                      <span>DNS records: {scanAssetCounts.dnsRecords}</span>
+                      <span>Social profiles: {scanAssetCounts.socialMediaProfiles}</span>
+                      <span>Mobile apps: {scanAssetCounts.mobileApps}</span>
+                    </div>
+                  </div>
+                )}
               </div>
               )}
             </CardContent>

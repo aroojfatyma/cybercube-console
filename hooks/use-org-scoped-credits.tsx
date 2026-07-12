@@ -27,6 +27,10 @@ import {
   type OrgCoveringSubscription,
 } from "@/lib/org-covering-subscriptions"
 import { useBillingSubscriptionForOrg } from "@/hooks/use-billing-subscription-for-org"
+import {
+  CLIENT_ACTIVE_SUBSCRIPTION_CHANGED,
+  getClientActiveSubscriptionId,
+} from "@/lib/client-active-subscription"
 
 export type UseOrgScopedCreditsOptions = {
   isInternalUser: boolean
@@ -51,6 +55,19 @@ export function useOrgScopedCredits({
   clientSubscriptionId = null,
   clientOrganizationNumericId = null,
 }: UseOrgScopedCreditsOptions) {
+  const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
+    getClientActiveSubscriptionId(),
+  )
+  useEffect(() => {
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
+      setActiveSubscriptionId(detail?.subscriptionId ?? getClientActiveSubscriptionId())
+    }
+    window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+    return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
+  }, [])
+
+  const resolvedClientSubscriptionId = clientSubscriptionId ?? activeSubscriptionId
   const [creditSummary, setCreditSummary] = useState<CreditRowSummary | null>(null)
   const [creditLoading, setCreditLoading] = useState(false)
   const [pickedBillingOrgNumericId, setPickedBillingOrgNumericId] = useState<number | null>(null)
@@ -162,7 +179,7 @@ export function useOrgScopedCredits({
           setCreditSummary(result.summary)
         } else {
           const row = await fetchClientActionCreditSummary(creditType, platform, {
-            subscriptionId: clientSubscriptionId,
+            subscriptionId: resolvedClientSubscriptionId,
             organizationNumericId: clientOrganizationNumericId,
           })
           setCreditSummary(row)
@@ -182,7 +199,7 @@ export function useOrgScopedCredits({
       creditType,
       platform,
       platformSubscriptions.length,
-      clientSubscriptionId,
+      resolvedClientSubscriptionId,
       clientOrganizationNumericId,
     ],
   )
@@ -264,7 +281,7 @@ export function useOrgScopedCredits({
   const getRemainingForPrecheck = useCallback(async (): Promise<number | null> => {
     if (!isInternalUser) {
       const summary = await fetchClientActionCreditSummary(creditType, platform, {
-        subscriptionId: clientSubscriptionId,
+        subscriptionId: resolvedClientSubscriptionId,
         organizationNumericId: clientOrganizationNumericId,
       })
       if (!summary || summary.unlimited) return null
@@ -295,7 +312,7 @@ export function useOrgScopedCredits({
     ensureBillingSubscription,
     billingOrgDisplayName,
     platformSubscriptions.length,
-    clientSubscriptionId,
+    clientSubscriptionId: resolvedClientSubscriptionId,
     clientOrganizationNumericId,
   ])
 
