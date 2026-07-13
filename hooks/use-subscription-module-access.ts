@@ -96,7 +96,8 @@ export function useSubscriptionModuleAccess(): {
         }
         const body = (res as { data?: ModuleAccessResponse }).data
         if (!body || typeof body !== "object") {
-          setRaw({ allowedModules: [] })
+          // Keep previous access on malformed responses.
+          setRaw((prev) => prev ?? { allowedModules: [] })
           return
         }
         setRaw({ allowedModules: (body as ModuleAccessResponse).allowedModules ?? null })

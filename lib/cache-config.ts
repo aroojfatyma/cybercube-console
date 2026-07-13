@@ -117,9 +117,9 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
   if (endpoint.includes('/auth/profile')) {
     return CacheType.NO_CACHE
   }
-  // Subscription module access drives product gates — short cache avoids repeated home-page stalls.
+  // Subscription module access drives product gates — never cache; empty [] locks the home page.
   if (endpoint.includes('/auth/me/module-access') || endpoint.includes('/me/module-access')) {
-    return CacheType.SHORT
+    return CacheType.NO_CACHE
   }
 
   // Check exact match first
