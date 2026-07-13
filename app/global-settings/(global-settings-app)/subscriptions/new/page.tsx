@@ -13,6 +13,7 @@ import { SubscriptionWizard, type SubscriptionWizardState } from "@/components/s
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { apiClient } from "@/lib/api-client"
 import { updateCubeVisionCollectionsForSubscription } from "@/lib/cubevision/subscription-collections-api"
+import { saveSubscriptionCustomizedReportSettings } from "@/lib/customized-reports-api"
 import { toast } from "sonner"
 import { useAuth } from "@/contexts/auth-context"
 
@@ -168,6 +169,18 @@ export default function NewSubscriptionPage() {
         } catch (err: any) {
           const errorMsg = err?.response?.data?.message || err?.message || "Failed to set modules"
           toast.error(Array.isArray(errorMsg) ? errorMsg.join(". ") : errorMsg)
+          return
+        }
+      }
+
+      if (prodState.CubeX?.enabled && prodState.CubeX.modules.customized_reports) {
+        try {
+          await saveSubscriptionCustomizedReportSettings(
+            subscriptionId,
+            state.selectedCustomizedReportTemplateId,
+          )
+        } catch (err: any) {
+          toast.error(err?.message || "Failed to save customized report template")
           return
         }
       }
