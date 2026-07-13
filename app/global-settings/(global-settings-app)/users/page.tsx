@@ -2647,118 +2647,32 @@ export default function GlobalUsersPage() {
     const { firstname, lastname } = parseFullName(clientFullName)
     setIsSavingEdit(true)
     try {
-      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+      const payload: Record<string, unknown> = {
         firstname,
         lastname,
-        ...(isClientByRole ? {} : { email: emailForSave }),
         ...buildPhoneUpdateFields(clientPhoneCountryCode, clientPhoneNumber),
         position: clientDesignation.trim() || null,
         socialProfiles: buildClientSocialProfilesPayload() ?? null,
-      })
-      if (patchRes.error) {
-        toast.error(patchRes.error)
-        return
+      }
+      if (!isClientByRole) {
+        payload.email = emailForSave
       }
 
-      let bindingsRes = await apiClient.get<
-        Array<{ id: string; scopeType: string; scopeId: number; roleClient?: string }>
-      >(`/users/${editUserId}/bindings`)
-      if (bindingsRes.error) {
-        toast.error(bindingsRes.error)
-        return
-      }
-      let bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-
-      // Remove deselected subscription memberships.
-      for (const rawSubId of editRemovedSubscriptionIds) {
-        const targetSubId = Number(rawSubId)
-        const toDelete = bindings.filter(
-          (b) => b.scopeType === "subscription" && Number(b.scopeId) === targetSubId,
-        )
-        for (const binding of toDelete) {
-          const delRes = await apiClient.delete(`/users/bindings/${binding.id}`)
-          if (delRes.error) {
-            toast.error(delRes.error || "Failed to remove subscription access")
+      if (canAssignRoles) {
+        for (const rawSubId of selectedClientSubscriptionIds) {
+          if (buildClientScopeBindingsForSubscription(rawSubId).length === 0) {
+            toast.error("Invalid subscription")
             return
           }
         }
-        bindings = bindings.filter((b) => !toDelete.some((d) => d.id === b.id))
-      }
-
-      // Add newly selected subscriptions.
-      for (const rawSubId of editNewSubscriptionIds) {
-        const displayRole = resolveDisplayRoleForSub(rawSubId)
-        const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
-        const permissionOverrides = canAssignRoles
-          ? String(rawSubId) === String(clientSubscriptionId)
-            ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
-            : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
-              sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
-          : undefined
-        const scopeBindings =
-          String(rawSubId) === String(clientSubscriptionId)
-            ? buildClientScopeBindings()
-            : buildClientScopeBindingsForSubscription(rawSubId)
-        if (scopeBindings.length === 0) {
-          toast.error("Invalid subscription")
-          return
-        }
-        const addRes = await addClientUserToSubscription({
-          userId: editUserId,
-          subscriptionId: rawSubId,
-          role,
-          scopeBindings,
-          permissionOverrides,
-          assignedModuleAccess: canAssignRoles
-            ? buildAssignedModuleAccessForRole(
-                displayRole,
-                permissionOverrides ?? createDefaultClientPermissionOverrides(displayRole),
-                getRequestedModulesForSubscription(rawSubId),
-              )
-            : undefined,
-          canAssignRoles,
-        })
-        if (addRes.error) {
-          toast.error(addRes.error)
-          return
-        }
-      }
-
-      // Refresh bindings after adds/removes.
-      bindingsRes = await apiClient.get<
-        Array<{ id: string; scopeType: string; scopeId: number; roleClient?: string }>
-      >(`/users/${editUserId}/bindings`)
-      bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
-
-      const existingSelectedIds = selectedClientSubscriptionIds.filter(
-        (id) => !editNewSubscriptionIds.some((n) => String(n) === String(id)),
-      )
-
-      // Update role + org/domain scope for every remaining existing membership.
-      for (const rawSubId of existingSelectedIds) {
-        const targetSubId = Number(rawSubId)
-        const displayRole = resolveDisplayRoleForSub(rawSubId)
-        const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
-        const permissionOverrides = canAssignRoles
-          ? String(rawSubId) === String(clientSubscriptionId)
-            ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
-            : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
-              sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
-          : undefined
-
-        if (!bindings.some((b) => b.scopeType === "subscription" && Number(b.scopeId) === targetSubId)) {
-          const createRes = await apiClient.post(`/users/${editUserId}/bindings`, {
-            roleClient: role,
-            scopeType: "subscription",
-            scopeId: targetSubId,
-          })
-          if (createRes.error) {
-            toast.error(createRes.error || "Failed to add user to subscription")
-            return
-          }
-        }
-
-        if (canAssignRoles) {
+        const memberships = selectedClientSubscriptionIds.map((rawSubId) => {
+          const displayRole = resolveDisplayRoleForSub(rawSubId)
+          const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
+          const permissionOverrides =
+            String(rawSubId) === String(clientSubscriptionId)
+              ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
+              : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
+                sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
           const draft = draftsSnapshot[String(rawSubId)]
           const assignedModuleAccess = buildAssignedModuleAccessForRole(
             displayRole,
@@ -2769,54 +2683,34 @@ export default function GlobalUsersPage() {
             draft?.modulesHydrated === true ||
             Object.keys(draft?.moduleBindings ?? {}).length > 0 ||
             String(rawSubId) === String(clientSubscriptionId)
-          const shouldSendModules =
-            assignedModuleAccess === null || modulesHydrated
-          const roleRes = await apiClient.put(
-            `/subscriptions/${rawSubId}/users/${editUserId}/role`,
-            {
-              role,
-              ...(role !== "client_admin" ? { permissionOverrides: permissionOverrides ?? {} } : {}),
-              ...(shouldSendModules ? { assignedModuleAccess } : {}),
-            },
-          )
-          if (roleRes.error) {
-            toast.error(roleRes.error)
-            return
+          const meta =
+            String(rawSubId) === String(clientSubscriptionId)
+              ? { orgNumericIds: subscriptionOrgNumericIds, domains: subscriptionDomains }
+              : subscriptionScopeMetaRef.current[String(rawSubId)]
+          return {
+            subscriptionId: Number(rawSubId),
+            role,
+            ...(role !== "client_admin" ? { permissionOverrides: permissionOverrides ?? {} } : {}),
+            ...(assignedModuleAccess === null || modulesHydrated
+              ? { includeAssignedModuleAccess: true, assignedModuleAccess }
+              : {}),
+            scopeBindings: buildClientScopeBindingsForSubscription(rawSubId),
+            reconcileOrgIds: meta?.orgNumericIds ?? [],
+            reconcileDomainIds: (meta?.domains ?? [])
+              .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
+              .filter((id): id is number => id != null),
           }
+        })
+        payload.clientAccess = {
+          removedSubscriptionIds: editRemovedSubscriptionIds.map((id) => Number(id)),
+          memberships,
         }
+      }
 
-        const meta =
-          String(rawSubId) === String(clientSubscriptionId)
-            ? { orgNumericIds: subscriptionOrgNumericIds, domains: subscriptionDomains }
-            : subscriptionScopeMetaRef.current[String(rawSubId)]
-        const currentSubOrgIds = new Set(meta?.orgNumericIds ?? [])
-        const currentSubDomainIds = new Set(
-          (meta?.domains ?? [])
-            .map((d) => resolveDomainNumericId(d as Record<string, unknown>))
-            .filter((id): id is number => id != null),
-        )
-        for (const b of bindings.filter((b) => b.scopeType === "organization" || b.scopeType === "domain")) {
-          const shouldRemove =
-            (b.scopeType === "organization" && currentSubOrgIds.has(b.scopeId)) ||
-            (b.scopeType === "domain" && currentSubDomainIds.has(b.scopeId))
-          if (shouldRemove) {
-            await apiClient.delete(`/users/bindings/${b.id}`)
-          }
-        }
-        const scopeBindings = buildClientScopeBindingsForSubscription(rawSubId).filter(
-          (b) => b.scopeType !== "subscription",
-        )
-        for (const binding of scopeBindings) {
-          await apiClient.post(`/users/${editUserId}/bindings`, {
-            roleClient: role,
-            scopeType: binding.scopeType,
-            scopeId: binding.scopeId,
-          })
-        }
-
-        // Refresh after each membership update so subsequent deletes see fresh ids.
-        bindingsRes = await apiClient.get(`/users/${editUserId}/bindings`)
-        bindings = Array.isArray(bindingsRes.data) ? bindingsRes.data : []
+      const manageRes = await apiClient.put(`/users/${editUserId}/manage`, payload)
+      if (manageRes.error) {
+        toast.error(manageRes.error)
+        return
       }
 
       const emailOtpOk = await applyEmailOtpChangeIfNeeded(editUserId)
@@ -2852,9 +2746,7 @@ export default function GlobalUsersPage() {
     clientPhoneNumber,
     clientDesignation,
     buildClientSocialProfilesPayload,
-    buildClientScopeBindings,
     buildClientScopeBindingsForSubscription,
-    addClientUserToSubscription,
     canAssignRoles,
     isClientByRole,
     validateClientOrganizationScope,
@@ -2907,27 +2799,21 @@ export default function GlobalUsersPage() {
       return
     }
     const { firstname, lastname } = parseFullName(internalName)
+    const permissionOverrides = sanitizePermissionOverrides(internalRole, internalPermissionOverrides)
     setIsSavingEdit(true)
     try {
-      const patchRes = await apiClient.patch(`/users/${editUserId}`, {
+      const manageRes = await apiClient.put(`/users/${editUserId}/manage`, {
         firstname,
         lastname,
         email: internalEmail.trim(),
         ...buildPhoneUpdateFields(internalPhoneCountryCode, internalPhoneNumber),
         position: internalPosition.trim() || null,
         ssoOnly: false,
-      })
-      if (patchRes.error) {
-        toast.error(patchRes.error)
-        return
-      }
-      const permissionOverrides = sanitizePermissionOverrides(internalRole, internalPermissionOverrides)
-      const roleRes = await apiClient.put(`/internal/users/${editUserId}/role`, {
         roleInternal,
-        ...(roleInternal !== "internal_super_admin" ? { permissionOverrides } : {}),
+        ...(roleInternal !== "internal_super_admin" ? { internalPermissionOverrides: permissionOverrides } : {}),
       })
-      if (roleRes.error) {
-        toast.error(roleRes.error)
+      if (manageRes.error) {
+        toast.error(manageRes.error)
         return
       }
       toast.success("User updated successfully")
