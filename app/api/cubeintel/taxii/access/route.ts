@@ -21,7 +21,17 @@ export async function GET(request: NextRequest) {
   const isInternal = actorProfile?.userType === "internal"
   const requestedSubscriptionId = parseSubscriptionId(searchParams.get("subscriptionId"))
   const profileSubscriptionId = parseSubscriptionId(profile?.subscriptionId)
-  const subscriptionId = requestedSubscriptionId ?? profileSubscriptionId
+  const boundSubscriptionIds = Array.isArray(actorProfile?.subscriptionIds)
+    ? actorProfile.subscriptionIds
+    : Array.isArray(profile?.subscriptionIds)
+      ? profile.subscriptionIds
+          .map((id: unknown) => parseSubscriptionId(id))
+          .filter((id: number | null): id is number => id != null)
+      : profileSubscriptionId != null
+        ? [profileSubscriptionId]
+        : []
+  const subscriptionId =
+    requestedSubscriptionId ?? profileSubscriptionId ?? boundSubscriptionIds[0] ?? null
 
   if (!subscriptionId) {
     return NextResponse.json({ error: "Valid subscriptionId is required." }, { status: 400 })
@@ -32,7 +42,7 @@ export async function GET(request: NextRequest) {
     if (!granted.has("configure_integrations")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
-  } else if (profileSubscriptionId !== subscriptionId) {
+  } else if (!boundSubscriptionIds.includes(subscriptionId)) {
     return NextResponse.json({ error: "Forbidden. You can only view your own subscription access." }, { status: 403 })
   }
 

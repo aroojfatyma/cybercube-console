@@ -65,6 +65,8 @@ type RequestUserProfile = {
 
 /**
  * Resolve the current user profile from the backend using the bearer token.
+ * Role/permissions are user-level. Active subscription (header/cookie → query)
+ * sets profile.subscriptionId for data, billing, and module-access context.
  */
 export async function getCurrentUserProfile(
   request: NextRequest
@@ -74,7 +76,17 @@ export async function getCurrentUserProfile(
   }
 
   try {
-    const profileRes = await safeFetchWithAuth(request, '/auth/profile', { method: 'GET' }, true)
+    const fromHeader =
+      request.headers.get('x-active-subscription-id') ||
+      request.headers.get('X-Active-Subscription-Id')
+    const fromCookie = request.cookies.get('cybercube_active_subscription_id')?.value
+    const raw = (fromHeader || fromCookie || '').trim()
+    const activeId = raw && /^\d+$/.test(raw) ? Number(raw) : null
+    const endpoint =
+      activeId != null && Number.isInteger(activeId) && activeId >= 1
+        ? `/auth/profile?subscriptionId=${activeId}`
+        : '/auth/profile'
+    const profileRes = await safeFetchWithAuth(request, endpoint, { method: 'GET' }, true)
     if (profileRes.status >= 400 || !profileRes.data || typeof profileRes.data !== 'object') {
       return null
     }

@@ -5,7 +5,10 @@ import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { resolveCubeSightDateRange } from "@/lib/cubesight-timeline"
-import { buildOrganizationScopeKey } from "@/lib/cubex-org-ids"
+import {
+  buildOrganizationScopeKey,
+  getResolvedNumericOrgId,
+} from "@/lib/cubex-org-ids"
 import { useAppDispatch, useAppSelector } from "@/store/hooks"
 import {
   fetchDashboardData,
@@ -47,14 +50,24 @@ export function useDashboardData(): {
   )
 
   // orgKey = comma-separated org_id for drp-be.
-  // Client users with no explicit selection use all orgs from the active subscription list.
-  const orgKey = useMemo(
-    () =>
-      buildOrganizationScopeKey(organizations, selectedOrganizations, {
-        useAllWhenEmpty: !isInternalUser,
-      }),
-    [isInternalUser, organizations, selectedOrganizations],
-  )
+  // Universal rule: all organizations selected (empty header OR every org explicitly selected)
+  // → omit org_id so the API scopes to all accessible orgs.
+  const orgKey = useMemo(() => {
+    if (selectedOrganizations.length === 0) return ""
+
+    const allNumericIds = organizations
+      .map((organization) => getResolvedNumericOrgId(organization))
+      .filter((id): id is number => id != null)
+    if (
+      allNumericIds.length > 0 &&
+      selectedOrganizations.length >= allNumericIds.length &&
+      allNumericIds.every((id) => selectedOrganizations.includes(id))
+    ) {
+      return ""
+    }
+
+    return buildOrganizationScopeKey(organizations, selectedOrganizations)
+  }, [organizations, selectedOrganizations])
 
   const queryKey = useMemo(() => `${orgKey}|${startDate}|${endDate}`, [orgKey, startDate, endDate])
 

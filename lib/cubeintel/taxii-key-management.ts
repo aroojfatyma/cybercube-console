@@ -2,7 +2,7 @@ import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import type { PoolClient } from "pg"
 import pool from "@/lib/db/connection"
-import { getCurrentUserProfile, isAuthenticated } from "@/lib/auth-utils"
+import { isAuthenticated } from "@/lib/auth-utils"
 import { fetchActorProfileFromRequest } from "@/lib/server/actor-profile"
 import { hashTaxiiApiKey } from "@/lib/cubeintel/taxii-auth"
 
@@ -131,43 +131,41 @@ export async function requireTaxiiKeyManager(
     return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
   }
 
+  // User-level RBAC; membership checked via subscriptionIds.
   const actorProfile = await fetchActorProfileFromRequest(request)
-  if (actorProfile?.userType === "internal") {
+  if (!actorProfile) {
+    return NextResponse.json({ error: "Unauthorized. Please authenticate first." }, { status: 401 })
+  }
+
+  if (actorProfile.userType === "internal") {
     if (!actorProfile.internalPermissions.includes("configure_integrations")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
     return null
   }
 
-  const profile = await getCurrentUserProfile(request)
-  const userId = normalizePositiveInteger(profile?.id)
-  if (!userId) {
-    return NextResponse.json({ error: "Forbidden. Unable to resolve current user." }, { status: 403 })
+  if (actorProfile.userType !== "client") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const result = await pool.query<{ exists: boolean }>(
-    `
-      SELECT EXISTS (
-        SELECT 1
-        FROM user_bindings
-        WHERE "userId" = $1
-          AND "scopeType" = 'subscription'
-          AND "scopeId" = $2
-          AND "roleClient" = 'client_admin'
-          AND ("expiresAt" IS NULL OR "expiresAt" > NOW())
-      ) AS exists
-    `,
-    [userId, subscriptionId],
-  )
-
-  if (result.rows[0]?.exists === true) {
-    return null
+  if (!actorProfile.subscriptionIds.includes(subscriptionId)) {
+    return NextResponse.json(
+      { error: "Forbidden. You do not have access to this subscription." },
+      { status: 403 },
+    )
   }
 
-  return NextResponse.json(
-    { error: "Forbidden. TAXII key management requires client admin access for this subscription." },
-    { status: 403 },
-  )
+  if (!actorProfile.clientPermissions.includes("manage_integrations_keys")) {
+    return NextResponse.json(
+      {
+        error:
+          "Forbidden. TAXII key management requires permission to manage integrations and create keys for this subscription.",
+      },
+      { status: 403 },
+    )
+  }
+
+  return null
 }
 
 export async function subscriptionHasTaxiiAccess(subscriptionId: number): Promise<boolean> {

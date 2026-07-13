@@ -357,6 +357,23 @@ export async function safeFetchWithAuth(
   if (authHeader) {
     headers['Authorization'] = authHeader
   }
+
+  // Forward client-selected subscription so backend scopes modules/credits/RBAC.
+  const activeFromHeader =
+    request.headers.get('x-active-subscription-id') ||
+    request.headers.get('X-Active-Subscription-Id')
+  const activeFromCookie = request.cookies.get('cybercube_active_subscription_id')?.value
+  const activeSubId = (activeFromHeader || activeFromCookie || '').trim()
+  if (activeSubId && /^\d+$/.test(activeSubId) && !headers['X-Active-Subscription-Id']) {
+    headers['X-Active-Subscription-Id'] = activeSubId
+  }
+
+  const billingFromHeader =
+    request.headers.get('x-billing-subscription-id') ||
+    request.headers.get('X-Billing-Subscription-Id')
+  if (billingFromHeader?.trim() && !headers['X-Billing-Subscription-Id']) {
+    headers['X-Billing-Subscription-Id'] = billingFromHeader.trim()
+  }
   
   // Add org_id to request body for POST, PUT, PATCH requests
   let body = options.body

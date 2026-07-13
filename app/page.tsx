@@ -417,9 +417,10 @@ function CheckingStatusBadge({
 
 function ProductMetricCard({ card }: { card: ProductCard }) {
   const Icon = card.icon
-  const isLocked = Boolean(card.locked || card.comingSoon)
-  const isDataLoading = !isLocked && card.status === "loading"
-  const isChecking = Boolean(card.accessLoading || isDataLoading)
+  const isAccessLoading = Boolean(card.accessLoading)
+  const isLocked = Boolean((card.locked || card.comingSoon) && !isAccessLoading)
+  const isDataLoading = !isLocked && !isAccessLoading && card.status === "loading"
+  const isChecking = isAccessLoading || isDataLoading
   const showBodySkeleton = isChecking || isLocked
   const cardClassName = cn(
     "landing-product-card group/product relative flex min-h-[292px] overflow-hidden rounded-[1.75rem] border border-white/10 bg-card/85 p-5 text-card-foreground shadow-[0_24px_80px_-56px_rgba(124,92,255,0.75)] backdrop-blur-xl transition duration-300 2xl:p-6",
@@ -444,7 +445,7 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
             </div>
           </div>
           {isChecking || isLocked ? (
-            <CheckingStatusBadge checking={Boolean(card.accessLoading)} />
+            <CheckingStatusBadge checking={isChecking} />
           ) : null}
         </div>
 
@@ -485,17 +486,17 @@ function ProductMetricCard({ card }: { card: ProductCard }) {
           )}
         </div>
       </div>
-      {isLocked ? (
+      {isLocked || isAccessLoading ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center rounded-[1.75rem] bg-background/35 backdrop-blur-[3px]">
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
-            {card.accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+            {isAccessLoading || isChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
           </span>
         </div>
       ) : null}
     </>
   )
 
-  if (isLocked || !card.href) {
+  if (isLocked || isAccessLoading || !card.href) {
     return (
       <div className={cardClassName} aria-disabled="true" aria-busy={isChecking}>
         {content}
@@ -701,10 +702,11 @@ function HeroPanel() {
 
 function AttentionRequiredCard({ card }: { card: AttentionCard }) {
   const Icon = card.icon
-  const isLocked = Boolean(card.locked)
-  const isLoading = card.status === "loading" && !isLocked
-  const isChecking = Boolean(card.accessLoading || isLoading)
-  const showPlaceholder = isLocked || isLoading
+  const isAccessLoading = Boolean(card.accessLoading)
+  const isLocked = Boolean(card.locked && !isAccessLoading)
+  const isLoading = card.status === "loading" && !isLocked && !isAccessLoading
+  const isChecking = isAccessLoading || isLoading
+  const showPlaceholder = isLocked || isChecking
 
   const iconClassName = cn(
     "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-xl",
@@ -732,7 +734,7 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
             <p className="text-xs leading-5 text-muted-foreground">{card.description}</p>
           )}
         </div>
-        {isLoading ? (
+        {isChecking && !isLocked ? (
           <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2" aria-hidden>
             {Array.from({ length: 3 }, (_, index) => (
               <div key={index} className="min-w-0 space-y-1">
@@ -782,13 +784,13 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
       <div
         className={cn(
           "flex flex-1 flex-col",
-          isLocked && !card.accessLoading && "pointer-events-none opacity-60 blur-[3px]",
+          isLocked && "pointer-events-none opacity-60 blur-[3px]",
         )}
       >
         {cardBody}
         {cardFooter}
       </div>
-      {isLocked && !card.accessLoading ? (
+      {isLocked ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
             <Lock className="h-5 w-5" />
@@ -802,7 +804,7 @@ function AttentionRequiredCard({ card }: { card: AttentionCard }) {
     "group relative flex h-full min-h-[148px] flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm transition duration-300 hover:border-primary/30 hover:bg-accent/20",
   )
 
-  if (isLocked) {
+  if (isLocked || isAccessLoading) {
     return (
       <div className={cn(className, "cursor-not-allowed")} aria-disabled="true" aria-busy={isChecking}>
         {content}
@@ -958,6 +960,8 @@ function OperationalGroup({
   locked?: boolean
   accessLoading?: boolean
 }) {
+  const isChecking = Boolean(accessLoading)
+  const isLocked = Boolean(locked && !isChecking)
   return (
     <div
       className={cn(
@@ -973,10 +977,10 @@ function OperationalGroup({
           </span>
           <h3 className="truncate text-base font-semibold text-foreground 2xl:text-lg">{title}</h3>
         </div>
-        {locked ? (
+        {isChecking || isLocked ? (
           <span className="hidden max-w-[132px] shrink-0 items-center gap-1.5 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-flex 2xl:max-w-[190px]">
-            {accessLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
-            {accessLoading ? "Checking" : "Locked"}
+            {isChecking ? <Loader2 className="h-3 w-3 animate-spin" /> : <Lock className="h-3 w-3" />}
+            {isChecking ? "Checking" : "Locked"}
           </span>
         ) : (
           <span className="hidden max-w-[132px] shrink-0 truncate rounded-lg border border-primary/15 bg-primary/10 px-2.5 py-1 text-[11px] leading-tight text-primary sm:inline-block 2xl:max-w-[190px]">
@@ -984,13 +988,13 @@ function OperationalGroup({
           </span>
         )}
       </div>
-      <div className={cn("relative flex flex-1 flex-col", locked && "locked-chart-preview pointer-events-none opacity-70 blur-[3px]")}>
+      <div className={cn("relative flex flex-1 flex-col", isLocked && "locked-chart-preview pointer-events-none opacity-70 blur-[3px]")}>
         {children}
       </div>
-      {locked ? (
+      {isChecking || isLocked ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center rounded-2xl bg-background/35 backdrop-blur-[3px]">
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-[0_18px_40px_-28px_hsl(var(--primary))]">
-            {accessLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+            {isChecking ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
           </span>
         </div>
       ) : null}
@@ -1489,7 +1493,8 @@ function DashboardContent() {
 
   const resolveProductAccess = useCallback(
     (platform: PlatformKey) => ({
-      locked: productAccessLoading || !hasPlatformAccess(allowedByProduct, platform),
+      // While module access is loading, show checking/skeleton — never Locked.
+      locked: !productAccessLoading && !hasPlatformAccess(allowedByProduct, platform),
       accessLoading: productAccessLoading,
     }),
     [allowedByProduct, productAccessLoading],

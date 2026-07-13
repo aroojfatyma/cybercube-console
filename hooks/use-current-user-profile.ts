@@ -39,20 +39,28 @@ export interface CurrentUserProfile {
 
 /**
  * Fetches current user profile from GET /auth/profile.
- * Client users pass the active subscription id so role/permissions match the selected subscription.
+ *
+ * Role/permissions are user-level (not tied to the selected subscription).
+ * `subscriptionId` is the active workspace subscription for data, billing, and
+ * module-access context — updated when the client switches subscriptions.
  */
 export function useCurrentUserProfile() {
   const { isAuthenticated } = useAuth()
   const [profile, setProfile] = useState<CurrentUserProfile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
-    getClientActiveSubscriptionId(),
-  )
 
   useEffect(() => {
     const onChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ subscriptionId?: number | null }>).detail
-      setActiveSubscriptionId(detail?.subscriptionId ?? getClientActiveSubscriptionId())
+      const nextId = detail?.subscriptionId ?? getClientActiveSubscriptionId()
+      setProfile((prev) =>
+        prev == null
+          ? prev
+          : {
+              ...prev,
+              subscriptionId: nextId ?? undefined,
+            },
+      )
     }
     window.addEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
     return () => window.removeEventListener(CLIENT_ACTIVE_SUBSCRIPTION_CHANGED, onChanged)
@@ -67,10 +75,11 @@ export function useCurrentUserProfile() {
 
     setIsLoading(true)
     try {
-      const storedSubId = getClientActiveSubscriptionId()
+      // Pass active subscription for data/billing context only — RBAC stays user-level.
+      const activeId = getClientActiveSubscriptionId()
       const profileEndpoint =
-        storedSubId != null && storedSubId >= 1
-          ? `/auth/profile?subscriptionId=${storedSubId}`
+        activeId != null && activeId >= 1
+          ? `/auth/profile?subscriptionId=${activeId}`
           : "/auth/profile"
       const res = await apiClient.get<CurrentUserProfile>(profileEndpoint, undefined, true)
       if (!res.error && res.data) {
@@ -82,7 +91,7 @@ export function useCurrentUserProfile() {
           ...data,
           id: data.id,
           userType: data.userType,
-          subscriptionId: data.subscriptionId,
+          subscriptionId: data.subscriptionId ?? activeId ?? undefined,
           subscriptionIds: data.subscriptionIds,
         })
       } else {
@@ -97,7 +106,7 @@ export function useCurrentUserProfile() {
 
   useEffect(() => {
     void fetchProfile()
-  }, [fetchProfile, activeSubscriptionId])
+  }, [fetchProfile])
 
   useEffect(() => {
     const onAuthSync = () => {
