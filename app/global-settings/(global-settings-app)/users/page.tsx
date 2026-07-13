@@ -2681,8 +2681,7 @@ export default function GlobalUsersPage() {
           )
           const modulesHydrated =
             draft?.modulesHydrated === true ||
-            Object.keys(draft?.moduleBindings ?? {}).length > 0 ||
-            String(rawSubId) === String(clientSubscriptionId)
+            Object.keys(draft?.moduleBindings ?? {}).length > 0
           const meta =
             String(rawSubId) === String(clientSubscriptionId)
               ? { orgNumericIds: subscriptionOrgNumericIds, domains: subscriptionDomains }
@@ -2691,6 +2690,8 @@ export default function GlobalUsersPage() {
             subscriptionId: Number(rawSubId),
             role,
             ...(role !== "client_admin" ? { permissionOverrides: permissionOverrides ?? {} } : {}),
+            // Only persist modules when access_all clears them (null) or the catalog was loaded.
+            // Do not force-write for the active subscription — that can save [] before modules hydrate.
             ...(assignedModuleAccess === null || modulesHydrated
               ? { includeAssignedModuleAccess: true, assignedModuleAccess }
               : {}),
