@@ -27,7 +27,9 @@ import { toast, useToast } from "@/components/ui/use-toast"
 import { store } from "@/store"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { cn, getAuthToken } from "@/lib/utils"
-import { findOrganizationBySelectedId, matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { findOrganizationBySelectedId, getOrgIdsToFetch, matchesSelectedOrganization } from "@/lib/cubex-org-ids"
+import { infostealerService } from "@/app/cubex/(cubex-app)/leaks/services/infostealer-service"
+import { breachService } from "@/app/cubex/(cubex-app)/leaks/services/breach-service"
 import {
   AlertTriangle,
   Bug,
@@ -90,6 +92,10 @@ const PLATFORM_FREQUENCY_OPTIONS: { value: PlatformScanFrequency; label: string 
   { value: "1m", label: "1m" },
   { value: "1q", label: "1q" },
 ]
+
+const LEAK_SCAN_POLL_INTERVAL_MS = 3000
+const LEAK_SCAN_MAX_POLL_MS = 10 * 60 * 1000
+const LEAK_SCAN_MAX_CONSECUTIVE_ERRORS = 3
 
 function formatScanConfigTooltip(scanConfig: Record<string, string> | undefined): string {
   if (!scanConfig || Object.keys(scanConfig).length === 0) return ""
@@ -961,6 +967,10 @@ export default function IdentifiersPage() {
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
   /** True while refetching the current section (identifiers or VVIP). */
   const [isRefreshingSection, setIsRefreshingSection] = useState(false)
+  const [isInfostealerScanning, setIsInfostealerScanning] = useState(false)
+  const [isBreachScanning, setIsBreachScanning] = useState(false)
+  const [infostealerScanStatus, setInfostealerScanStatus] = useState<string | null>(null)
+  const [breachScanStatus, setBreachScanStatus] = useState<string | null>(null)
   /** True while the main identifiers/VVIP dataset is loading for the current org scope. */
   const [isLoadingIdentifiersData, setIsLoadingIdentifiersData] = useState(true)
   /** Pending delete for confirmation modal: keyword (identifier) or VVIP profile. */
@@ -1137,7 +1147,7 @@ export default function IdentifiersPage() {
     return () => { cancelled = true }
   }, [fetchAllOrgs, isProfileResolved, orgIdsToFetch.join(",")])
 
-  const { canEditIdentifier, canAddVvip, canAddIdentifier } = useCubeXRbac()
+  const { canEditIdentifier, canAddVvip, canAddIdentifier, canRescanLeaks } = useCubeXRbac()
   const canEditIdentifiers = canEditIdentifier
   const canAddKeywords = canAddIdentifier
   const canAddVvipProfile =
@@ -2282,6 +2292,255 @@ export default function IdentifiersPage() {
     return availableOrganizations[0]
   }, [availableOrganizations, organizations, selectedOrganizationId, selectedOrganizations])
 
+  const leakScanOrgIds = useMemo(
+    () => getOrgIdsToFetch(organizations, selectedOrganizations),
+    [organizations, selectedOrganizations],
+  )
+  const infostealerScanOrgId = leakScanOrgIds[0] ?? null
+  const breachScanOrg = useMemo(() => {
+    if (selectedOrganizations.length !== 1) return null
+    return findOrganizationBySelectedId(organizations, selectedOrganizations[0]) ?? null
+  }, [organizations, selectedOrganizations])
+  const breachScanOrgId = breachScanOrg?.id ?? null
+  const canStartInfostealerScan = canRescanLeaks && infostealerScanOrgId != null
+  const canStartBreachScan = canRescanLeaks && breachScanOrgId != null
+
+  const handleInfostealerScan = useCallback(async () => {
+    if (!infostealerScanOrgId || isInfostealerScanning) return
+
+    setIsInfostealerScanning(true)
+    setInfostealerScanStatus("Starting infostealer scan...")
+
+    try {
+      const result = await infostealerService.populateLogs(infostealerScanOrgId)
+      const orgName =
+        organizations.find((org) => org.id === infostealerScanOrgId)?.name || infostealerScanOrgId
+      const jobId = result.jobId
+
+      if (jobId) {
+        toast({ title: "Infostealer scan started", description: "Populating infostealer logs…" })
+        const start = Date.now()
+        let pollResult: "done" | "failed" | "timeout" | "error" = "timeout"
+        let consecutiveErrors = 0
+
+        while (Date.now() - start < LEAK_SCAN_MAX_POLL_MS) {
+          const res = await infostealerService.getPopulateStatus(jobId)
+          const data = res.data as
+            | {
+                status?: string
+                data?: { status?: string }
+                total?: number
+                employees?: number
+                thirdParty?: number
+                customers?: number
+                progress?: number
+              }
+            | undefined
+          const status = data?.status ?? data?.data?.status
+
+          if (data?.progress != null && data.progress >= 0 && data.progress <= 100) {
+            setInfostealerScanStatus(`Populating… ${data.progress}%`)
+          } else if (
+            data &&
+            (data.total != null || data.employees != null || data.thirdParty != null || data.customers != null)
+          ) {
+            const total = data.total
+            const employees = data.employees ?? 0
+            const thirdParty = data.thirdParty ?? 0
+            const customers = data.customers ?? 0
+            setInfostealerScanStatus(
+              total != null
+                ? `Populating… ${total} record${total !== 1 ? "s" : ""} (Employees: ${employees}, Third party: ${thirdParty}, Customers: ${customers})`
+                : `Populating… Employees: ${employees}, Third party: ${thirdParty}, Customers: ${customers}`,
+            )
+          } else {
+            setInfostealerScanStatus("Populating infostealer logs…")
+          }
+
+          if (res.status === 404) {
+            pollResult = "done"
+            break
+          }
+          if (res.error && res.status !== 404) {
+            consecutiveErrors += 1
+            if (consecutiveErrors >= LEAK_SCAN_MAX_CONSECUTIVE_ERRORS) {
+              pollResult = "error"
+              break
+            }
+            await new Promise((resolve) => setTimeout(resolve, LEAK_SCAN_POLL_INTERVAL_MS))
+            continue
+          }
+          consecutiveErrors = 0
+
+          if (status === "finished") {
+            pollResult = "done"
+            break
+          }
+          if (status === "failed") {
+            pollResult = "failed"
+            break
+          }
+          if (status && status !== "running") {
+            pollResult = "done"
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, LEAK_SCAN_POLL_INTERVAL_MS))
+        }
+
+        store.dispatch(clearCacheByPattern({ pattern: "/info-stealer" }))
+        store.dispatch(clearCacheByPattern({ pattern: "/cubex/info-stealer/groups" }))
+
+        if (pollResult === "done") {
+          toast({ title: "Infostealer scan complete", description: `Data updated for ${orgName}.` })
+        } else if (pollResult === "failed") {
+          toast({
+            title: "Infostealer scan failed",
+            description: "Population job failed.",
+            variant: "destructive",
+          })
+        } else if (pollResult === "error") {
+          toast({
+            title: "Infostealer status check failed",
+            description: "Could not verify job status. Data may still be updating.",
+            variant: "destructive",
+          })
+        } else {
+          toast({
+            title: "Infostealer scan taking longer",
+            description: "Data may still be updating in the background.",
+          })
+        }
+      } else {
+        const message =
+          result.message?.replace(
+            new RegExp(`organization ${result.org_id ?? ""}`, "gi"),
+            `organization ${orgName}`,
+          ) ??
+          `Population process started for organization ${orgName}. This may take several minutes.`
+        toast({ title: "Infostealer scan started", description: message })
+      }
+    } catch (error) {
+      console.error("Failed to populate infostealer logs:", error)
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Failed to populate logs",
+        variant: "destructive",
+      })
+    } finally {
+      setIsInfostealerScanning(false)
+      setInfostealerScanStatus(null)
+    }
+  }, [infostealerScanOrgId, isInfostealerScanning, organizations, toast])
+
+  const handleBreachCredentialsScan = useCallback(async () => {
+    if (!breachScanOrgId || isBreachScanning) return
+
+    setIsBreachScanning(true)
+    setBreachScanStatus("Starting sync...")
+
+    try {
+      const result = await breachService.startSync(breachScanOrgId)
+      const jobId = result.jobId
+      const orgLabel = breachScanOrg?.name || breachScanOrgId
+
+      if (!jobId) {
+        toast({
+          title: "Breached credentials scan started",
+          description:
+            result.message ?? `Breach sync started for ${orgLabel}. Records may update shortly.`,
+        })
+        store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+        return
+      }
+
+      toast({
+        title: "Breached credentials scan started",
+        description: `Syncing breached credentials for ${orgLabel}.`,
+      })
+
+      const start = Date.now()
+      let pollResult: "done" | "failed" | "timeout" | "error" = "timeout"
+      let consecutiveErrors = 0
+      let failureMessage: string | null = null
+
+      while (Date.now() - start < LEAK_SCAN_MAX_POLL_MS) {
+        const res = await breachService.getSyncStatus(jobId)
+        const job = res.data?.job
+        const status = String(job?.status ?? "").toLowerCase()
+        const metadata = job?.metadata
+
+        if (metadata?.savedBreaches != null || metadata?.totalBreaches != null) {
+          const saved = metadata.savedBreaches ?? 0
+          const total = metadata.totalBreaches ?? 0
+          setBreachScanStatus(`Syncing... saved ${saved} of ${total} breach records`)
+        } else {
+          setBreachScanStatus("Syncing breached credentials...")
+        }
+
+        if (res.error) {
+          consecutiveErrors += 1
+          if (consecutiveErrors >= LEAK_SCAN_MAX_CONSECUTIVE_ERRORS) {
+            failureMessage = res.error
+            pollResult = "error"
+            break
+          }
+          await new Promise((resolve) => setTimeout(resolve, LEAK_SCAN_POLL_INTERVAL_MS))
+          continue
+        }
+
+        consecutiveErrors = 0
+
+        if (status === "failed" || status === "error" || status === "cancelled") {
+          failureMessage = job?.error ?? "Breach sync failed."
+          pollResult = "failed"
+          break
+        }
+
+        if (status && !["pending", "queued", "running", "processing"].includes(status)) {
+          pollResult = "done"
+          break
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, LEAK_SCAN_POLL_INTERVAL_MS))
+      }
+
+      store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
+
+      if (pollResult === "done") {
+        toast({
+          title: "Breached credentials scan complete",
+          description: `Breached credentials updated for ${orgLabel}.`,
+        })
+      } else if (pollResult === "failed") {
+        toast({
+          title: "Breached credentials scan failed",
+          description: failureMessage ?? "Breach sync failed.",
+          variant: "destructive",
+        })
+      } else if (pollResult === "error") {
+        toast({
+          title: "Breached credentials status check failed",
+          description: failureMessage ?? "Could not verify sync status. Data may still be updating.",
+          variant: "destructive",
+        })
+      } else {
+        toast({
+          title: "Breached credentials scan taking longer",
+          description: "Sync is still running in the background.",
+        })
+      }
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: err instanceof Error ? err.message : "Failed to refresh breached credentials",
+        variant: "destructive",
+      })
+    } finally {
+      setIsBreachScanning(false)
+      setBreachScanStatus(null)
+    }
+  }, [breachScanOrg?.name, breachScanOrgId, isBreachScanning, toast])
+
   const handleGenerateIdentifiers = async () => {
     if (isGeneratingIdentifiers) return
     if (!canAddKeywords) return
@@ -2622,7 +2881,9 @@ export default function IdentifiersPage() {
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle className="text-2xl">{isHostnameQueriesTab ? "Hostname Queries" : activeConfig.label}</CardTitle>
+                <CardTitle className="text-2xl">
+                  {isHostnameQueriesTab ? "Hostname Queries" : isLeaks ? "Leaks" : activeConfig.label}
+                </CardTitle>
                 <p className="text-sm text-muted-foreground">
                   {isHostnameQueriesTab
                     ? "Create and manage hostname discovery queries. Results flow to Workspace → Domain Watch for review."
@@ -2655,7 +2916,41 @@ export default function IdentifiersPage() {
                   </p>
                 ) : null}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {isLeaks && canRescanLeaks && (
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="bg-transparent"
+                      type="button"
+                      disabled={!canStartInfostealerScan || isInfostealerScanning}
+                      onClick={handleInfostealerScan}
+                    >
+                      {isInfostealerScanning ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Scan className="mr-2 h-4 w-4" />
+                      )}
+                      {isInfostealerScanning ? "Scanning…" : "Run Infostealer Scan"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="bg-transparent"
+                      type="button"
+                      disabled={!canStartBreachScan || isBreachScanning}
+                      onClick={handleBreachCredentialsScan}
+                    >
+                      {isBreachScanning ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : (
+                        <Scan className="mr-2 h-4 w-4" />
+                      )}
+                      {isBreachScanning ? "Scanning…" : "Run Breached Credentials Scan"}
+                    </Button>
+                  </>
+                )}
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -2687,6 +2982,17 @@ export default function IdentifiersPage() {
                 )}
               </div>
             </div>
+            {isLeaks && canRescanLeaks && (
+              <p className="text-xs text-muted-foreground" aria-live="polite">
+                {isInfostealerScanning
+                  ? infostealerScanStatus ?? "Running infostealer scan..."
+                  : isBreachScanning
+                    ? breachScanStatus ?? "Running breached credentials scan..."
+                    : !canStartBreachScan
+                      ? "Select exactly one organization to run a breached credentials scan. Infostealer scan uses the first selected organization."
+                      : "Scans sync the latest leak data for the selected organization."}
+              </p>
+            )}
             
             {/* Subsection Tabs */}
             {availableSubsections.length > 0 && (

@@ -25,9 +25,9 @@ import { useCurrentUserProfile } from "@/hooks/use-current-user-profile"
 import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
-import { findOrganizationBySelectedId, getOrgIdsToFetch } from "@/lib/cubex-org-ids"
+import { getOrgIdsToFetch } from "@/lib/cubex-org-ids"
 import { cn } from "@/lib/utils"
-import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, RefreshCw, Calendar } from "lucide-react"
+import { Copy, Download, Eye, EyeOff, FileJson, X, Loader2, ChevronLeft, ChevronRight, Check, ArrowUp, ArrowDown, ArrowUpDown, Calendar } from "lucide-react"
 import { SearchableFilterSelect } from "@/components/searchable-filter-select"
 import { breachService } from "../services/breach-service"
 import { BreachRecord } from "@/types/leaks"
@@ -52,9 +52,6 @@ const reverseStatusMap: Record<BreachRecord["status"], string> = {
 }
 
 const statusOptions = ["All Status", "New", "Under Review", "False Positive", "Resolved"]
-const POLL_INTERVAL_MS = 3000
-const MAX_POLL_MS = 10 * 60 * 1000
-const MAX_CONSECUTIVE_ERRORS = 3
 const BREACH_EXPORT_SORT_FIELDS: Record<"Breach ID" | "Email" | "Source" | "Status", string> = {
   "Breach ID": "breachId",
   Email: "email",
@@ -201,8 +198,7 @@ export default function BreachedCredentialsPage() {
   const { selectedOrganizations } = useThreatHubUI()
   const { organizations } = useOrganizations()
   const { isInternalUser, isLoading: isProfileLoading } = useCurrentUserProfile()
-  const { canRescanLeaks, canChangeLeakStatus } = useCubeXRbac()
-  const canRefreshBreaches = canRescanLeaks
+  const { canChangeLeakStatus } = useCubeXRbac()
   const useAllOrgReadMode = selectedOrganizations.length === 0 && isInternalUser
   
   // When none selected (header "All organizations"): fetch all orgs. Otherwise use selected.
@@ -223,15 +219,6 @@ export default function BreachedCredentialsPage() {
       .map((organization) => organization.id)
       .filter((organizationId): organizationId is string => Boolean(organizationId))
   }, [isInternalUser, isProfileLoading, organizations, selectedOrganizations])
-  const selectedRefreshOrg = useMemo(() => {
-    if (selectedOrganizations.length !== 1) {
-      return null
-    }
-    return findOrganizationBySelectedId(organizations, selectedOrganizations[0]) ?? null
-  }, [organizations, selectedOrganizations])
-  const refreshOrgId = selectedRefreshOrg?.id ?? null
-  const refreshOrgName = selectedRefreshOrg?.name ?? refreshOrgId
-  const canStartRefresh = canRefreshBreaches && refreshOrgId != null
 
   // State for data
   const [breachRecords, setBreachRecords] = useState<BreachRecord[]>([])
@@ -280,8 +267,6 @@ export default function BreachedCredentialsPage() {
   const [drawerPasswordVisible, setDrawerPasswordVisible] = useState(false)
   const [jsonCopied, setJsonCopied] = useState(false)
   const [updatingStatusIds, setUpdatingStatusIds] = useState<Record<string, boolean>>({})
-  const [isRefreshing, setIsRefreshing] = useState(false)
-  const [refreshStatusText, setRefreshStatusText] = useState<string | null>(null)
   const [isExportDialogOpen, setIsExportDialogOpen] = useState(false)
   const [isExporting, setIsExporting] = useState(false)
   const [exportScope, setExportScope] = useState<LeakExportScope>("current_view")
@@ -949,132 +934,6 @@ export default function BreachedCredentialsPage() {
     )
   }
 
-  const handleRefresh = useCallback(async () => {
-    if (!refreshOrgId || isRefreshing) {
-      return
-    }
-
-    setIsRefreshing(true)
-    setRefreshStatusText("Starting sync...")
-
-    try {
-      const result = await breachService.startSync(refreshOrgId)
-      const jobId = result.jobId
-      const orgLabel = refreshOrgName || refreshOrgId
-
-      if (!jobId) {
-        toast({
-          title: "Refresh started",
-          description:
-            result.message ?? `Breach sync started for ${orgLabel}. Records may update shortly.`,
-        })
-        setRefreshStatusText("Refreshing records...")
-        store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
-        await Promise.all([fetchBreaches(), fetchFilterSources()])
-        return
-      }
-
-      toast({
-        title: "Refresh started",
-        description: `Syncing breached credentials for ${orgLabel}.`,
-      })
-
-      const start = Date.now()
-      let pollResult: "done" | "failed" | "timeout" | "error" = "timeout"
-      let consecutiveErrors = 0
-      let failureMessage: string | null = null
-
-      while (Date.now() - start < MAX_POLL_MS) {
-        const res = await breachService.getSyncStatus(jobId)
-        const job = res.data?.job
-        const status = String(job?.status ?? "").toLowerCase()
-        const metadata = job?.metadata
-
-        if (metadata?.savedBreaches != null || metadata?.totalBreaches != null) {
-          const saved = metadata.savedBreaches ?? 0
-          const total = metadata.totalBreaches ?? 0
-          setRefreshStatusText(`Syncing... saved ${saved} of ${total} breach records`)
-        } else {
-          setRefreshStatusText("Syncing breached credentials...")
-        }
-
-        if (res.error) {
-          consecutiveErrors += 1
-          if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-            failureMessage = res.error
-            pollResult = "error"
-            break
-          }
-          await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
-          continue
-        }
-
-        consecutiveErrors = 0
-
-        if (status === "failed" || status === "error" || status === "cancelled") {
-          failureMessage = job?.error ?? "Breach sync failed."
-          pollResult = "failed"
-          break
-        }
-
-        if (status && !["pending", "queued", "running", "processing"].includes(status)) {
-          pollResult = "done"
-          break
-        }
-
-        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
-      }
-
-      store.dispatch(clearCacheByPattern({ pattern: "/breaches" }))
-
-      if (pollResult === "done") {
-        setRefreshStatusText("Refreshing records...")
-        await Promise.all([fetchBreaches(), fetchFilterSources()])
-        toast({
-          title: "Refresh complete",
-          description: `Breached credentials updated for ${orgLabel}.`,
-        })
-      } else if (pollResult === "failed") {
-        toast({
-          title: "Refresh failed",
-          description: failureMessage ?? "Breach sync failed.",
-          variant: "destructive",
-        })
-      } else if (pollResult === "error") {
-        toast({
-          title: "Refresh status check failed",
-          description: failureMessage ?? "Could not verify sync status. Refreshing records anyway.",
-          variant: "destructive",
-        })
-        setRefreshStatusText("Refreshing records...")
-        await Promise.all([fetchBreaches(), fetchFilterSources()])
-      } else {
-        toast({
-          title: "Refresh taking longer",
-          description: "Sync is still running. Refreshing current records.",
-        })
-        setRefreshStatusText("Refreshing records...")
-        await Promise.all([fetchBreaches(), fetchFilterSources()])
-      }
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err instanceof Error ? err.message : "Failed to refresh breached credentials",
-        variant: "destructive",
-      })
-    } finally {
-      setIsRefreshing(false)
-      setRefreshStatusText(null)
-    }
-  }, [
-    fetchBreaches,
-    fetchFilterSources,
-    isRefreshing,
-    refreshOrgId,
-    refreshOrgName,
-    toast,
-  ])
-
   return (
     <div className="space-y-6">
       <div className="space-y-3">
@@ -1084,23 +943,6 @@ export default function BreachedCredentialsPage() {
             <p className="text-sm text-muted-foreground">Monitor and manage credential breaches.</p>
           </div>
           <div className="flex gap-2">
-            {canRefreshBreaches && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="bg-transparent"
-                type="button"
-                disabled={!canStartRefresh || isRefreshing}
-                onClick={handleRefresh}
-              >
-                {isRefreshing ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="mr-2 h-4 w-4" />
-                )}
-                {isRefreshing ? "Syncing..." : "Refresh"}
-              </Button>
-            )}
             <Button
               size="sm"
               variant="outline"
@@ -1112,15 +954,6 @@ export default function BreachedCredentialsPage() {
             </Button>
           </div>
         </div>
-        {canRefreshBreaches && (
-          <p className="text-xs text-muted-foreground">
-            {isRefreshing
-              ? refreshStatusText ?? "Syncing breached credentials..."
-              : !canStartRefresh
-              ? "Select exactly one organization to refresh breached credentials."
-              : "Refresh syncs the latest breached-credential data for the selected organization."}
-          </p>
-        )}
         <CubeXLeaksTabs />
       </div>
       <LeaksExportDialog
