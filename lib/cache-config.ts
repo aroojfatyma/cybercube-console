@@ -57,7 +57,7 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   '/cs-executives': CacheType.MEDIUM,
   '/cs-social-media-profiles': CacheType.MEDIUM,
   
-  // User data - long cache (rarely changes)
+  // User data - list can be long-cached; detail/bindings must stay fresh after role/permission edits
   '/users': CacheType.LONG,
   '/users/me': CacheType.LONG,
   
@@ -119,6 +119,10 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
   }
   // Subscription module access drives product gates — never cache; empty [] locks the home page.
   if (endpoint.includes('/auth/me/module-access') || endpoint.includes('/me/module-access')) {
+    return CacheType.NO_CACHE
+  }
+  // Single-user detail + bindings must reflect permission/role edits immediately.
+  if (/\/users\/\d+(\/bindings)?$/.test(endpoint) || /\/api\/users\/\d+(\/bindings)?$/.test(endpoint)) {
     return CacheType.NO_CACHE
   }
 
