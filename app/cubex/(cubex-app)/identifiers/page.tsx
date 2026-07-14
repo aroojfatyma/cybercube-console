@@ -83,6 +83,16 @@ const SCAN_PLATFORMS = [
   { id: "threads", label: "Threads" },
 ] as const
 
+const SENTIMENT_SCAN_PLATFORMS = [
+  { id: "x", label: "X" },
+  { id: "facebook", label: "Facebook" },
+  { id: "instagram", label: "Instagram" },
+  { id: "tiktok", label: "TikTok" },
+] as const
+
+const SENTIMENT_FUTURE_SCAN_PLATFORMS = [{ id: "reddit", label: "Reddit" }] as const
+const SENTIMENT_SCAN_PLATFORM_IDS = new Set(SENTIMENT_SCAN_PLATFORMS.map((platform) => platform.id))
+
 const PLATFORM_FREQUENCY_OPTIONS: { value: PlatformScanFrequency; label: string }[] = [
   { value: "1h", label: "1h" },
   { value: "4h", label: "4h" },
@@ -106,6 +116,16 @@ function formatScanConfigTooltip(scanConfig: Record<string, string> | undefined)
       return `${platform?.label ?? id}: ${value}`
     })
   return parts.join(" · ")
+}
+
+function sanitizeSentimentScanConfig(scanConfig: Record<string, string> | undefined): Record<string, string> {
+  if (!scanConfig) return {}
+  return Object.fromEntries(
+    Object.entries(scanConfig).filter((entry): entry is [string, string] => {
+      const [platformId, frequency] = entry
+      return SENTIMENT_SCAN_PLATFORM_IDS.has(platformId) && typeof frequency === "string" && frequency.trim().length > 0
+    }),
+  )
 }
 
 type KeywordStatus = "Active" | "Inactive" | "Under Review"
@@ -962,6 +982,7 @@ export default function IdentifiersPage() {
   const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
   const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
   const [isSavingScanConfig, setIsSavingScanConfig] = useState(false)
+  const [scanningSentimentKeywordId, setScanningSentimentKeywordId] = useState<string | null>(null)
   const [isGeneratingIdentifiers, setIsGeneratingIdentifiers] = useState(false)
   /** Per-section (incident type) active/paused override; used by the top-right toggle. */
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
@@ -1208,6 +1229,7 @@ export default function IdentifiersPage() {
         : keywordCredits.hasCredits || keywordCredits.creditSummary?.unlimited === true
       : hasSentimentKeywordPoolForClient)
   const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
+  const scanConfigPlatforms = isSentimentAnalysis ? SENTIMENT_SCAN_PLATFORMS : SCAN_PLATFORMS
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
   const isDomainWatchKeywordsTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Keywords"
@@ -2105,7 +2127,8 @@ export default function IdentifiersPage() {
     if (type === "keyword") {
       const keywordList = keywordStore[activeType] ?? []
       const entry = keywordList.find((e) => e.id === id)
-      setScanConfigForm(entry?.scanConfig ? { ...entry.scanConfig } : {})
+      const nextConfig = isSentimentAnalysis ? sanitizeSentimentScanConfig(entry?.scanConfig) : { ...(entry?.scanConfig ?? {}) }
+      setScanConfigForm(nextConfig)
     } else {
       const profile = vvipProfiles.find((p) => p.id === id)
       setScanConfigForm(profile?.scanConfig ? { ...profile.scanConfig } : {})
@@ -2116,12 +2139,16 @@ export default function IdentifiersPage() {
   const saveScanConfig = async () => {
     if (!scanConfigTarget) return
     setIsSavingScanConfig(true)
-    const payload = Object.fromEntries(
+    const rawPayload = Object.fromEntries(
       Object.entries(scanConfigForm).filter(([, v]) => v != null && v !== "")
     ) as Record<string, string>
+    const payload =
+      scanConfigTarget.type === "keyword" && isSentimentAnalysis
+        ? sanitizeSentimentScanConfig(rawPayload)
+        : rawPayload
     try {
       if (scanConfigTarget.type === "keyword") {
-        const res = await apiClient.patch<{ identifier?: KeywordEntry }>(
+        const res = await apiClient.patch<{ identifier?: KeywordEntry; sentimentScan?: { status?: string } }>(
           `/cubex/identifiers/${scanConfigTarget.id}`,
           { platformConfig: payload }
         )
@@ -2152,9 +2179,41 @@ export default function IdentifiersPage() {
       }
       setScanConfigModalOpen(false)
       setScanConfigTarget(null)
-      toast({ title: "Scan configuration saved", description: "Platform scan frequencies updated for this record." })
+      toast({
+        title: "Scan configuration saved",
+        description:
+          scanConfigTarget.type === "keyword" && isSentimentAnalysis
+            ? "Sentiment scan schedule was updated and queued."
+            : "Platform scan frequencies updated for this record.",
+      })
     } finally {
       setIsSavingScanConfig(false)
+    }
+  }
+
+  const runSentimentScan = async (entry: KeywordEntry) => {
+    if (scanningSentimentKeywordId) return
+    setScanningSentimentKeywordId(entry.id)
+    try {
+      const res = await apiClient.post<{ status?: string; scanRunId?: string; created?: number; duplicates?: number; failed?: number }>(
+        "/social-media/sentiment-posts/scan",
+        { identifierId: entry.id },
+        undefined,
+        true,
+      )
+      if (res.error) {
+        toast({ title: "Sentiment scan failed", description: getApiError(res), variant: "destructive" })
+        return
+      }
+
+      const data = res.data
+      const summary =
+        data && typeof data.created === "number"
+          ? `${data.created} created, ${data.duplicates ?? 0} duplicates, ${data.failed ?? 0} failed.`
+          : "Sentiment scan was queued for the last 30 days."
+      toast({ title: "Sentiment scan started", description: summary })
+    } finally {
+      setScanningSentimentKeywordId(null)
     }
   }
 
@@ -3911,6 +3970,27 @@ export default function IdentifiersPage() {
                                           <TooltipContent>Approve</TooltipContent>
                                         </Tooltip>
                                       )}
+                                      {isSentimentAnalysis && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button
+                                              size="icon"
+                                              variant="ghost"
+                                              className="h-7 w-7 p-0 text-purple-600 hover:bg-transparent hover:text-purple-800 dark:text-purple-400 dark:hover:bg-transparent dark:hover:text-purple-200"
+                                              onClick={() => void runSentimentScan(entry)}
+                                              disabled={scanningSentimentKeywordId !== null}
+                                              aria-label="Run sentiment scan"
+                                            >
+                                              {scanningSentimentKeywordId === entry.id ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                              ) : (
+                                                <Scan className="h-4 w-4" />
+                                              )}
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent>Run Sentiment Scan</TooltipContent>
+                                        </Tooltip>
+                                      )}
                                       <Tooltip>
                                         <TooltipTrigger asChild>
                                           <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => openKeywordModal(entry)} aria-label="Edit">
@@ -4846,7 +4926,7 @@ export default function IdentifiersPage() {
             Set how often to scan each platform for this record. Intervals: 1h, 4h, 12h, 1d, 1w, 1m, 1q.
           </p>
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
-            {SCAN_PLATFORMS.map((platform) => (
+            {scanConfigPlatforms.map((platform) => (
               <div key={platform.id} className="flex items-center justify-between gap-4 rounded-lg border border-border/70 px-3 py-2">
                 <span className="text-sm font-medium">{platform.label}</span>
                 <Select
@@ -4868,6 +4948,21 @@ export default function IdentifiersPage() {
                 </Select>
               </div>
             ))}
+            {isSentimentAnalysis &&
+              SENTIMENT_FUTURE_SCAN_PLATFORMS.map((platform) => (
+                <div
+                  key={platform.id}
+                  className="flex items-center justify-between gap-4 rounded-lg border border-dashed border-border/70 px-3 py-2 opacity-60"
+                >
+                  <div>
+                    <span className="text-sm font-medium">{platform.label}</span>
+                    <p className="text-[11px] text-muted-foreground">Future support</p>
+                  </div>
+                  <Button size="sm" variant="outline" className="pointer-events-none bg-transparent" disabled>
+                    Disabled
+                  </Button>
+                </div>
+              ))}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setScanConfigModalOpen(false)}>

@@ -69,6 +69,11 @@ type SentimentPost = {
   fullPostContent: string
   sourceUrl: string
   dateOfCreation: string
+  provider: string
+  providerPostId: string
+  authorName: string
+  authorUsername: string
+  authorProfileUrl: string
 }
 
 type ApiListResponse<T> = {
@@ -172,6 +177,10 @@ function buildDateRange(startDate: string, endDate: string): string[] {
   return dates
 }
 
+function getAuthorDisplayName(post: Pick<SentimentPost, "authorName" | "authorUsername">): string {
+  return post.authorName || post.authorUsername || "-"
+}
+
 function normalizeSentimentPost(item: any, organizationLookup: Record<string, string>): SentimentPost {
   const orgId = String(item?.org_id ?? item?.organization?.org_id ?? "")
   const organizationName =
@@ -195,6 +204,11 @@ function normalizeSentimentPost(item: any, organizationLookup: Record<string, st
     fullPostContent: String(item?.fullPostContent ?? item?.full_post_content ?? ""),
     sourceUrl: String(item?.sourceUrl ?? item?.source_url ?? ""),
     dateOfCreation: String(item?.dateOfCreation ?? item?.date_of_creation ?? item?.createdAt ?? ""),
+    provider: String(item?.provider ?? ""),
+    providerPostId: String(item?.providerPostId ?? item?.provider_post_id ?? ""),
+    authorName: String(item?.authorName ?? item?.author_name ?? ""),
+    authorUsername: String(item?.authorUsername ?? item?.author_username ?? ""),
+    authorProfileUrl: String(item?.authorProfileUrl ?? item?.author_profile_url ?? ""),
   }
 }
 
@@ -1549,6 +1563,7 @@ export default function SentimentAnalysisPage() {
                 <TableRow>
                   <TableHead>Post ID</TableHead>
                   <TableHead>Platform</TableHead>
+                  <TableHead>User</TableHead>
                   <TableHead>Organization</TableHead>
                   <TableHead>Keyword</TableHead>
                   <TableHead>Sentiment</TableHead>
@@ -1562,7 +1577,7 @@ export default function SentimentAnalysisPage() {
               <TableBody>
                 {isLoading ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                    <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
                       <Loader2 className="mx-auto mb-2 h-4 w-4 animate-spin" />
                       Loading sentiment posts...
                     </TableCell>
@@ -1570,7 +1585,7 @@ export default function SentimentAnalysisPage() {
                 ) : null}
                 {!isLoading && posts.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={10} className="py-10 text-center text-muted-foreground">
+                    <TableCell colSpan={11} className="py-10 text-center text-muted-foreground">
                       No sentiment posts found for current filters.
                     </TableCell>
                   </TableRow>
@@ -1580,6 +1595,28 @@ export default function SentimentAnalysisPage() {
                     <TableRow key={post.id} className="hover:bg-muted/30">
                       <TableCell className="font-medium text-foreground">{post.postId}</TableCell>
                       <TableCell>{formatEnumLabel(post.platform)}</TableCell>
+                      <TableCell className="max-w-[180px]">
+                        {post.authorProfileUrl ? (
+                          <a
+                            href={post.authorProfileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block truncate text-primary underline-offset-2 hover:underline"
+                            title={getAuthorDisplayName(post)}
+                          >
+                            {getAuthorDisplayName(post)}
+                          </a>
+                        ) : (
+                          <span className="block truncate" title={getAuthorDisplayName(post)}>
+                            {getAuthorDisplayName(post)}
+                          </span>
+                        )}
+                        {post.authorUsername && post.authorUsername !== getAuthorDisplayName(post) ? (
+                          <span className="block truncate text-xs text-muted-foreground" title={post.authorUsername}>
+                            {post.authorUsername}
+                          </span>
+                        ) : null}
+                      </TableCell>
                       <TableCell>{post.organization}</TableCell>
                       <TableCell>{post.keyword || "-"}</TableCell>
                       <TableCell>
@@ -2082,6 +2119,26 @@ export default function SentimentAnalysisPage() {
                   <p className="mt-2 text-sm font-semibold text-foreground">{formatEnumLabel(selectedPost.platform)}</p>
                 </div>
                 <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
+                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">User</p>
+                  {selectedPost.authorProfileUrl ? (
+                    <a
+                      href={selectedPost.authorProfileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-2 block truncate text-sm font-semibold text-primary underline-offset-2 hover:underline"
+                    >
+                      {getAuthorDisplayName(selectedPost)}
+                    </a>
+                  ) : (
+                    <p className="mt-2 truncate text-sm font-semibold text-foreground">
+                      {getAuthorDisplayName(selectedPost)}
+                    </p>
+                  )}
+                  {selectedPost.authorUsername && selectedPost.authorUsername !== getAuthorDisplayName(selectedPost) ? (
+                    <p className="mt-1 truncate text-xs text-muted-foreground">{selectedPost.authorUsername}</p>
+                  ) : null}
+                </div>
+                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                   <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Organization</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">{selectedPost.organization}</p>
                 </div>
@@ -2100,6 +2157,14 @@ export default function SentimentAnalysisPage() {
                 <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                   <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Date of Creation</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">{formatDateOnly(selectedPost.dateOfCreation)}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
+                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider</p>
+                  <p className="mt-2 text-sm font-semibold text-foreground">{selectedPost.provider || "-"}</p>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
+                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider Post ID</p>
+                  <p className="mt-2 truncate text-sm font-semibold text-foreground">{selectedPost.providerPostId || "-"}</p>
                 </div>
               </div>
 
