@@ -306,6 +306,7 @@ interface SubscriptionMembership {
   scopeId: number
   role?: string | null
   roleClient?: string | null
+  subscriptionName?: string | null
 }
 
 interface User {
@@ -582,6 +583,7 @@ export default function GlobalUsersPage() {
                 scopeId: Number(m.scopeId),
                 role: m.role ?? null,
                 roleClient: m.roleClient ?? null,
+                subscriptionName: m.subscriptionName ?? null,
               }))
             : user.scopeId != null
               ? [{ scopeId: Number(user.scopeId), role: user.role ?? null }]

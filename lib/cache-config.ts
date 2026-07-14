@@ -57,9 +57,10 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   '/cs-executives': CacheType.MEDIUM,
   '/cs-social-media-profiles': CacheType.MEDIUM,
   
-  // User data - list can be long-cached; detail/bindings must stay fresh after role/permission edits
-  '/users': CacheType.LONG,
-  '/users/me': CacheType.LONG,
+  // User data - list/detail must stay fresh after role/subscription membership edits
+  '/users': CacheType.NO_CACHE,
+  '/users/me': CacheType.NO_CACHE,
+  '/users/list': CacheType.NO_CACHE,
   
   // Settings - very long cache (rarely changes)
   '/settings': CacheType.VERY_LONG,
@@ -115,6 +116,10 @@ export function getCacheTypeForEndpoint(endpoint: string): CacheType {
   }
   // Profile drives RBAC nav gates — must never be shared across users (proxied as /api/proxy/auth/profile).
   if (endpoint.includes('/auth/profile')) {
+    return CacheType.NO_CACHE
+  }
+  // Users list must reflect all subscription memberships immediately.
+  if (endpoint.includes('/users/list')) {
     return CacheType.NO_CACHE
   }
   // Subscription module access drives product gates — never cache; empty [] locks the home page.

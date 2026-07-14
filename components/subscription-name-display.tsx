@@ -69,7 +69,7 @@ export function SubscriptionNamesDisplay({
 type UserSubscriptionSource = {
   scopeId?: number | null
   subscription?: string
-  subscriptionMemberships?: Array<{ scopeId: number }>
+  subscriptionMemberships?: Array<{ scopeId: number; subscriptionName?: string | null }>
 }
 
 export function UserSubscriptionNamesDisplay({
@@ -102,10 +102,18 @@ export function UserSubscriptionNamesDisplay({
     return <span className={className}>{fallback}</span>
   }
 
+  // Prefer API-provided membership names, then fall back to the local subscriptions catalog.
+  const catalog: SubscriptionNameSource[] = [
+    ...memberships
+      .filter((m) => typeof m.subscriptionName === "string" && m.subscriptionName.trim().length > 0)
+      .map((m) => ({ id: m.scopeId, name: m.subscriptionName!.trim() })),
+    ...subscriptions,
+  ]
+
   return (
     <SubscriptionNamesDisplay
       scopeIds={scopeIds}
-      subscriptions={subscriptions}
+      subscriptions={catalog}
       className={className}
       emptyLabel={emptyLabel}
     />
