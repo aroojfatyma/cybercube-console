@@ -14,22 +14,10 @@ export type SubscriptionNameSource = {
 function resolveSubscriptionName(
   sub: SubscriptionNameSource | undefined,
   scopeId: string | number,
-  catalogEmpty: boolean,
 ): { loading: boolean; name: string } {
   const raw = sub?.name || sub?.subscriptionName || ""
   const numericId = Number(scopeId)
   const id = Number.isFinite(numericId) ? numericId : undefined
-  if (!sub) {
-    // Catalog still loading — keep skeleton. Once loaded, show a fallback so
-    // multi-membership rows stay visible even if one id is missing from the list.
-    if (catalogEmpty) {
-      return { loading: true, name: "" }
-    }
-    if (id != null && Number.isInteger(id) && id >= 1) {
-      return { loading: false, name: `Subscription #${id}` }
-    }
-    return { loading: false, name: "Unnamed Subscription" }
-  }
   if (isPlaceholderSubscriptionName(raw, id)) {
     return { loading: true, name: "" }
   }
@@ -53,10 +41,9 @@ export function SubscriptionNamesDisplay({
     return <span className={className}>{emptyLabel}</span>
   }
 
-  const catalogEmpty = subscriptions.length === 0
   const items = scopeIds.map((scopeId) => {
     const sub = subscriptions.find((s) => String(s.id) === String(scopeId))
-    return resolveSubscriptionName(sub, scopeId, catalogEmpty)
+    return resolveSubscriptionName(sub, scopeId)
   })
 
   if (items.every((item) => item.loading)) {
