@@ -5,6 +5,8 @@ const PERSIST_ORGANIZATIONS_KEY = "persist:organizations"
 const EASM_SELECTED_ORG_KEY = "easm.selectedOrganization"
 const LEGACY_SELECTED_ORG_ID_KEY = "selected_org_id"
 const LEGACY_PERSISTED_ORG_KEY = "persisted_organization"
+/** Legacy CubeX/CubeSight org dump — must not survive a subscription switch. */
+const CYBERCUBE_ORGANIZATIONS_KEY = "cybercube_organizations"
 
 /** Forwarded on every API request so backend scopes modules/credits/RBAC. */
 export const ACTIVE_SUBSCRIPTION_ID_HEADER = "X-Active-Subscription-Id"
@@ -17,6 +19,7 @@ function clearClientSubscriptionScopedStorage(): void {
     window.localStorage.removeItem(EASM_SELECTED_ORG_KEY)
     window.localStorage.removeItem(LEGACY_SELECTED_ORG_ID_KEY)
     window.localStorage.removeItem(LEGACY_PERSISTED_ORG_KEY)
+    window.localStorage.removeItem(CYBERCUBE_ORGANIZATIONS_KEY)
   } catch {
     // Ignore storage errors
   }

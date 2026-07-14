@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils"
 import { subscriptionProductCatalog } from "@/lib/subscription-product-catalog"
 import { ShieldCheck, Loader2 } from "lucide-react"
 import { apiClient } from "@/lib/api-client"
-import { extractDomainsFromRawData } from "@/lib/api-utils"
+import { extractHostnameListFromOrganization } from "@/lib/global-settings-organization-domains"
 import {
   getCubeVisionCollectionSelector,
   type CubeVisionCollectionSelectorItem,
@@ -225,6 +225,29 @@ export function SubscriptionWizard({
     fetchOrganizations()
   }, [])
 
+  // Backfill domains for linked orgs that were added without hostnames (e.g. domains-table-only fetch).
+  useEffect(() => {
+    if (availableOrganizations.length === 0 || orgs.length === 0) return
+    const needsBackfill = orgs.some((o) => o.domains.length === 0)
+    if (!needsBackfill) return
+
+    setOrgs((prev) => {
+      let changed = false
+      const next = prev.map((entry) => {
+        if (entry.domains.length > 0) return entry
+        const match = availableOrganizations.find(
+          (o) =>
+            String(o.id ?? o.organization_id ?? o.org_id ?? "") === entry.id,
+        )
+        const domains = extractHostnameListFromOrganization(match)
+        if (domains.length === 0) return entry
+        changed = true
+        return { ...entry, domains }
+      })
+      return changed ? next : prev
+    })
+  }, [availableOrganizations, orgs])
+
   useEffect(() => {
     let cancelled = false
 
@@ -403,15 +426,26 @@ export function SubscriptionWizard({
     ],
   )
 
-  const handleAddOrg = async (orgId?: number, orgName?: string, orgRawData?: any) => {
+  const handleAddOrg = async (orgId?: number, orgName?: string, organization?: unknown) => {
     if (!orgId || !orgName) return
     const isAlreadyAdded = orgs.some((org) => org.id === orgId.toString() || org.name === orgName)
     if (isAlreadyAdded) {
       toast.warning("Organization already added")
       return
     }
-    let domains: string[] = []
-    if (orgRawData) domains = extractDomainsFromRawData(orgRawData)
+    // Prefer domains from the selected org payload (list merges legacy domain + domains table).
+    // GET /organizations/:id/domains only returns domains-table rows and can be empty for legacy orgs.
+    let domains = extractHostnameListFromOrganization(organization)
+    if (domains.length === 0) {
+      try {
+        const orgResponse = await apiClient.get(`/organizations/${orgId}`)
+        if (!orgResponse.error && orgResponse.data) {
+          domains = extractHostnameListFromOrganization(orgResponse.data)
+        }
+      } catch (err: any) {
+        console.error("Failed to fetch organization:", err)
+      }
+    }
     if (domains.length === 0) {
       try {
         const response = await apiClient.get(`/organizations/${orgId}/domains`)
@@ -591,7 +625,7 @@ export function SubscriptionWizard({
                           if (org) {
                             const oid = org.id || org.organization_id || org.org_id
                             const oname = org.brandName || org.brand_name || org.name
-                            if (oid && oname) await handleAddOrg(Number(oid), oname, org.rawData)
+                            if (oid && oname) await handleAddOrg(Number(oid), oname, org)
                           }
                         }}
                         organizations={availableOrganizations.map((o) => ({

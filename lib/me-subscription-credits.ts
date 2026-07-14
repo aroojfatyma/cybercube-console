@@ -133,29 +133,22 @@ export async function fetchCreditSummaryFromMeSubscriptions(
   creditTypeSnake: string,
   platform?: "DRP" | "EASM",
 ): Promise<CreditRowSummary | null> {
-  const want = creditTypeSnake.trim().toLowerCase()
   const activeId = getClientActiveSubscriptionId()
+  // When an active subscription is selected, never fall through to another
+  // membership — the same org can exist on two subscriptions with different credits.
   if (activeId != null && Number.isInteger(activeId) && activeId >= 1) {
     const direct = await fetchCreditSummaryForSubscription(activeId, creditTypeSnake, platform)
-    if (direct.summary != null) return direct.summary
+    return direct.summary
   }
   const subRes = await apiClient.get<Array<{ id?: number | string }>>("/auth/me/subscriptions")
   if ((subRes as { error?: string }).error) return null
   const subList = subscriptionRowsFromResponse(subRes)
-  const qs = platform != null ? `?platform=${encodeURIComponent(platform)}` : ""
-  for (const sub of subList) {
-    const subId = sub.id != null ? String(sub.id) : ""
-    if (!subId) continue
-    if (activeId != null && String(activeId) === subId) continue
-    const balRes = await apiClient.get<MeSubscriptionCreditBalanceRow[]>(
-      `/subscriptions/${subId}/credits/balances${qs}`,
-    )
-    if ((balRes as { error?: string }).error) continue
-    const balances = balancesFromResponse(balRes)
-    const hit = balances.find((b) => balancesMatchCreditType(b.creditType ?? "", want))
-    if (hit != null) return normalizeSubscriptionCreditRow(hit)
-  }
-  return null
+  // No active selection yet (e.g. single-sub bootstrap): use the only membership if unique.
+  if (subList.length !== 1) return null
+  const onlyId = subList[0]?.id != null ? Number(subList[0].id) : NaN
+  if (!Number.isInteger(onlyId) || onlyId < 1) return null
+  const only = await fetchCreditSummaryForSubscription(onlyId, creditTypeSnake, platform)
+  return only.summary
 }
 
 export type ClientCreditFetchContext = {
@@ -176,6 +169,15 @@ export async function fetchClientActionCreditSummary(
   if (subId != null && Number.isInteger(subId) && subId >= 1) {
     const direct = await fetchCreditSummaryForSubscription(subId, creditTypeSnake, platform)
     if (direct.summary != null) return direct.summary
+
+    // Still in the active subscription: try org-scoped balances for that same sub only.
+    const orgId = context.organizationNumericId
+    if (orgId != null && Number.isInteger(orgId) && orgId >= 1) {
+      const orgResult = await fetchCreditSummaryForOrganization(orgId, creditTypeSnake, platform, subId)
+      if (orgResult.summary != null) return orgResult.summary
+    }
+    // Do not walk other subscriptions — shared orgs must bill the selected workspace.
+    return null
   }
 
   const orgId = context.organizationNumericId
@@ -184,24 +186,7 @@ export async function fetchClientActionCreditSummary(
     if (orgResult.summary != null) return orgResult.summary
   }
 
-  const fromMe = await fetchCreditSummaryFromMeSubscriptions(creditTypeSnake, platform)
-  if (fromMe != null) return fromMe
-
-  if (subId == null || !Number.isInteger(subId) || subId < 1) {
-    const profileQuerySubId = getClientActiveSubscriptionId()
-    const profileRes = await apiClient.get<{ subscriptionId?: number }>(
-      "/auth/profile",
-      profileQuerySubId != null ? { subscriptionId: String(profileQuerySubId) } : undefined,
-      true,
-    )
-    const profileSubId = profileRes.data?.subscriptionId
-    if (profileSubId != null && Number.isInteger(profileSubId) && profileSubId >= 1) {
-      const direct = await fetchCreditSummaryForSubscription(profileSubId, creditTypeSnake, platform)
-      if (direct.summary != null) return direct.summary
-    }
-  }
-
-  return null
+  return fetchCreditSummaryFromMeSubscriptions(creditTypeSnake, platform)
 }
 
 /** Remaining count for UI (unlimited subscriptions show as 0). */

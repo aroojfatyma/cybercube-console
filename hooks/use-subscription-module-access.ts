@@ -78,6 +78,8 @@ export function useSubscriptionModuleAccess(): {
     }
 
     let cancelled = false
+    // Drop prior subscription's modules so we never flash the wrong product access.
+    setRaw(null)
     setLoading(true)
     setErr(null)
     const endpoint =
