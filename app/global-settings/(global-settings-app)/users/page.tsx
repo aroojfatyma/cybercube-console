@@ -553,8 +553,38 @@ export default function GlobalUsersPage() {
         const rawList = extractArrayData(response)
         const byUserId = new Map<number, any>()
         for (const row of rawList) {
-          const uid = row.userId ?? row.id
-          if (uid != null && !byUserId.has(uid)) byUserId.set(uid, row)
+          const uid = Number(row.userId ?? row.id)
+          if (!Number.isInteger(uid) || uid < 1) continue
+          const existing = byUserId.get(uid)
+          if (!existing) {
+            byUserId.set(uid, { ...row })
+            continue
+          }
+          // Defensive: if API ever returns one row per membership, merge them.
+          const existingMemberships = Array.isArray(existing.subscriptionMemberships)
+            ? existing.subscriptionMemberships
+            : existing.scopeId != null
+              ? [{ scopeId: Number(existing.scopeId), role: existing.role ?? null }]
+              : []
+          const rowMemberships = Array.isArray(row.subscriptionMemberships)
+            ? row.subscriptionMemberships
+            : row.scopeId != null
+              ? [{ scopeId: Number(row.scopeId), role: row.role ?? null }]
+              : []
+          const merged = [...existingMemberships]
+          for (const m of rowMemberships) {
+            const scopeId = Number(m.scopeId)
+            if (!Number.isInteger(scopeId) || scopeId < 1) continue
+            if (!merged.some((x: { scopeId: number }) => Number(x.scopeId) === scopeId)) {
+              merged.push({ ...m, scopeId })
+            }
+          }
+          byUserId.set(uid, {
+            ...existing,
+            ...row,
+            scopeId: existing.scopeId ?? row.scopeId,
+            subscriptionMemberships: merged,
+          })
         }
         const deduped = Array.from(byUserId.values())
         const role = (u: any) => u.role
