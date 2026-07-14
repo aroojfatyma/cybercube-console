@@ -74,7 +74,7 @@ const normalizeSeverity = (severity: string): "Critical" | "High" | "Medium" | "
   return severityMap[normalized.toLowerCase()] || "Medium"
 }
 
-const resolveThreatCommentCount = (threat: Record<string, unknown>): number => {
+export const resolveThreatCommentCount = (threat: Record<string, unknown>): number => {
   const explicit =
     threat.commentCount ??
     threat.comment_count ??
@@ -837,6 +837,52 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     })
   }, [effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
 
+  const applyLocalCommentCounts = useCallback((commentCounts: Record<string, number>) => {
+    const normalizedEntries = Array.from(
+      new Map(
+        Object.entries(commentCounts || {}).flatMap(([incidentId, count]) => {
+          const normalizedIncidentId = String(incidentId || "").trim()
+          if (!normalizedIncidentId || !Number.isFinite(count)) {
+            return []
+          }
+
+          return [[normalizedIncidentId, Math.max(0, Math.floor(count))]]
+        }),
+      ).entries(),
+    )
+
+    if (normalizedEntries.length === 0) {
+      return
+    }
+
+    const cacheKey =
+      !shouldUseUnscopedAllOrganizations && effectiveOrgIdsToFetch.length > 0
+        ? getThreatsCacheKey(effectiveOrgIdsToFetch)
+        : null
+
+    setIncidents((prev) => {
+      let didChange = false
+      const nextIncidents = prev.map((incident) => {
+        const updatedCount = normalizedEntries.find(([incidentId]) => incidentId === incident.id)?.[1]
+        if (updatedCount === undefined || incident.commentCount === updatedCount) {
+          return incident
+        }
+
+        didChange = true
+        return {
+          ...incident,
+          commentCount: updatedCount,
+        }
+      })
+
+      if (didChange && cacheKey) {
+        writeThreatsCache(cacheKey, nextIncidents)
+      }
+
+      return didChange ? nextIncidents : prev
+    })
+  }, [effectiveOrgIdsToFetch, shouldUseUnscopedAllOrganizations])
+
   useEffect(() => {
     if (!currentScopeKey) {
       return
@@ -929,5 +975,6 @@ export function useThreats(hookOptions?: UseThreatsOptions) {
     error,
     refetch,
     applyLocalTagOverrides,
+    applyLocalCommentCounts,
   }
 }
