@@ -49,7 +49,17 @@ async function resolveScopeFromBackend(request: NextRequest): Promise<CubexAcces
 
   const userId = toStringOrgId(profile.id)
   void userId // retained for future claim-based optimization path
-  const orgsRes = await safeFetchWithAuth(request, "/organizations", { method: "GET" }, true)
+  const activeFromHeader =
+    request.headers.get("x-active-subscription-id") ||
+    request.headers.get("X-Active-Subscription-Id")
+  const activeFromCookie = request.cookies.get("cybercube_active_subscription_id")?.value
+  const raw = (activeFromHeader || activeFromCookie || "").trim()
+  const activeId = raw && /^\d+$/.test(raw) ? Number(raw) : null
+  const orgsEndpoint =
+    activeId != null && Number.isInteger(activeId) && activeId >= 1
+      ? `/organizations?subscriptionId=${activeId}`
+      : "/organizations"
+  const orgsRes = await safeFetchWithAuth(request, orgsEndpoint, { method: "GET" }, true)
 
   if (orgsRes.status >= 400) {
     throw new Error("Failed to resolve allowed organizations for Cubex scope")

@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/auth-context"
 import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subscription-module-access"
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
+import { withClientSubscriptionQuery } from "@/lib/client-subscription-query"
 
 export default function CubeSightClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
@@ -52,9 +53,9 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
         }
       }
 
-      // Fetch organizations if not present
+      // Fetch organizations if not present (scoped to active subscription for multi-sub clients)
       try {
-        const orgResponse = await apiClient.get<any[]>('/organizations')
+        const orgResponse = await apiClient.get<any[]>(withClientSubscriptionQuery("/organizations"))
         if (!orgResponse.error && orgResponse.data) {
           const organizations = extractArrayData(orgResponse)
           
