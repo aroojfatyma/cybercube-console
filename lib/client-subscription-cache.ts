@@ -12,6 +12,9 @@ type RawSubscription = {
   subscriptionName?: string
   status?: string
   organizationNames?: string[]
+  organizations?: Array<{ id?: number; name?: string; [key: string]: unknown }>
+  orgNames?: string[]
+  organization?: { id?: number; name?: string; [key: string]: unknown }
 }
 
 type ProfileShape = {
