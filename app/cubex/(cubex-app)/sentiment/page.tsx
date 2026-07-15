@@ -2229,14 +2229,6 @@ export default function SentimentAnalysisPage() {
                   <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Date of Creation</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">{formatDateOnly(selectedPost.dateOfCreation)}</p>
                 </div>
-                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider</p>
-                  <p className="mt-2 text-sm font-semibold text-foreground">{selectedPost.provider || "-"}</p>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider Post ID</p>
-                  <p className="mt-2 truncate text-sm font-semibold text-foreground">{selectedPost.providerPostId || "-"}</p>
-                </div>
               </div>
 
               <Button

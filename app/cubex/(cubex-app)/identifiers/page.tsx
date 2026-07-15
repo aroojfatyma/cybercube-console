@@ -65,8 +65,8 @@ import { HostnameQueriesPanel } from "./components/HostnameQueriesPanel"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
 
-/** Per-platform scan interval for Brand/VVIP/Sentiment (1h, 4h, 12h, 1d, 1w, 1m, 1q) */
-export type PlatformScanFrequency = "1h" | "4h" | "12h" | "1d" | "1w" | "1m" | "1q"
+/** Per-platform scan interval for Brand/VVIP/Sentiment (12h, 1d, 3d, 1w, 2w, 1m, 1q) */
+export type PlatformScanFrequency = "12h" | "1d" | "3d" | "1w" | "2w" | "1m" | "1q"
 
 const SCAN_PLATFORMS = [
   { id: "youtube", label: "YouTube" },
@@ -93,14 +93,15 @@ type SentimentManualScanPlatform = (typeof SENTIMENT_SCAN_PLATFORMS)[number]["id
 const SENTIMENT_SCAN_PLATFORM_IDS = new Set(SENTIMENT_SCAN_PLATFORMS.map((platform) => platform.id))
 
 const PLATFORM_FREQUENCY_OPTIONS: { value: PlatformScanFrequency; label: string }[] = [
-  { value: "1h", label: "1h" },
-  { value: "4h", label: "4h" },
   { value: "12h", label: "12h" },
   { value: "1d", label: "1d" },
+  { value: "3d", label: "3d" },
   { value: "1w", label: "1w" },
+  { value: "2w", label: "2w" },
   { value: "1m", label: "1m" },
   { value: "1q", label: "1q" },
 ]
+const DISABLED_SCAN_FREQUENCY = "disabled"
 
 function formatScanConfigTooltip(scanConfig: Record<string, string> | undefined): string {
   if (!scanConfig || Object.keys(scanConfig).length === 0) return ""
@@ -151,7 +152,7 @@ type KeywordEntry = {
   hash?: string
   location?: string
   imageUrl?: string
-  /** Per-platform scan frequency (Brand Impersonation). Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  /** Per-platform scan frequency. Key = platform id, value = 12h|1d|3d|1w|2w|1m|1q */
   scanConfig?: Record<string, string>
 }
 
@@ -224,7 +225,7 @@ type VvipProfile = {
   images: string[]
   status: KeywordStatus
   updatedAt?: string
-  /** Per-platform scan frequency. Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  /** Per-platform scan frequency. Key = platform id, value = 12h|1d|3d|1w|2w|1m|1q */
   scanConfig?: Record<string, string>
 }
 
@@ -2210,7 +2211,7 @@ export default function IdentifiersPage() {
     if (!scanConfigTarget) return
     setIsSavingScanConfig(true)
     const rawPayload = Object.fromEntries(
-      Object.entries(scanConfigForm).filter(([, v]) => v != null && v !== "")
+      Object.entries(scanConfigForm).filter(([, v]) => v != null && v !== "" && v !== DISABLED_SCAN_FREQUENCY)
     ) as Record<string, string>
     const payload =
       scanConfigTarget.type === "keyword" && isSentimentAnalysis
@@ -4977,22 +4978,24 @@ export default function IdentifiersPage() {
             <DialogTitle>Scan configuration</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Set how often to scan each platform for this record. Intervals: 1h, 4h, 12h, 1d, 1w, 1m, 1q.
+            Set how often to scan each platform. Supported intervals: 12h, 1d, 3d, 1w, 2w, 1m, 1q.
+            Choose Disabled to turn off scheduled scans for a platform.
           </p>
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
             {scanConfigPlatforms.map((platform) => (
               <div key={platform.id} className="flex items-center justify-between gap-4 rounded-lg border border-border/70 px-3 py-2">
                 <span className="text-sm font-medium">{platform.label}</span>
                 <Select
-                  value={scanConfigForm[platform.id] ?? ""}
+                  value={scanConfigForm[platform.id] ?? DISABLED_SCAN_FREQUENCY}
                   onValueChange={(value) =>
                     setScanConfigForm((prev) => ({ ...prev, [platform.id]: value }))
                   }
                 >
-                  <SelectTrigger className="w-24">
-                    <SelectValue placeholder="—" />
+                  <SelectTrigger className="h-9 w-32 justify-between">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={DISABLED_SCAN_FREQUENCY}>Disabled</SelectItem>
                     {PLATFORM_FREQUENCY_OPTIONS.map((opt) => (
                       <SelectItem key={opt.value} value={opt.value}>
                         {opt.label}
