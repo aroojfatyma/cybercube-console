@@ -442,11 +442,31 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   }
 
   // Extract tags
+  const primaryTag = typeof asset.tag === "string" ? asset.tag : ""
   const tags = Array.isArray(asset.tags)
-    ? asset.tags
-    : asset.tags
-      ? [asset.tags]
+    ? asset.tags.filter((t: unknown): t is string => typeof t === "string")
+    : primaryTag
+      ? [primaryTag]
       : []
+  const tagDetails = Array.isArray(asset.tag_details) ? asset.tag_details : listTagDetails(tags)
+  const enrichmentActivityTags =
+    asset.enrichment_activity_tags && typeof asset.enrichment_activity_tags === "object"
+      ? asset.enrichment_activity_tags
+      : null
+  const enrichmentActivityTagDetails = Array.isArray(asset.enrichment_activity_tag_details)
+    ? asset.enrichment_activity_tag_details
+    : recordTagDetails(enrichmentActivityTags)
+  const enrichmentCategoryTags = Array.isArray(asset.enrichment_category_tags)
+    ? asset.enrichment_category_tags.filter((t: unknown): t is string => typeof t === "string")
+    : []
+  const enrichmentCategoryTagDetails = Array.isArray(asset.enrichment_category_tag_details)
+    ? asset.enrichment_category_tag_details
+    : listTagDetails(enrichmentCategoryTags)
+  const webHostingScan =
+    asset.web_hosting_scan && typeof asset.web_hosting_scan === "object"
+      ? asset.web_hosting_scan
+      : null
+  const completeDnsRecord = asset.completeDnsRecord ?? asset.complete_dns_record ?? null
 
   // Format dates
   const formatDate = (dateStr: string | null | undefined) => {
@@ -466,6 +486,10 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const asnOwner = (asset as any).asn_owner || (asset as any).asn_org || ""
   const hostingInfo = (asset as any).hosting_info || (asset as any).hosting_provider || (asset as any).hostingProvider || ""
   const numericOrgId = getNumericOrganizationId(asset)
+  const easmAssetScore =
+    asset.easm_asset_score != null && asset.easm_asset_score !== ""
+      ? Number(asset.easm_asset_score)
+      : null
   return {
     ...baseRow,
     name: asset.hostname || "",
@@ -487,22 +511,36 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     openPorts: openPorts,
     dnsRecords: dnsRecords,
     certificateId: asset.certificate_id?.toString() || "",
-    easmAssetScore:
-      asset.easm_asset_score != null && asset.easm_asset_score !== ""
-        ? Number(asset.easm_asset_score)
-        : null,
+    easmAssetScore: easmAssetScore != null && !Number.isNaN(easmAssetScore) ? easmAssetScore : null,
     domainId: asset.domain_id?.toString() || "",
     csDomainId: asset.cs_domain_id?.toString() || "",
     status: asset.status || "",
-    tags: tags,
+    tags,
+    tag: primaryTag,
+    tagName: asset.tag_name || (primaryTag ? formatEnrichmentTagName(primaryTag) : ""),
+    tagType: asset.tag_type || "",
+    tagDetails,
+    enrichmentActivityTags,
+    enrichmentActivityTagDetails,
+    enrichmentCategoryTags,
+    enrichmentCategoryTagDetails,
+    webHostingScan,
+    completeDnsRecord,
     firstSeen: firstSeenFormatted || asset.first_seen || "",
     lastSeen: lastSeenFormatted || asset.last_seen || "",
     detail: {
       ...baseRow.detail,
+      tags,
       metadata: [
         { label: "Hostname", value: asset.hostname || "" },
         { label: "Domain", value: domainName || "-" },
         { label: "Resolved IP", value: asset.resolved_ip || "-" },
+        ...(primaryTag
+          ? [{ label: "Primary Tag", value: asset.tag_name || formatEnrichmentTagName(primaryTag) }]
+          : []),
+        ...(easmAssetScore != null && !Number.isNaN(easmAssetScore)
+          ? [{ label: "EASM Score", value: String(easmAssetScore) }]
+          : []),
         { label: "Is Resolvable", value: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "Unknown" },
         { label: "HTTP Status", value: asset.http_status?.toString() || "-" },
         { label: "Status", value: asset.status || "-" },
