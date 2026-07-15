@@ -65,8 +65,8 @@ import { HostnameQueriesPanel } from "./components/HostnameQueriesPanel"
 
 type ScanFrequency = "Every Hour" | "Daily" | "Weekly" | "Monthly" | "Custom"
 
-/** Per-platform scan interval for Brand/VVIP/Sentiment (1h, 4h, 12h, 1d, 1w, 1m, 1q) */
-export type PlatformScanFrequency = "1h" | "4h" | "12h" | "1d" | "1w" | "1m" | "1q"
+/** Per-platform scan interval for Brand/VVIP/Sentiment (12h, 1d, 3d, 1w, 2w, 1m, 1q) */
+export type PlatformScanFrequency = "12h" | "1d" | "3d" | "1w" | "2w" | "1m" | "1q"
 
 const SCAN_PLATFORMS = [
   { id: "youtube", label: "YouTube" },
@@ -81,15 +81,27 @@ const SCAN_PLATFORMS = [
   { id: "threads", label: "Threads" },
 ] as const
 
+const SENTIMENT_SCAN_PLATFORMS = [
+  { id: "x", label: "X" },
+  { id: "facebook", label: "Facebook" },
+  { id: "instagram", label: "Instagram" },
+  { id: "tiktok", label: "TikTok" },
+] as const
+
+const SENTIMENT_FUTURE_SCAN_PLATFORMS = [{ id: "reddit", label: "Reddit" }] as const
+type SentimentManualScanPlatform = (typeof SENTIMENT_SCAN_PLATFORMS)[number]["id"]
+const SENTIMENT_SCAN_PLATFORM_IDS = new Set(SENTIMENT_SCAN_PLATFORMS.map((platform) => platform.id))
+
 const PLATFORM_FREQUENCY_OPTIONS: { value: PlatformScanFrequency; label: string }[] = [
-  { value: "1h", label: "1h" },
-  { value: "4h", label: "4h" },
   { value: "12h", label: "12h" },
   { value: "1d", label: "1d" },
+  { value: "3d", label: "3d" },
   { value: "1w", label: "1w" },
+  { value: "2w", label: "2w" },
   { value: "1m", label: "1m" },
   { value: "1q", label: "1q" },
 ]
+const DISABLED_SCAN_FREQUENCY = "disabled"
 
 function formatScanConfigTooltip(scanConfig: Record<string, string> | undefined): string {
   if (!scanConfig || Object.keys(scanConfig).length === 0) return ""
@@ -100,6 +112,16 @@ function formatScanConfigTooltip(scanConfig: Record<string, string> | undefined)
       return `${platform?.label ?? id}: ${value}`
     })
   return parts.join(" · ")
+}
+
+function sanitizeSentimentScanConfig(scanConfig: Record<string, string> | undefined): Record<string, string> {
+  if (!scanConfig) return {}
+  return Object.fromEntries(
+    Object.entries(scanConfig).filter((entry): entry is [string, string] => {
+      const [platformId, frequency] = entry
+      return SENTIMENT_SCAN_PLATFORM_IDS.has(platformId) && typeof frequency === "string" && frequency.trim().length > 0
+    }),
+  )
 }
 
 type KeywordStatus = "Active" | "Inactive" | "Under Review"
@@ -130,8 +152,43 @@ type KeywordEntry = {
   hash?: string
   location?: string
   imageUrl?: string
-  /** Per-platform scan frequency (Brand Impersonation). Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  /** Per-platform scan frequency. Key = platform id, value = 12h|1d|3d|1w|2w|1m|1q */
   scanConfig?: Record<string, string>
+}
+
+type SentimentScanStatus = "running" | "completed" | "failed"
+
+type SentimentScanRunResponse = {
+  scanRunId: string
+  status: SentimentScanStatus
+  platforms: SentimentManualScanPlatform[]
+  created: number
+  duplicates: number
+  failed: number
+  empty: number
+  errorMessage?: string | null
+}
+
+type SentimentScanHistoryItem = {
+  scanRunId: string
+  identifierId: string
+  keyword: string
+  organizationId: string
+  org_id: string
+  organizationName: string
+  type: "manual" | "scheduled"
+  platforms: SentimentManualScanPlatform[]
+  lookbackDays: number
+  status: SentimentScanStatus
+  newFindingsCount: number
+  duplicateCount: number
+  failedCount: number
+  emptyCount: number
+  errorMessage?: string | null
+  scanDate: string
+  startedAt: string
+  finishedAt?: string | null
+  durationSeconds?: number | null
 }
 
 type VvipKeyword = {
@@ -168,7 +225,7 @@ type VvipProfile = {
   images: string[]
   status: KeywordStatus
   updatedAt?: string
-  /** Per-platform scan frequency. Key = platform id, value = 1h|4h|12h|1d|1w|1m|1q */
+  /** Per-platform scan frequency. Key = platform id, value = 12h|1d|3d|1w|2w|1m|1q */
   scanConfig?: Record<string, string>
 }
 
@@ -871,6 +928,31 @@ function getApiError(res: { error?: string }): string {
   return (res as { error?: string }).error ?? "Something went wrong"
 }
 
+function formatSentimentScanPlatform(platform: string): string {
+  return SENTIMENT_SCAN_PLATFORMS.find((item) => item.id === platform)?.label ?? platform
+}
+
+function formatDateTime(value?: string | null): string {
+  if (!value) return "—"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString()
+}
+
+function formatDuration(seconds?: number | null): string {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds)) return "—"
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  const remainder = seconds % 60
+  return remainder > 0 ? `${minutes}m ${remainder}s` : `${minutes}m`
+}
+
+function scanStatusBadgeClass(status: SentimentScanStatus): string {
+  if (status === "completed") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+  if (status === "failed") return "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300"
+  return "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300"
+}
+
 function toastApiError(
   res: { error?: string },
   title: string,
@@ -956,6 +1038,18 @@ export default function IdentifiersPage() {
   const [scanConfigTarget, setScanConfigTarget] = useState<{ type: "keyword" | "vvip"; id: string } | null>(null)
   const [scanConfigForm, setScanConfigForm] = useState<Record<string, string>>({})
   const [isSavingScanConfig, setIsSavingScanConfig] = useState(false)
+  const [scanningSentimentKeywordId, setScanningSentimentKeywordId] = useState<string | null>(null)
+  const [sentimentScanModalOpen, setSentimentScanModalOpen] = useState(false)
+  const [sentimentScanTarget, setSentimentScanTarget] = useState<KeywordEntry | null>(null)
+  const [sentimentScanPlatforms, setSentimentScanPlatforms] = useState<SentimentManualScanPlatform[]>([
+    ...SENTIMENT_SCAN_PLATFORMS.map((platform) => platform.id),
+  ])
+  const [sentimentScanLookbackDays, setSentimentScanLookbackDays] = useState("30")
+  const [activeSentimentScan, setActiveSentimentScan] = useState<SentimentScanRunResponse | null>(null)
+  const [sentimentScanHistory, setSentimentScanHistory] = useState<SentimentScanHistoryItem[]>([])
+  const [isLoadingSentimentScanHistory, setIsLoadingSentimentScanHistory] = useState(false)
+  const [sentimentScanHistoryError, setSentimentScanHistoryError] = useState<string | null>(null)
+  const sentimentScanPollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [isGeneratingIdentifiers, setIsGeneratingIdentifiers] = useState(false)
   /** Per-section (incident type) active/paused override; used by the top-right toggle. */
   const [sectionStatusOverrides, setSectionStatusOverrides] = useState<Record<string, "Active" | "Paused">>({})
@@ -1198,6 +1292,7 @@ export default function IdentifiersPage() {
         : keywordCredits.hasCredits || keywordCredits.creditSummary?.unlimited === true
       : hasSentimentKeywordPoolForClient)
   const supportsPlatformScanConfig = isBrandImpersonation || isSentimentAnalysis
+  const scanConfigPlatforms = isSentimentAnalysis ? SENTIMENT_SCAN_PLATFORMS : SCAN_PLATFORMS
   const supportsKeywordTypes = activeType === "phishing" || activeType === "cloned-sites"
   const isDomainImpersonation = activeType === "impersonated-domains"
   const isDomainWatchKeywordsTab = activeSection === "Domain Watch" && resolvedActiveSubsection === "Keywords"
@@ -1425,6 +1520,14 @@ export default function IdentifiersPage() {
     currentPage,
     itemsPerPage,
   ])
+
+  useEffect(() => {
+    return () => {
+      if (sentimentScanPollTimeoutRef.current) {
+        clearTimeout(sentimentScanPollTimeoutRef.current)
+      }
+    }
+  }, [])
 
   const paginationLabel = isVvip ? "profiles" : isLogos ? "logo variants" : "keywords"
 
@@ -2095,7 +2198,8 @@ export default function IdentifiersPage() {
     if (type === "keyword") {
       const keywordList = keywordStore[activeType] ?? []
       const entry = keywordList.find((e) => e.id === id)
-      setScanConfigForm(entry?.scanConfig ? { ...entry.scanConfig } : {})
+      const nextConfig = isSentimentAnalysis ? sanitizeSentimentScanConfig(entry?.scanConfig) : { ...(entry?.scanConfig ?? {}) }
+      setScanConfigForm(nextConfig)
     } else {
       const profile = vvipProfiles.find((p) => p.id === id)
       setScanConfigForm(profile?.scanConfig ? { ...profile.scanConfig } : {})
@@ -2106,12 +2210,16 @@ export default function IdentifiersPage() {
   const saveScanConfig = async () => {
     if (!scanConfigTarget) return
     setIsSavingScanConfig(true)
-    const payload = Object.fromEntries(
-      Object.entries(scanConfigForm).filter(([, v]) => v != null && v !== "")
+    const rawPayload = Object.fromEntries(
+      Object.entries(scanConfigForm).filter(([, v]) => v != null && v !== "" && v !== DISABLED_SCAN_FREQUENCY)
     ) as Record<string, string>
+    const payload =
+      scanConfigTarget.type === "keyword" && isSentimentAnalysis
+        ? sanitizeSentimentScanConfig(rawPayload)
+        : rawPayload
     try {
       if (scanConfigTarget.type === "keyword") {
-        const res = await apiClient.patch<{ identifier?: KeywordEntry }>(
+        const res = await apiClient.patch<{ identifier?: KeywordEntry; sentimentScan?: { status?: string } }>(
           `/cubex/identifiers/${scanConfigTarget.id}`,
           { platformConfig: payload }
         )
@@ -2142,9 +2250,161 @@ export default function IdentifiersPage() {
       }
       setScanConfigModalOpen(false)
       setScanConfigTarget(null)
-      toast({ title: "Scan configuration saved", description: "Platform scan frequencies updated for this record." })
+      toast({
+        title: "Scan configuration saved",
+        description:
+          scanConfigTarget.type === "keyword" && isSentimentAnalysis
+            ? "Sentiment scan schedule was updated and queued."
+            : "Platform scan frequencies updated for this record.",
+      })
     } finally {
       setIsSavingScanConfig(false)
+    }
+  }
+
+  const clearSentimentScanPoll = () => {
+    if (sentimentScanPollTimeoutRef.current) {
+      clearTimeout(sentimentScanPollTimeoutRef.current)
+      sentimentScanPollTimeoutRef.current = null
+    }
+  }
+
+  const loadSentimentScanHistory = async (identifierId: string) => {
+    setIsLoadingSentimentScanHistory(true)
+    setSentimentScanHistoryError(null)
+    try {
+      const params = new URLSearchParams({
+        identifierId,
+        page: "1",
+        limit: "5",
+        _t: String(Date.now()),
+      })
+      const res = await apiClient.get<{
+        data?: SentimentScanHistoryItem[]
+        total?: number
+        page?: number
+        limit?: number
+      }>(`/social-media/sentiment-posts/scan-runs?${params.toString()}`, undefined, true)
+      if (res.error) {
+        throw new Error(getApiError(res))
+      }
+      setSentimentScanHistory(Array.isArray(res.data?.data) ? res.data.data : [])
+    } catch (error) {
+      setSentimentScanHistory([])
+      setSentimentScanHistoryError(error instanceof Error ? error.message : "Could not load scan history.")
+    } finally {
+      setIsLoadingSentimentScanHistory(false)
+    }
+  }
+
+  const pollSentimentScanStatus = (scanRunId: string, identifierId: string) => {
+    clearSentimentScanPoll()
+    sentimentScanPollTimeoutRef.current = setTimeout(async () => {
+      try {
+        const res = await apiClient.get<SentimentScanRunResponse>(
+          `/social-media/sentiment-posts/scan-runs/${scanRunId}?_t=${Date.now()}`,
+          undefined,
+          true,
+        )
+        if (res.error || !res.data) {
+          throw new Error(res.error ? getApiError(res) : "Could not load scan status.")
+        }
+        setActiveSentimentScan(res.data)
+        if (res.data.status === "running") {
+          pollSentimentScanStatus(scanRunId, identifierId)
+          return
+        }
+
+        clearSentimentScanPoll()
+        setScanningSentimentKeywordId(null)
+        store.dispatch(clearCacheByPattern({ pattern: "social-media/sentiment-posts" }))
+        void loadSentimentScanHistory(identifierId)
+        toast({
+          title: res.data.status === "completed" ? "Sentiment scan completed" : "Sentiment scan failed",
+          description:
+            res.data.status === "completed"
+              ? `${res.data.created ?? 0} new findings, ${res.data.duplicates ?? 0} duplicates, ${res.data.failed ?? 0} failed.`
+              : res.data.errorMessage || "The scan failed. Please check scan history for details.",
+          variant: res.data.status === "failed" ? "destructive" : undefined,
+        })
+      } catch (error) {
+        clearSentimentScanPoll()
+        setScanningSentimentKeywordId(null)
+        toast({
+          title: "Scan status unavailable",
+          description: error instanceof Error ? error.message : "Could not poll the running sentiment scan.",
+          variant: "destructive",
+        })
+      }
+    }, 5000)
+  }
+
+  const openSentimentScanDialog = (entry: KeywordEntry) => {
+    clearSentimentScanPoll()
+    setSentimentScanTarget(entry)
+    setSentimentScanPlatforms([...SENTIMENT_SCAN_PLATFORMS.map((platform) => platform.id)])
+    setSentimentScanLookbackDays("30")
+    setActiveSentimentScan(null)
+    setSentimentScanModalOpen(true)
+    void loadSentimentScanHistory(entry.id)
+  }
+
+  const toggleSentimentScanPlatform = (platform: SentimentManualScanPlatform, checked: boolean) => {
+    setSentimentScanPlatforms((prev) => {
+      if (checked) return prev.includes(platform) ? prev : [...prev, platform]
+      return prev.filter((item) => item !== platform)
+    })
+  }
+
+  const runSentimentScan = async () => {
+    if (!sentimentScanTarget || scanningSentimentKeywordId) return
+    if (sentimentScanPlatforms.length === 0) {
+      toast({ title: "Select a platform", description: "Choose at least one platform to scan.", variant: "destructive" })
+      return
+    }
+    const lookbackDays = Number(sentimentScanLookbackDays)
+    if (!Number.isInteger(lookbackDays) || lookbackDays < 1 || lookbackDays > 30) {
+      toast({ title: "Invalid lookback period", description: "Lookback days must be between 1 and 30.", variant: "destructive" })
+      return
+    }
+
+    setScanningSentimentKeywordId(sentimentScanTarget.id)
+    try {
+      const res = await apiClient.post<SentimentScanRunResponse>(
+        "/social-media/sentiment-posts/scan",
+        {
+          identifierId: sentimentScanTarget.id,
+          platforms: sentimentScanPlatforms,
+          lookbackDays,
+        },
+        undefined,
+        true,
+      )
+      if (res.error) {
+        toast({ title: "Sentiment scan failed", description: getApiError(res), variant: "destructive" })
+        setScanningSentimentKeywordId(null)
+        return
+      }
+
+      if (!res.data?.scanRunId) {
+        toast({ title: "Sentiment scan failed", description: "Backend did not return a scan run ID.", variant: "destructive" })
+        setScanningSentimentKeywordId(null)
+        return
+      }
+
+      setActiveSentimentScan(res.data)
+      toast({
+        title: "Sentiment scan started",
+        description: `Scanning ${sentimentScanPlatforms.map(formatSentimentScanPlatform).join(", ")} for the last ${lookbackDays} day${lookbackDays === 1 ? "" : "s"}.`,
+      })
+      pollSentimentScanStatus(res.data.scanRunId, sentimentScanTarget.id)
+    } catch (error) {
+      setScanningSentimentKeywordId(null)
+      toast({
+        title: "Sentiment scan failed",
+        description: error instanceof Error ? error.message : "Could not start sentiment scan.",
+        variant: "destructive",
+      })
     }
   }
 
@@ -3605,6 +3865,27 @@ export default function IdentifiersPage() {
                                           <TooltipContent>Approve</TooltipContent>
                                         </Tooltip>
                                       )}
+                                      {isSentimentAnalysis && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button
+                                              size="icon"
+                                              variant="ghost"
+                                              className="h-7 w-7 p-0 text-purple-600 hover:bg-transparent hover:text-purple-800 dark:text-purple-400 dark:hover:bg-transparent dark:hover:text-purple-200"
+                                              onClick={() => openSentimentScanDialog(entry)}
+                                              disabled={scanningSentimentKeywordId !== null}
+                                              aria-label="Run sentiment scan"
+                                            >
+                                              {scanningSentimentKeywordId === entry.id ? (
+                                                <Loader2 className="h-4 w-4 animate-spin" />
+                                              ) : (
+                                                <Scan className="h-4 w-4" />
+                                              )}
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent>Run Sentiment Scan</TooltipContent>
+                                        </Tooltip>
+                                      )}
                                       <Tooltip>
                                         <TooltipTrigger asChild>
                                           <Button size="icon" variant="ghost" className="h-7 w-7 p-0 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-200 hover:bg-transparent dark:hover:bg-transparent" onClick={() => openKeywordModal(entry)} aria-label="Edit">
@@ -3704,6 +3985,166 @@ export default function IdentifiersPage() {
         </Card>
         )}
       </div>
+
+      <Dialog open={sentimentScanModalOpen} onOpenChange={setSentimentScanModalOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Run Sentiment Scan</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-5">
+            <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Keyword</p>
+              <p className="mt-1 break-words font-mono text-sm text-foreground">{sentimentScanTarget?.value ?? "—"}</p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Platforms *</p>
+                <p className="mt-1 text-xs text-muted-foreground">Select at least one platform for this manual scan.</p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {SENTIMENT_SCAN_PLATFORMS.map((platform) => (
+                  <label
+                    key={platform.id}
+                    className="flex cursor-pointer items-center gap-3 rounded-lg border border-border/70 bg-background/60 p-3 text-sm"
+                  >
+                    <Checkbox
+                      checked={sentimentScanPlatforms.includes(platform.id)}
+                      onCheckedChange={(checked) => toggleSentimentScanPlatform(platform.id, checked === true)}
+                      disabled={scanningSentimentKeywordId !== null}
+                      aria-label={`Scan ${platform.label}`}
+                    />
+                    <span>{platform.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lookback Days</p>
+              <Input
+                type="number"
+                min={1}
+                max={30}
+                value={sentimentScanLookbackDays}
+                onChange={(event) => setSentimentScanLookbackDays(event.target.value)}
+                disabled={scanningSentimentKeywordId !== null}
+                className="max-w-[160px]"
+              />
+              <p className="text-xs text-muted-foreground">Maximum 30 days. Defaults to 30.</p>
+            </div>
+
+            {activeSentimentScan && (
+              <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Current Scan</p>
+                    <p className="mt-1 font-mono text-xs text-muted-foreground">{activeSentimentScan.scanRunId}</p>
+                  </div>
+                  <Badge variant="outline" className={scanStatusBadgeClass(activeSentimentScan.status)}>
+                    {activeSentimentScan.status}
+                  </Badge>
+                </div>
+                <div className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-4">
+                  <span>{activeSentimentScan.created ?? 0} new</span>
+                  <span>{activeSentimentScan.duplicates ?? 0} duplicates</span>
+                  <span>{activeSentimentScan.failed ?? 0} failed</span>
+                  <span>{activeSentimentScan.empty ?? 0} empty</span>
+                </div>
+                {activeSentimentScan.errorMessage && (
+                  <p className="mt-2 text-xs text-destructive">{activeSentimentScan.errorMessage}</p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recent Scan History</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Latest scan runs for this keyword.</p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="bg-transparent"
+                  onClick={() => sentimentScanTarget && void loadSentimentScanHistory(sentimentScanTarget.id)}
+                  disabled={!sentimentScanTarget || isLoadingSentimentScanHistory}
+                >
+                  {isLoadingSentimentScanHistory ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="mr-2 h-3.5 w-3.5" />
+                  )}
+                  Refresh
+                </Button>
+              </div>
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-border/70">
+                {isLoadingSentimentScanHistory ? (
+                  <div className="flex items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading scan history...
+                  </div>
+                ) : sentimentScanHistoryError ? (
+                  <div className="p-4 text-sm text-destructive">{sentimentScanHistoryError}</div>
+                ) : sentimentScanHistory.length === 0 ? (
+                  <div className="p-4 text-sm text-muted-foreground">No scan history yet.</div>
+                ) : (
+                  <div className="divide-y divide-border/70">
+                    {sentimentScanHistory.map((item) => (
+                      <div key={item.scanRunId} className="space-y-2 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground">
+                              {item.type === "manual" ? "Manual" : "Scheduled"} scan · {formatDateTime(item.scanDate)}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              {item.platforms.map(formatSentimentScanPlatform).join(", ")} · {item.lookbackDays} day
+                              {item.lookbackDays === 1 ? "" : "s"} · {formatDuration(item.durationSeconds)}
+                            </p>
+                          </div>
+                          <Badge variant="outline" className={scanStatusBadgeClass(item.status)}>
+                            {item.status}
+                          </Badge>
+                        </div>
+                        <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-4">
+                          <span>{item.newFindingsCount ?? 0} new</span>
+                          <span>{item.duplicateCount ?? 0} duplicates</span>
+                          <span>{item.failedCount ?? 0} failed</span>
+                          <span>{item.emptyCount ?? 0} empty</span>
+                        </div>
+                        {item.errorMessage && <p className="text-xs text-destructive">{item.errorMessage}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setSentimentScanModalOpen(false)}>
+                Close
+              </Button>
+              <Button
+                onClick={() => void runSentimentScan()}
+                disabled={scanningSentimentKeywordId !== null || sentimentScanPlatforms.length === 0}
+              >
+                {scanningSentimentKeywordId === sentimentScanTarget?.id ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Running...
+                  </>
+                ) : (
+                  <>
+                    <Scan className="mr-2 h-4 w-4" />
+                    Run Scan
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={keywordModalOpen}
@@ -4537,22 +4978,24 @@ export default function IdentifiersPage() {
             <DialogTitle>Scan configuration</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-muted-foreground">
-            Set how often to scan each platform for this record. Intervals: 1h, 4h, 12h, 1d, 1w, 1m, 1q.
+            Set how often to scan each platform. Supported intervals: 12h, 1d, 3d, 1w, 2w, 1m, 1q.
+            Choose Disabled to turn off scheduled scans for a platform.
           </p>
           <div className="space-y-3 max-h-[60vh] overflow-y-auto">
-            {SCAN_PLATFORMS.map((platform) => (
+            {scanConfigPlatforms.map((platform) => (
               <div key={platform.id} className="flex items-center justify-between gap-4 rounded-lg border border-border/70 px-3 py-2">
                 <span className="text-sm font-medium">{platform.label}</span>
                 <Select
-                  value={scanConfigForm[platform.id] ?? ""}
+                  value={scanConfigForm[platform.id] ?? DISABLED_SCAN_FREQUENCY}
                   onValueChange={(value) =>
                     setScanConfigForm((prev) => ({ ...prev, [platform.id]: value }))
                   }
                 >
-                  <SelectTrigger className="w-24">
-                    <SelectValue placeholder="—" />
+                  <SelectTrigger className="h-9 w-32 justify-between">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={DISABLED_SCAN_FREQUENCY}>Disabled</SelectItem>
                     {PLATFORM_FREQUENCY_OPTIONS.map((opt) => (
                       <SelectItem key={opt.value} value={opt.value}>
                         {opt.label}
@@ -4562,6 +5005,21 @@ export default function IdentifiersPage() {
                 </Select>
               </div>
             ))}
+            {isSentimentAnalysis &&
+              SENTIMENT_FUTURE_SCAN_PLATFORMS.map((platform) => (
+                <div
+                  key={platform.id}
+                  className="flex items-center justify-between gap-4 rounded-lg border border-dashed border-border/70 px-3 py-2 opacity-60"
+                >
+                  <div>
+                    <span className="text-sm font-medium">{platform.label}</span>
+                    <p className="text-[11px] text-muted-foreground">Future support</p>
+                  </div>
+                  <Button size="sm" variant="outline" className="pointer-events-none bg-transparent" disabled>
+                    Disabled
+                  </Button>
+                </div>
+              ))}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setScanConfigModalOpen(false)}>
