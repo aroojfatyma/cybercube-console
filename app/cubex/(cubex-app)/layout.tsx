@@ -12,6 +12,7 @@ import { useCubeXRbac } from "@/hooks/use-cubex-rbac"
 import { apiClient } from "@/lib/api-client"
 import { extractArrayData } from "@/lib/api-utils"
 import { useAuth } from "@/contexts/auth-context"
+import { withClientSubscriptionQuery } from "@/lib/client-subscription-query"
 
 export default function CubeXClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
@@ -54,9 +55,9 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
         }
       }
 
-      // Fetch organizations if not present
+      // Fetch organizations if not present (scoped to active subscription for multi-sub clients)
       try {
-        const orgResponse = await apiClient.get<any[]>('/organizations')
+        const orgResponse = await apiClient.get<any[]>(withClientSubscriptionQuery("/organizations"))
         if (!orgResponse.error && orgResponse.data) {
           const organizations = extractArrayData(orgResponse)
           

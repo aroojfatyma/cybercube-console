@@ -203,7 +203,22 @@ function useProvideOrganizations(): OrganizationsContextValue {
 
   const applyOrganizationsResponse = useCallback(
     (apiOrgs: any[], options?: { forceSelectFirst?: boolean }) => {
-      const mappedOrgs = apiOrgs.map(mapApiOrganizationToOrganization)
+      // Same org can appear under multiple subscriptions; list once by stable id.
+      const mappedOrgs = (() => {
+        const mapped = apiOrgs.map(mapApiOrganizationToOrganization)
+        const seen = new Set<string>()
+        const unique: Organization[] = []
+        for (const org of mapped) {
+          const key =
+            org.numericId != null && Number.isFinite(org.numericId)
+              ? `n:${org.numericId}`
+              : `id:${org.id}`
+          if (!org.id || seen.has(key)) continue
+          seen.add(key)
+          unique.push(org)
+        }
+        return unique
+      })()
       dispatch(setReduxOrganizations(mappedOrgs))
 
       if (mappedOrgs.length === 0) {

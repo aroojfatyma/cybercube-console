@@ -306,6 +306,7 @@ interface SubscriptionMembership {
   scopeId: number
   role?: string | null
   roleClient?: string | null
+  subscriptionName?: string | null
 }
 
 interface User {
@@ -582,6 +583,7 @@ export default function GlobalUsersPage() {
                 scopeId: Number(m.scopeId),
                 role: m.role ?? null,
                 roleClient: m.roleClient ?? null,
+                subscriptionName: m.subscriptionName ?? null,
               }))
             : user.scopeId != null
               ? [{ scopeId: Number(user.scopeId), role: user.role ?? null }]
@@ -960,12 +962,11 @@ export default function GlobalUsersPage() {
         | undefined
       const bindingRole = roleClientToDisplayLabel(subBinding?.roleClient)
       const resolvedClientRole = cached?.role || bindingRole || "View-Only"
+      // Permission overrides are user-level: keep the live editor state / draft, not binding copies.
       const resolvedOverrides =
         cached?.permissionOverrides ??
         options?.permissionOverrides ??
-        (subBinding?.clientAccessConfigured
-          ? subBinding.clientPermissionOverrides
-          : null) ??
+        clientPermissionOverrides ??
         createDefaultClientPermissionOverrides(resolvedClientRole)
 
       const sub = subscriptions.find((s) => String(s.id) === String(subId))
@@ -1252,20 +1253,29 @@ export default function GlobalUsersPage() {
 
   const handleClientPermissionOverridesChange = useCallback(
     (overrides: ClientPermissionOverrides) => {
-      setClientPermissionOverrides(overrides)
-      if (clientSubscriptionId == null || clientSubscriptionId === "") return
-      const key = String(clientSubscriptionId)
-      setSubscriptionScopeById((prev) => ({
-        ...prev,
-        [key]: {
-          selectedOrgIds: prev[key]?.selectedOrgIds ?? [...selectedOrgIds],
-          moduleBindings: prev[key]?.moduleBindings ?? { ...moduleBindings },
-          role: clientRole,
-          permissionOverrides: sanitizeClientPermissionOverrides(clientRole, overrides),
-          assignedModuleAccess: prev[key]?.assignedModuleAccess,
-          modulesHydrated: prev[key]?.modulesHydrated,
-        },
-      }))
+      const sanitized = sanitizeClientPermissionOverrides(clientRole, overrides)
+      setClientPermissionOverrides(sanitized)
+      // Keep every subscription draft's permissionOverrides in sync (user-level).
+      setSubscriptionScopeById((prev) => {
+        const next = { ...prev }
+        const keys =
+          Object.keys(next).length > 0
+            ? Object.keys(next)
+            : clientSubscriptionId != null && clientSubscriptionId !== ""
+              ? [String(clientSubscriptionId)]
+              : []
+        for (const key of keys) {
+          next[key] = {
+            selectedOrgIds: next[key]?.selectedOrgIds ?? [...selectedOrgIds],
+            moduleBindings: next[key]?.moduleBindings ?? { ...moduleBindings },
+            role: next[key]?.role ?? clientRole,
+            permissionOverrides: sanitized,
+            assignedModuleAccess: next[key]?.assignedModuleAccess,
+            modulesHydrated: next[key]?.modulesHydrated,
+          }
+        }
+        return next
+      })
     },
     [clientRole, clientSubscriptionId, moduleBindings, selectedOrgIds],
   )
@@ -1766,16 +1776,11 @@ export default function GlobalUsersPage() {
             clientActiveSubscriptionId,
           )
           const subscriptionScopeId = preferredScopeId ?? listUser?.scopeId ?? null
-          // Seed per-subscription role drafts from bindings so edits survive badge switches.
+          // Seed per-subscription drafts. Permission overrides are user-level (shared), not per-sub.
           const initialDrafts: Record<string, ClientSubscriptionScopeDraft> = {}
           for (const binding of subBindings) {
             const displayRole = roleClientToDisplayLabel(binding.roleClient)
             const bindingConfigured = binding.clientAccessConfigured === true
-            // Prefer binding-scoped overrides once configured; otherwise fall back to legacy user-level.
-            // When configured as Admin, overrides are intentionally null.
-            const overridesForSub = bindingConfigured
-              ? binding.clientPermissionOverrides
-              : (binding.clientPermissionOverrides ?? rawClientOverrides)
             const modulesForSub = bindingConfigured
               ? binding.assignedModuleAccess
               : (binding.assignedModuleAccess ?? assignedModuleAccess)
@@ -1783,9 +1788,10 @@ export default function GlobalUsersPage() {
               selectedOrgIds: [],
               moduleBindings: {},
               role: displayRole,
+              // Always hydrate permissions from the user row — not subscription bindings.
               permissionOverrides: sanitizeClientPermissionOverrides(
                 displayRole,
-                overridesForSub,
+                rawClientOverrides,
               ),
               assignedModuleAccess: Array.isArray(modulesForSub) ? modulesForSub : modulesForSub ?? null,
               modulesHydrated: false,
@@ -1802,7 +1808,7 @@ export default function GlobalUsersPage() {
                 : 'View-Only')
             applyClientEditSubscriptionContext(subscriptionScopeId, bindings, {
               assignedModuleAccess: draft?.assignedModuleAccess ?? null,
-              permissionOverrides: draft?.permissionOverrides ?? sanitizeClientPermissionOverrides(
+              permissionOverrides: sanitizeClientPermissionOverrides(
                 resolvedClientRole,
                 rawClientOverrides,
               ),
@@ -2665,24 +2671,30 @@ export default function GlobalUsersPage() {
             return
           }
         }
+        // Permission overrides are user-level (one set), not per-subscription.
+        const activeDisplayRole = clientRole
+        const userLevelPermissionOverrides =
+          CLIENT_ROLE_MAP[activeDisplayRole] === "client_admin"
+            ? undefined
+            : sanitizeClientPermissionOverrides(activeDisplayRole, clientPermissionOverrides)
+        if (userLevelPermissionOverrides !== undefined) {
+          payload.clientPermissionOverrides = userLevelPermissionOverrides
+        } else {
+          payload.clientPermissionOverrides = null
+        }
         const memberships = selectedClientSubscriptionIds.map((rawSubId) => {
           const displayRole = resolveDisplayRoleForSub(rawSubId)
           const role = CLIENT_ROLE_MAP[displayRole] || "client_view_only"
-          const permissionOverrides =
-            String(rawSubId) === String(clientSubscriptionId)
-              ? sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
-              : draftsSnapshot[String(rawSubId)]?.permissionOverrides ??
-                sanitizeClientPermissionOverrides(displayRole, clientPermissionOverrides)
           const draft = draftsSnapshot[String(rawSubId)]
           const assignedModuleAccess = buildAssignedModuleAccessForRole(
             displayRole,
-            permissionOverrides ?? createDefaultClientPermissionOverrides(displayRole),
+            userLevelPermissionOverrides ??
+              createDefaultClientPermissionOverrides(displayRole),
             getRequestedModulesForSubscription(rawSubId),
           )
           const modulesHydrated =
             draft?.modulesHydrated === true ||
-            Object.keys(draft?.moduleBindings ?? {}).length > 0 ||
-            String(rawSubId) === String(clientSubscriptionId)
+            Object.keys(draft?.moduleBindings ?? {}).length > 0
           const meta =
             String(rawSubId) === String(clientSubscriptionId)
               ? { orgNumericIds: subscriptionOrgNumericIds, domains: subscriptionDomains }
@@ -2690,7 +2702,7 @@ export default function GlobalUsersPage() {
           return {
             subscriptionId: Number(rawSubId),
             role,
-            ...(role !== "client_admin" ? { permissionOverrides: permissionOverrides ?? {} } : {}),
+            // Modules/orgs stay subscription-scoped. Permissions go top-level only.
             ...(assignedModuleAccess === null || modulesHydrated
               ? { includeAssignedModuleAccess: true, assignedModuleAccess }
               : {}),

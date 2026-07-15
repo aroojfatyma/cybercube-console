@@ -301,7 +301,9 @@ export function createDefaultClientPermissionOverrides(displayRole: string): Cli
   const overrides: ClientPermissionOverrides = {}
   for (const perm of CLIENT_RBAC_PERMISSIONS) {
     if (perm[roleColumn(roleKey)] === 'optional') {
-      overrides[perm.key] = false
+      // Keep product access on by default for Custom / View-Only so demoting Admin
+      // (or inviting View-Only) does not lock the home page until toggles are set.
+      overrides[perm.key] = perm.key === 'access_all_products_subscription'
     }
   }
   return overrides

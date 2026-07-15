@@ -35,7 +35,13 @@ import {
 import { useOrganizations } from "@/hooks/use-organizations"
 import { useThreatHubUI } from "@/hooks/use-threat-hub-ui"
 import { useThreatsHubItemsPerPage } from "@/hooks/use-threats-hub-items-per-page"
-import { useThreats, type Incident, type Comment, type TimelineEvent } from "@/hooks/use-threats"
+import {
+  useThreats,
+  resolveThreatCommentCount,
+  type Incident,
+  type Comment,
+  type TimelineEvent,
+} from "@/hooks/use-threats"
 import { useIncidentTypeMetadata } from "@/hooks/use-incident-type-metadata"
 import { SubmitThreatDialog } from "@/app/cubex/(cubex-app)/threats-hub/components/SubmitThreatDialog"
 import { ThreatIncidentCard, ThreatHubOrgBadge } from "@/app/cubex/(cubex-app)/threats-hub/components/ThreatIncidentCard"
@@ -183,6 +189,14 @@ type CaptureScreenshotResponse = {
 
 type IncidentDetailResponse = {
   mttr?: unknown
+  commentCount?: unknown
+  comment_count?: unknown
+  notesCount?: unknown
+  notes_count?: unknown
+  noteCount?: unknown
+  note_count?: unknown
+  comments?: unknown
+  notes?: unknown
 }
 
 type OrganizationOption = {
@@ -776,7 +790,14 @@ export default function ThreatsHubPage() {
           },
     [allOrgQueryParams, isAllOrganizationsMode],
   )
-  const { incidents: incidentRows, isLoading, error, refetch, applyLocalTagOverrides } = useThreats(threatHookOptions)
+  const {
+    incidents: incidentRows,
+    isLoading,
+    error,
+    refetch,
+    applyLocalTagOverrides,
+    applyLocalCommentCounts,
+  } = useThreats(threatHookOptions)
   const { resolveMetadata: resolveIncidentTypeMetadata } = useIncidentTypeMetadata()
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false)
   const [activeSidePanelTab, setActiveSidePanelTab] = useState("details")
@@ -835,7 +856,6 @@ export default function ThreatsHubPage() {
   const [isGeneratingIncidentReport, setIsGeneratingIncidentReport] = useState(false)
   const [notes, setNotes] = useState<any[]>([])
   const [isLoadingNotes, setIsLoadingNotes] = useState(false)
-  const [commentCountByIncidentId, setCommentCountByIncidentId] = useState<Record<string, number>>({})
   const [newCommentText, setNewCommentText] = useState("")
   const [isSendingNote, setIsSendingNote] = useState(false)
   const [commentFile, setCommentFile] = useState<File | null>(null)
@@ -1022,34 +1042,20 @@ export default function ThreatsHubPage() {
     isInternalUser &&
     filterOrganizationScopeDisplay.totalCount > ORG_SCOPE_MAX_VISIBLE_LOGOS
 
-  const syncIncidentCommentCount = useCallback((incidentId: string, count: number) => {
-    setCommentCountByIncidentId((prev) =>
-      prev[incidentId] === count ? prev : { ...prev, [incidentId]: count },
-    )
-  }, [])
-
-  const getIncidentCommentCount = useCallback(
-    (incident: Incident) => {
-      const apiCount = incident.commentCount ?? 0
-      const localCount = commentCountByIncidentId[incident.id]
-      if (localCount !== undefined) return localCount
-      return apiCount
+  const syncIncidentCommentCount = useCallback(
+    (incidentId: string, count: number) => {
+      if (!incidentId || !Number.isFinite(count)) return
+      applyLocalCommentCounts({ [incidentId]: count })
     },
-    [commentCountByIncidentId],
+    [applyLocalCommentCounts],
   )
+
+  const getIncidentCommentCount = useCallback((incident: Incident) => incident.commentCount ?? 0, [])
 
   const formatCommentActionLabel = useCallback((count: number) => {
     if (count <= 0) return "Add Comment"
     return count === 1 ? "1 comment" : `${count} comments`
   }, [])
-
-  const wasLoadingThreatsRef = useRef(isLoading)
-  useEffect(() => {
-    if (wasLoadingThreatsRef.current && !isLoading) {
-      setCommentCountByIncidentId({})
-    }
-    wasLoadingThreatsRef.current = isLoading
-  }, [isLoading])
 
   const fetchCubexTagInventory = useCallback(async () => {
     setIsLoadingTagInventory(true)
@@ -2232,16 +2238,17 @@ export default function ThreatsHubPage() {
       )
       if (response.error) {
         setNotes([])
-        syncIncidentCommentCount(incidentId, 0)
-      } else {
-        const list = extractArrayData(response)
-        const nextNotes = Array.isArray(list) ? list : []
-        setNotes(nextNotes)
+        return
+      }
+      const list = extractArrayData(response)
+      const nextNotes = Array.isArray(list) ? list : []
+      setNotes(nextNotes)
+      // Keep list CommentCount when notes come back empty; only promote a real count.
+      if (nextNotes.length > 0) {
         syncIncidentCommentCount(incidentId, nextNotes.length)
       }
     } catch {
       setNotes([])
-      syncIncidentCommentCount(incidentId, 0)
     } finally {
       setIsLoadingNotes(false)
     }
@@ -2279,11 +2286,27 @@ export default function ThreatsHubPage() {
       true,
     )
     if (response.error) return
+    const detail = (response.data ?? {}) as IncidentDetailResponse
     setIncidentMttrById((prev) => ({
       ...prev,
-      [incidentId]: formatMttrValue(response.data?.mttr),
+      [incidentId]: formatMttrValue(detail.mttr),
     }))
-  }, [])
+
+    const detailRecord = detail as Record<string, unknown>
+    const hasCommentCountSignal =
+      detailRecord.commentCount != null ||
+      detailRecord.comment_count != null ||
+      detailRecord.notesCount != null ||
+      detailRecord.notes_count != null ||
+      detailRecord.noteCount != null ||
+      detailRecord.note_count != null ||
+      Array.isArray(detailRecord.comments) ||
+      Array.isArray(detailRecord.notes)
+
+    if (hasCommentCountSignal) {
+      syncIncidentCommentCount(incidentId, resolveThreatCommentCount(detailRecord))
+    }
+  }, [syncIncidentCommentCount])
 
   const refreshOpenIncidentChangeLogs = useCallback(
     async (incidentIds: string | string[], options?: { delayMs?: number }) => {

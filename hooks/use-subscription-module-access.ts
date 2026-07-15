@@ -78,6 +78,8 @@ export function useSubscriptionModuleAccess(): {
     }
 
     let cancelled = false
+    // Drop prior subscription's modules so we never flash the wrong product access.
+    setRaw(null)
     setLoading(true)
     setErr(null)
     const endpoint =
@@ -96,7 +98,8 @@ export function useSubscriptionModuleAccess(): {
         }
         const body = (res as { data?: ModuleAccessResponse }).data
         if (!body || typeof body !== "object") {
-          setRaw({ allowedModules: [] })
+          // Keep previous access on malformed responses.
+          setRaw((prev) => prev ?? { allowedModules: [] })
           return
         }
         setRaw({ allowedModules: (body as ModuleAccessResponse).allowedModules ?? null })

@@ -43,6 +43,7 @@ export async function PUT(
 
     const hasPermissionOverrides =
       body?.internalPermissionOverrides != null ||
+      body?.clientPermissionOverrides != null ||
       body?.clientAccess?.memberships?.some(
         (m: { permissionOverrides?: unknown }) => m?.permissionOverrides != null,
       )

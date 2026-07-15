@@ -203,9 +203,19 @@ export async function resolveDashboardOrgContext(
   let subscriptionOrgIds: string[] = []
   let subscriptionNumericOrgIds: number[] = []
   try {
+    const activeFromHeader =
+      request.headers.get("x-active-subscription-id") ||
+      request.headers.get("X-Active-Subscription-Id")
+    const activeFromCookie = request.cookies.get("cybercube_active_subscription_id")?.value
+    const raw = (activeFromHeader || activeFromCookie || "").trim()
+    const activeId = raw && /^\d+$/.test(raw) ? Number(raw) : null
+    const orgsEndpoint =
+      activeId != null && Number.isInteger(activeId) && activeId >= 1
+        ? `/organizations?subscriptionId=${activeId}`
+        : "/organizations"
     const { data: orgsData, status } = await safeFetchWithAuth(
       request,
-      '/organizations',
+      orgsEndpoint,
       { method: 'GET' },
       true
     )

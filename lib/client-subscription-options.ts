@@ -1,4 +1,8 @@
 import type { ClientSubscriptionOption } from "@/lib/client-active-subscription"
+import {
+  extractSubscriptionOrgNamesFromApi,
+  type SubscriptionOrgSource,
+} from "@/lib/subscription-linked-orgs"
 
 /** Sentinel while subscription display name is loading — never expose numeric ids in UI. */
 export const PENDING_SUBSCRIPTION_DISPLAY_NAME = ""
@@ -7,11 +11,12 @@ export function pendingSubscriptionDisplayName(): string {
   return PENDING_SUBSCRIPTION_DISPLAY_NAME
 }
 
-type RawSubscription = {
+type RawSubscription = SubscriptionOrgSource & {
   id?: number | string
   name?: string
   subscriptionName?: string
   status?: string
+  /** Legacy / alternate field — prefer `organizations` from `/auth/me/subscriptions`. */
   organizationNames?: string[]
 }
 
@@ -19,9 +24,18 @@ export function mapSubscriptionRow(sub: RawSubscription): ClientSubscriptionOpti
   const idRaw = sub.id
   const id = typeof idRaw === "number" ? idRaw : Number(idRaw)
   if (!Number.isInteger(id) || id < 1) return null
-  const organizationNames = Array.isArray(sub.organizationNames)
+
+  const fromOrganizations = extractSubscriptionOrgNamesFromApi(sub)
+  const fromLegacyNames = Array.isArray(sub.organizationNames)
     ? sub.organizationNames.filter((name) => typeof name === "string" && name.trim().length > 0)
-    : undefined
+    : []
+  const organizationNames =
+    fromOrganizations.length > 0
+      ? fromOrganizations
+      : fromLegacyNames.length > 0
+        ? fromLegacyNames
+        : undefined
+
   return {
     id,
     name: sub.subscriptionName || sub.name || pendingSubscriptionDisplayName(),
