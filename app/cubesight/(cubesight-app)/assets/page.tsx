@@ -43,6 +43,7 @@ import {
 } from "@/components/cubesight/assets/domains-view"
 import { HostsView, HostsViewSkeleton } from "@/components/cubesight/assets/hosts-view"
 import { IpsView, IpsViewSkeleton } from "@/components/cubesight/assets/ips-view"
+import { PortsView, PortsViewSkeleton } from "@/components/cubesight/assets/ports-view"
 import {
   Dialog,
   DialogContent,
@@ -597,7 +598,7 @@ const assetTypeAccentClasses: Record<AssetTypeId, { accentClass: string; accentB
   domains: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
   hosts: { accentClass: "text-chart-3", accentBgClass: "border-chart-3/25 bg-chart-3/15" },
   ips: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
-  portsServices: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
+  portsServices: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
   certificates: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
   webAssets: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   technologies: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
@@ -967,7 +968,8 @@ export default function AssetsPage() {
   const refetchAssets = activeResult.refetch
   const remove = activeResult.remove
 
-  const itemsPerPage = activeType === "hosts" || activeType === "ips" ? 5 : 100
+  const itemsPerPage =
+    activeType === "hosts" || activeType === "ips" || activeType === "portsServices" ? 5 : 100
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
   const [currentPageTotal, setCurrentPageTotal] = useState(0)
   const [pageLoading, setPageLoading] = useState(false)
@@ -976,6 +978,8 @@ export default function AssetsPage() {
   const [allHostsLoading, setAllHostsLoading] = useState(false)
   const [allIpsRawData, setAllIpsRawData] = useState<any[]>([])
   const [allIpsLoading, setAllIpsLoading] = useState(false)
+  const [allPortsRawData, setAllPortsRawData] = useState<any[]>([])
+  const [allPortsLoading, setAllPortsLoading] = useState(false)
 
   // Always pass organization_id when we have subscription-scoped org list (backend accepts comma-separated).
   // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
@@ -991,7 +995,7 @@ export default function AssetsPage() {
   // so that changing page triggers a real request and avoids cache showing wrong data.
   // Hostnames/IPs tabs load the full inventory separately for client-side filter + pagination.
   useEffect(() => {
-    if (activeType === "hosts" || activeType === "ips") {
+    if (activeType === "hosts" || activeType === "ips" || activeType === "portsServices") {
       setPageLoading(false)
       return
     }
@@ -1026,7 +1030,7 @@ export default function AssetsPage() {
   }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
   const loadAllInventoryForType = useCallback(
-    async (type: "hosts" | "ips") => {
+    async (type: "hosts" | "ips" | "portsServices") => {
       const limit = 100
       let page = 1
       let allData: any[] = []
@@ -1051,6 +1055,10 @@ export default function AssetsPage() {
 
   const loadAllHostsInventory = useCallback(() => loadAllInventoryForType("hosts"), [loadAllInventoryForType])
   const loadAllIpsInventory = useCallback(() => loadAllInventoryForType("ips"), [loadAllInventoryForType])
+  const loadAllPortsInventory = useCallback(
+    () => loadAllInventoryForType("portsServices"),
+    [loadAllInventoryForType],
+  )
 
   useEffect(() => {
     if (activeType !== "hosts") return
@@ -1095,6 +1103,28 @@ export default function AssetsPage() {
       cancelled = true
     }
   }, [activeType, loadAllIpsInventory])
+
+  useEffect(() => {
+    if (activeType !== "portsServices") return
+
+    let cancelled = false
+    setAllPortsLoading(true)
+
+    loadAllPortsInventory()
+      .then((allData) => {
+        if (!cancelled) setAllPortsRawData(allData)
+      })
+      .catch(() => {
+        if (!cancelled) setAllPortsRawData([])
+      })
+      .finally(() => {
+        if (!cancelled) setAllPortsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, loadAllPortsInventory])
 
   const refreshCurrentAssetPage = useCallback(async (cacheBust: boolean = false) => {
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -1233,6 +1263,11 @@ export default function AssetsPage() {
           loadAllIpsInventory()
             .then((allData) => setAllIpsRawData(allData))
             .catch(() => setAllIpsRawData([]))
+        }
+        if (activeType === "portsServices") {
+          loadAllPortsInventory()
+            .then((allData) => setAllPortsRawData(allData))
+            .catch(() => setAllPortsRawData([]))
         }
       } else {
         setDeleteError("Failed to delete asset")
@@ -1743,12 +1778,20 @@ export default function AssetsPage() {
     [allIpsRawData, transformInventoryRows],
   )
 
+  const allPortsRows = useMemo(
+    () => transformInventoryRows(allPortsRawData, "portsServices"),
+    [allPortsRawData, transformInventoryRows],
+  )
+
   const filterSourceRows = useMemo(() => {
     if (activeType === "hosts") {
       return allHostsRows
     }
     if (activeType === "ips") {
       return allIpsRows
+    }
+    if (activeType === "portsServices") {
+      return allPortsRows
     }
 
     const source = Array.isArray(activeResult.data) ? activeResult.data : []
@@ -1757,7 +1800,15 @@ export default function AssetsPage() {
     }
 
     return transformInventoryRows(source, activeType)
-  }, [activeType, allHostsRows, allIpsRows, activeResult.data, activeRows, transformInventoryRows])
+  }, [
+    activeType,
+    allHostsRows,
+    allIpsRows,
+    allPortsRows,
+    activeResult.data,
+    activeRows,
+    transformInventoryRows,
+  ])
 
   // Generate dynamic filter options from selected organization(s) data
   const contextFiltersForType = useMemo(() => {
@@ -1821,7 +1872,9 @@ export default function AssetsPage() {
   }, [activeRows])
 
   const inventoryRowsForFilter =
-    activeType === "hosts" || activeType === "ips" ? filterSourceRows : activeRows
+    activeType === "hosts" || activeType === "ips" || activeType === "portsServices"
+      ? filterSourceRows
+      : activeRows
 
   const filteredRows = useMemo(() => {
     return inventoryRowsForFilter.filter((row) => {
@@ -1873,7 +1926,8 @@ export default function AssetsPage() {
     })
   }, [filterSourceRows, contextFilters, contextFiltersForType, getFilterValuesForRow])
 
-  const useClientPagination = activeType === "hosts" || activeType === "ips"
+  const useClientPagination =
+    activeType === "hosts" || activeType === "ips" || activeType === "portsServices"
   const totalFromApi = currentPageTotal ?? 0
   const listTotal = useClientPagination ? filteredRows.length : totalFromApi
   const totalPages = Math.ceil(listTotal / itemsPerPage) || 1
@@ -2144,7 +2198,10 @@ export default function AssetsPage() {
       <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
-          {activeType !== "domains" && activeType !== "hosts" && activeType !== "ips" && (
+          {activeType !== "domains" &&
+            activeType !== "hosts" &&
+            activeType !== "ips" &&
+            activeType !== "portsServices" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -2174,7 +2231,10 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {activeType !== "domains" && activeType !== "hosts" && activeType !== "ips" && (
+          {activeType !== "domains" &&
+            activeType !== "hosts" &&
+            activeType !== "ips" &&
+            activeType !== "portsServices" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
@@ -2214,7 +2274,12 @@ export default function AssetsPage() {
           </div>
           )}
 
-          {canManageAssetTags && selectedAssetIds.length > 0 && activeType !== "domains" && activeType !== "hosts" && activeType !== "ips" && (
+          {canManageAssetTags &&
+            selectedAssetIds.length > 0 &&
+            activeType !== "domains" &&
+            activeType !== "hosts" &&
+            activeType !== "ips" &&
+            activeType !== "portsServices" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2665,7 +2730,151 @@ export default function AssetsPage() {
               </div>
             )}
 
-            {activeType !== "domains" && activeType !== "hosts" && activeType !== "ips" && (
+            {activeType === "portsServices" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "portsServices" && (allPortsLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <PortsViewSkeleton cardCount={5} />
+              </div>
+            )}
+
+            {activeType === "portsServices" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading open ports</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch open ports. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "portsServices" &&
+              !allPortsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              filteredRows.length === 0 &&
+              filterSourceRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <Key className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No open ports found</p>
+                    <p className="text-xs text-muted-foreground">No open port assets available yet.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "portsServices" &&
+              !allPortsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              (filterSourceRows.length > 0 || filteredRows.length > 0) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <PortsView
+                  rows={paginatedRows}
+                  switchRows={filteredRows}
+                  allRows={filterSourceRows}
+                  switchFilters={contextFiltersForType}
+                  contextFilters={contextFilters}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchPlaceholder="Search service, port, protocol..."
+                  onContextFilterChange={(key, values) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [key]: values,
+                    }))
+                  }
+                  onClearContextFilters={() => setContextFilters({})}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  hasFilters={
+                    filteredRows.length !== filterSourceRows.length ||
+                    hasContextFiltersApplied ||
+                    searchQuery.trim().length > 0
+                  }
+                >
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="text-xs text-muted-foreground">
+                      Showing {filteredRows.length > 0 ? startIndex + 1 : 0} to {endIndex} of {listTotal.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                        disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </PortsView>
+              </div>
+            )}
+
+            {activeType !== "domains" &&
+              activeType !== "hosts" &&
+              activeType !== "ips" &&
+              activeType !== "portsServices" && (
             <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -2924,7 +3133,10 @@ export default function AssetsPage() {
         </main>
       </div>
 
-      {selectedAsset && activeType !== "domains" && activeType !== "ips" && (
+      {selectedAsset &&
+        activeType !== "domains" &&
+        activeType !== "ips" &&
+        activeType !== "portsServices" && (
         <AssetDetailDrawer
           asset={selectedAsset}
           assetType={activeType}
