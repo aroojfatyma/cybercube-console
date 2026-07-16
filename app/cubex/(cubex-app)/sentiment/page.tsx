@@ -112,6 +112,7 @@ const RISK_LEVEL_OPTIONS: { label: string; value: RiskLevelValue }[] = [
 ]
 
 const DEFAULT_PAGE_SIZE = 10
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
 const ANALYTICS_PAGE_SIZE = 100
 const MAX_ANALYTICS_RECORDS = 5000
 const MENTIONS_CHART_COLOR = "#A78BFA"
@@ -240,7 +241,8 @@ export default function SentimentAnalysisPage() {
   const [endDateFilter, setEndDateFilter] = useState("")
 
   const [page, setPage] = useState(1)
-  const [limit] = useState(DEFAULT_PAGE_SIZE)
+  const [pageDraft, setPageDraft] = useState("1")
+  const [limit, setLimit] = useState(DEFAULT_PAGE_SIZE)
 
   const [keywords, setKeywords] = useState<string[]>([])
   const [isKeywordsLoading, setIsKeywordsLoading] = useState(false)
@@ -318,6 +320,8 @@ export default function SentimentAnalysisPage() {
   }, [organizationFilter, scopedOrgIds, selectedOrganizationId])
 
   const totalPages = useMemo(() => Math.max(1, Math.ceil(totalRecords / limit)), [limit, totalRecords])
+  const startRecord = totalRecords === 0 ? 0 : (page - 1) * limit + 1
+  const endRecord = Math.min(page * limit, totalRecords)
   const isSummaryLoading = isLoading || isAnalyticsLoading
 
   const sentimentCounts = useMemo(() => {
@@ -746,6 +750,7 @@ export default function SentimentAnalysisPage() {
     setOrganizationFilter("all")
     setKeywordFilter("all")
     setPage(1)
+    setPageDraft("1")
     setRefreshToken((prev) => prev + 1)
   }, [selectedOrganizationScopeKey])
 
@@ -757,7 +762,29 @@ export default function SentimentAnalysisPage() {
 
   useEffect(() => {
     setPage(1)
+    setPageDraft("1")
   }, [platformFilter, organizationFilter, keywordFilter, sentimentFilter, riskFilter, startDateFilter, endDateFilter, searchQuery])
+
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.min(Math.max(nextPage, 1), totalPages)
+    setPage(clamped)
+    setPageDraft(String(clamped))
+  }
+
+  const commitPageDraft = () => {
+    const nextPage = Number(pageDraft)
+    if (!Number.isInteger(nextPage)) {
+      setPageDraft(String(page))
+      return
+    }
+    goToPage(nextPage)
+  }
+
+  const handlePageSizeChange = (value: string) => {
+    setLimit(Number(value))
+    setPage(1)
+    setPageDraft("1")
+  }
 
   const openDetails = async (post: SentimentPost) => {
     setSelectedPost(post)
@@ -882,6 +909,7 @@ export default function SentimentAnalysisPage() {
       setIsCreateOpen(false)
       resetCreateForm()
       setPage(1)
+      setPageDraft("1")
       setRefreshToken((prev) => prev + 1)
       await fetchPosts(1, true)
     } catch (error) {
@@ -1049,6 +1077,7 @@ export default function SentimentAnalysisPage() {
       const nextPage = page > 1 && posts.length === 1 ? page - 1 : page
       if (nextPage !== page) {
         setPage(nextPage)
+        setPageDraft(String(nextPage))
       }
       setRefreshToken((prev) => prev + 1)
       await fetchPosts(nextPage, true)
@@ -1680,25 +1709,67 @@ export default function SentimentAnalysisPage() {
               </TableBody>
             </Table>
           </div>
-          <div className="mt-4 flex items-center justify-end gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="bg-transparent"
-              disabled={page <= 1 || isLoading}
-              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
-            >
-              Previous
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="bg-transparent"
-              disabled={page >= totalPages || isLoading}
-              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
-            >
-              Next
-            </Button>
+          <div className="mt-4 flex flex-col items-center justify-between gap-4 border-t border-border pt-4 lg:flex-row">
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Show</span>
+              <Select value={String(limit)} onValueChange={handlePageSizeChange} disabled={isLoading}>
+                <SelectTrigger className="h-8 w-20 text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PAGE_SIZE_OPTIONS.map((option) => (
+                    <SelectItem key={option} value={String(option)}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <span className="text-sm text-muted-foreground">mentions per page</span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="text-sm text-muted-foreground">
+                Showing {startRecord}-{endRecord} of {totalRecords.toLocaleString()} mentions
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 bg-transparent px-3"
+                disabled={page <= 1 || isLoading}
+                onClick={() => goToPage(page - 1)}
+              >
+                Previous
+              </Button>
+              <div className="flex items-center gap-2 px-1">
+                <span className="text-sm text-muted-foreground">Page</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageDraft}
+                  onChange={(event) => setPageDraft(event.target.value)}
+                  onBlur={commitPageDraft}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  disabled={isLoading}
+                  className="h-8 w-16 text-center text-sm"
+                  aria-label="Current page"
+                />
+                <span className="text-sm text-muted-foreground">of {totalPages}</span>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 bg-transparent px-3"
+                disabled={page >= totalPages || isLoading}
+                onClick={() => goToPage(page + 1)}
+              >
+                Next
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -2157,14 +2228,6 @@ export default function SentimentAnalysisPage() {
                 <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
                   <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Date of Creation</p>
                   <p className="mt-2 text-sm font-semibold text-foreground">{formatDateOnly(selectedPost.dateOfCreation)}</p>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider</p>
-                  <p className="mt-2 text-sm font-semibold text-foreground">{selectedPost.provider || "-"}</p>
-                </div>
-                <div className="rounded-lg border border-border/70 bg-muted/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Provider Post ID</p>
-                  <p className="mt-2 truncate text-sm font-semibold text-foreground">{selectedPost.providerPostId || "-"}</p>
                 </div>
               </div>
 

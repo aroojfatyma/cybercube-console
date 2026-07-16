@@ -79,6 +79,7 @@ export const ENDPOINT_CACHE_MAP: Record<string, CacheType> = {
   // Job status polling - must not cache so each poll gets fresh status and we can see "finished"
   '/api/proxy/info-stealer/populate/status': CacheType.NO_CACHE,
   '/api/proxy/breaches/sync/job': CacheType.NO_CACHE,
+  '/social-media/sentiment-posts/scan-runs': CacheType.NO_CACHE,
 
   // TPRM (vendor risk) — changes on approve/reject/tier/update; Redux GET cache caused stale UI
   '/api/proxy/tprm/': CacheType.NO_CACHE,

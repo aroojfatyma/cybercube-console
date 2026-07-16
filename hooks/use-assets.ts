@@ -23,7 +23,7 @@ interface UseAssetsOptions {
   assetType: AssetType
   enabled?: boolean
   orgId?: string // Deprecated: use orgIds instead
-  /** Numeric organization IDs (e.g. organization.id). If empty or undefined, show all organizations. */
+  /** Numeric organization IDs (e.g. organization.id). If empty or undefined, omit org filter (backend scopes). */
   orgIds?: number[]
 }
 
@@ -40,8 +40,9 @@ interface UseAssetsReturn<T = any> {
   getOne: (id: number) => Promise<T | null>
 }
 
-// Asset list APIs return only assets for the authenticated user's subscription organizations (backend
-// enforces this via findAllForUser). Optional organization_id further restricts to a subset of those orgs.
+// Asset list APIs return only assets for the authenticated user's allowed organizations for the
+// active subscription (backend enforces via findAllForUser). Optional organization_id further
+// restricts to a subset; omitting it means "all accessible" for that active subscription.
 
 // Map asset types to API endpoints
 const getApiEndpoint = (assetType: AssetType): string => {
