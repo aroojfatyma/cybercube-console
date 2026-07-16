@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { apiClient } from "@/lib/api-client"
 import { useAuth } from "@/contexts/auth-context"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
@@ -20,6 +20,132 @@ interface ModuleAccessResponse {
   allowedModules: { product: string; subModules: string[] }[] | null
 }
 
+type SharedModuleAccessState = {
+  cacheKey: string
+  raw: ModuleAccessResponse | null
+  loading: boolean
+  error: Error | null
+  hasResolvedOnce: boolean
+}
+
+const listeners = new Set<() => void>()
+
+let shared: SharedModuleAccessState = {
+  cacheKey: "",
+  raw: null,
+  loading: false,
+  error: null,
+  hasResolvedOnce: false,
+}
+
+let inFlightKey: string | null = null
+
+function emit() {
+  listeners.forEach((listener) => listener())
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+function getSnapshot() {
+  return shared
+}
+
+function buildCacheKey(isClientUser: boolean, activeSubscriptionId: number | null): string {
+  if (isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1) {
+    return `client:${activeSubscriptionId}`
+  }
+  return isClientUser ? "client:default" : "internal"
+}
+
+function buildEndpoint(isClientUser: boolean, activeSubscriptionId: number | null): string {
+  return isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1
+    ? `/auth/me/module-access?subscriptionId=${activeSubscriptionId}`
+    : "/auth/me/module-access"
+}
+
+function resetSharedForAuth() {
+  shared = {
+    cacheKey: "",
+    raw: null,
+    loading: false,
+    error: null,
+    hasResolvedOnce: false,
+  }
+  inFlightKey = null
+  emit()
+}
+
+async function loadModuleAccess(
+  cacheKey: string,
+  endpoint: string,
+  options: { background: boolean },
+) {
+  if (inFlightKey === cacheKey) return
+  inFlightKey = cacheKey
+
+  if (!options.background) {
+    shared = { ...shared, cacheKey, loading: true, error: null }
+  } else {
+    shared = { ...shared, cacheKey, loading: true }
+  }
+  emit()
+
+  try {
+    const res = await apiClient.get<ModuleAccessResponse>(endpoint, undefined, true)
+    if (inFlightKey !== cacheKey) return
+
+    if (res.error) {
+      shared = {
+        ...shared,
+        cacheKey,
+        error: new Error(res.error),
+        raw: shared.raw ?? { allowedModules: [] },
+        loading: false,
+        hasResolvedOnce: true,
+      }
+      return
+    }
+
+    const body = (res as { data?: ModuleAccessResponse }).data
+    if (!body || typeof body !== "object") {
+      shared = {
+        ...shared,
+        cacheKey,
+        raw: shared.raw ?? { allowedModules: [] },
+        loading: false,
+        hasResolvedOnce: true,
+      }
+      return
+    }
+
+    shared = {
+      cacheKey,
+      raw: { allowedModules: (body as ModuleAccessResponse).allowedModules ?? null },
+      loading: false,
+      error: null,
+      hasResolvedOnce: true,
+    }
+  } catch (e) {
+    if (inFlightKey !== cacheKey) return
+    shared = {
+      ...shared,
+      cacheKey,
+      error: e instanceof Error ? e : new Error(String(e)),
+      raw: shared.raw ?? { allowedModules: [] },
+      loading: false,
+      hasResolvedOnce: true,
+    }
+  } finally {
+    if (inFlightKey === cacheKey) {
+      inFlightKey = null
+    }
+    emit()
+  }
+}
+
 /**
  * Returns the current user's subscription-based module access for sidebar visibility.
  * - Internal users with access_all_products: no module restriction.
@@ -32,18 +158,18 @@ export function useSubscriptionModuleAccess(): {
   allowedByProduct: AllowedByProduct | null
   isLoading: boolean
   error: Error | null
+  /** True once module access has been resolved at least once for the current cache key. */
+  hasResolvedAccess: boolean
 } {
   const { isAuthenticated } = useAuth()
   const {
-    profile,
     isInternalUser,
     isClientUser,
     internalPermissions,
     isLoading: rbacLoading,
+    profile,
   } = useActorRbac()
-  const [raw, setRaw] = useState<ModuleAccessResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [err, setErr] = useState<Error | null>(null)
+  const sharedState = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const [activeSubscriptionId, setActiveSubscriptionId] = useState<number | null>(() =>
     getClientActiveSubscriptionId(),
   )
@@ -66,56 +192,46 @@ export function useSubscriptionModuleAccess(): {
 
   useEffect(() => {
     if (!isAuthenticated) {
-      setRaw(null)
-      setLoading(false)
-      setErr(null)
-      return
-    }
-    // Wait for profile/RBAC so we don't fetch the wrong scope, then briefly lock products.
-    if (rbacLoading || multiSubClientWaitingForActive) {
-      setLoading(true)
+      resetSharedForAuth()
       return
     }
 
-    let cancelled = false
-    // Drop prior subscription's modules so we never flash the wrong product access.
-    setRaw(null)
-    setLoading(true)
-    setErr(null)
-    const endpoint =
-      isClientUser && activeSubscriptionId != null && activeSubscriptionId >= 1
-        ? `/auth/me/module-access?subscriptionId=${activeSubscriptionId}`
-        : "/auth/me/module-access"
-    apiClient
-      .get<ModuleAccessResponse>(endpoint, undefined, true)
-      .then((res) => {
-        if (cancelled) return
-        if (res.error) {
-          setErr(new Error(res.error))
-          // Keep previous access on error so the home page doesn't flash Locked.
-          setRaw((prev) => prev ?? { allowedModules: [] })
-          return
-        }
-        const body = (res as { data?: ModuleAccessResponse }).data
-        if (!body || typeof body !== "object") {
-          // Keep previous access on malformed responses.
-          setRaw((prev) => prev ?? { allowedModules: [] })
-          return
-        }
-        setRaw({ allowedModules: (body as ModuleAccessResponse).allowedModules ?? null })
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setErr(e instanceof Error ? e : new Error(String(e)))
-          setRaw((prev) => prev ?? { allowedModules: [] })
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
+    if (rbacLoading || multiSubClientWaitingForActive) {
+      shared = { ...shared, loading: true }
+      emit()
+      return
     }
+
+    const cacheKey = buildCacheKey(isClientUser, activeSubscriptionId)
+    const endpoint = buildEndpoint(isClientUser, activeSubscriptionId)
+    const subscriptionChanged = shared.cacheKey !== "" && shared.cacheKey !== cacheKey
+    const hasCachedDataForKey = shared.cacheKey === cacheKey && shared.hasResolvedOnce
+
+    if (subscriptionChanged) {
+      shared = {
+        cacheKey,
+        raw: null,
+        loading: true,
+        error: null,
+        hasResolvedOnce: false,
+      }
+      emit()
+      void loadModuleAccess(cacheKey, endpoint, { background: false })
+      return
+    }
+
+    if (shared.cacheKey !== cacheKey) {
+      shared = { ...shared, cacheKey, loading: !hasCachedDataForKey }
+      emit()
+    }
+
+    if (hasCachedDataForKey) {
+      // Stale-while-revalidate: keep sidebar stable while refreshing in the background.
+      void loadModuleAccess(cacheKey, endpoint, { background: true })
+      return
+    }
+
+    void loadModuleAccess(cacheKey, endpoint, { background: false })
   }, [
     isAuthenticated,
     isClientUser,
@@ -124,13 +240,14 @@ export function useSubscriptionModuleAccess(): {
     multiSubClientWaitingForActive,
   ])
 
-  const accessPending = loading || rbacLoading || multiSubClientWaitingForActive
+  const accessPending =
+    sharedState.loading || rbacLoading || multiSubClientWaitingForActive
 
   const allowedByProduct = useMemo((): AllowedByProduct | null => {
     if (isInternalUser && internalHasFullProductAccess(internalPermissions)) return null
     // While loading, do not fail closed to an empty map (that looks like Locked).
-    if (accessPending && raw == null) return null
-    const list = raw?.allowedModules
+    if (accessPending && sharedState.raw == null) return null
+    const list = sharedState.raw?.allowedModules
     if (list == null) {
       // Client users must never fail open when subscription modules are unknown after load.
       return isClientUser ? new Map<string, Set<string>>() : null
@@ -140,12 +257,19 @@ export function useSubscriptionModuleAccess(): {
       map.set(product, new Set(subModules ?? []))
     }
     return map
-  }, [accessPending, internalPermissions, isClientUser, isInternalUser, raw])
+  }, [
+    accessPending,
+    internalPermissions,
+    isClientUser,
+    isInternalUser,
+    sharedState.raw,
+  ])
 
   return {
     allowedByProduct: allowedByProduct ?? null,
     isLoading: accessPending,
-    error: err,
+    error: sharedState.error,
+    hasResolvedAccess: sharedState.hasResolvedOnce && sharedState.cacheKey === buildCacheKey(isClientUser, activeSubscriptionId),
   }
 }
 

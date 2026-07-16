@@ -16,7 +16,7 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { isLoading: rbacLoading } = useActorRbac()
   const { canViewCubeSight, canAccessModule } = usePlatformRbac()
-  const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
+  const { allowedByProduct, isLoading: accessLoading, hasResolvedAccess } = useSubscriptionModuleAccess()
 
   const canAccessVendorRisk = canAccessModule("EASM", "vendor_risk", allowedByProduct)
   const hasCubeSightAccess =
@@ -73,7 +73,13 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
     fetchOrganizationsIfNeeded()
   }, [isAuthenticated, authLoading])
 
-  if (accessLoading || rbacLoading || (isAuthenticated && !hasCubeSightAccess)) {
+  // Block only on the first module-access resolve. Asset loading must not hide the shell.
+  const waitingForInitialAccess = accessLoading && !hasResolvedAccess
+  if (rbacLoading || waitingForInitialAccess) {
+    return null
+  }
+
+  if (isAuthenticated && !accessLoading && !hasCubeSightAccess) {
     return null
   }
 

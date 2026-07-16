@@ -19,7 +19,7 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
   const { open } = useSidebarState()
   const { isAuthenticated, isLoading: authLoading } = useAuth()
   const { canViewCubeX, isLoading: rbacLoading } = useCubeXRbac()
-  const { allowedByProduct, isLoading: accessLoading } = useSubscriptionModuleAccess()
+  const { allowedByProduct, isLoading: accessLoading, hasResolvedAccess } = useSubscriptionModuleAccess()
 
   const hasCubeXAccess =
     canViewCubeX && hasPlatformAccess(allowedByProduct, "DRP")
@@ -75,7 +75,12 @@ export default function CubeXClientLayout({ children }: { children: React.ReactN
     fetchOrganizationsIfNeeded()
   }, [isAuthenticated, authLoading])
 
-  if (accessLoading || rbacLoading || (isAuthenticated && !hasCubeXAccess)) {
+  const waitingForInitialAccess = accessLoading && !hasResolvedAccess
+  if (rbacLoading || waitingForInitialAccess) {
+    return null
+  }
+
+  if (isAuthenticated && !accessLoading && !hasCubeXAccess) {
     return null
   }
 
