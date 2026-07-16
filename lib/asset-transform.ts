@@ -145,6 +145,22 @@ function determineRisk(asset: ApiAsset, assetType: AssetType): "Low" | "Medium" 
     if (daysUntilExpiry < 30) return "Medium" // Expiring soon
   }
   
+  // Certificate expiry risk from enrich fields
+  if (assetType === "certificates") {
+    const isExpired = asset.is_expired === true
+    const expiryRaw = asset.valid_to || asset.expiration_date
+    if (isExpired) return "High"
+    if (expiryRaw) {
+      const expiryDate = new Date(expiryRaw)
+      if (!Number.isNaN(expiryDate.getTime())) {
+        const daysUntilExpiry = Math.floor((expiryDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+        if (daysUntilExpiry < 0) return "High"
+        if (daysUntilExpiry < 30) return "Medium"
+      }
+    }
+    if (asset.is_self_signed === true) return "Medium"
+  }
+
   return "Low"
 }
 
@@ -738,74 +754,170 @@ function transformOpenPort(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformCertificate(asset: ApiAsset, baseRow: AssetRow): AssetRow {
-  // Use correct field names from cs-certificate entity, but keep original structure
+  const toDateLabel = (value: unknown): string => {
+    if (value == null || value === "") return ""
+    if (typeof value === "string") return value.includes("T") ? value.split("T")[0] : value
+    try {
+      const date = new Date(value as string | number | Date)
+      if (Number.isNaN(date.getTime())) return ""
+      return date.toISOString().split("T")[0]
+    } catch {
+      return ""
+    }
+  }
+
+  const asStringList = (value: unknown): string[] => {
+    if (Array.isArray(value)) {
+      return value.map((entry) => String(entry).trim()).filter(Boolean)
+    }
+    if (typeof value === "string" && value.trim()) return [value.trim()]
+    return []
+  }
+
   const subjectCn = asset.subject_cn || asset.domain_name || asset.common_name || asset.subject || ""
   const issuerCn = asset.issuer_cn || asset.issuer || asset.issuer_name || ""
   const expiryDate = asset.valid_to || asset.expiration_date
   const validFrom = asset.valid_from
-  const isExpiringSoon = expiryDate && new Date(expiryDate) < new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-  
-  // Extract associated domains and hostnames
-  const associatedDomains = Array.isArray(asset.associated_domains) 
-    ? asset.associated_domains 
-    : asset.associated_domains 
-      ? [asset.associated_domains] 
-      : []
-  
-  const associatedHostnames = Array.isArray(asset.associated_hostnames) 
-    ? asset.associated_hostnames 
-    : asset.associated_hostnames 
-      ? [asset.associated_hostnames] 
-      : []
-  
-  const sanDns = Array.isArray(asset.san_dns) 
-    ? asset.san_dns 
-    : asset.san_dns 
-      ? [asset.san_dns] 
-      : []
-  
-  // Combine all domain-related arrays
+  const validFromLabel = toDateLabel(validFrom)
+  const validToLabel = toDateLabel(expiryDate)
+  const firstSeenLabel = toDateLabel(asset.first_seen)
+  const lastSeenLabel = toDateLabel(asset.last_seen)
+
+  const associatedDomains = asStringList(asset.associated_domains)
+  const associatedHostnames = asStringList(asset.associated_hostnames)
+  const sanDns = asStringList(asset.san_dns)
+  const discoverySources = asStringList(asset.discovery_sources)
   const allDomains = [...new Set([...associatedDomains, ...associatedHostnames, ...sanDns])]
-  
+
+  const isExpiredFlag =
+    asset.is_expired !== null && asset.is_expired !== undefined ? Boolean(asset.is_expired) : null
+  const expiryMs = expiryDate ? new Date(expiryDate).getTime() : NaN
+  const daysUntilExpiry = !Number.isNaN(expiryMs)
+    ? Math.floor((expiryMs - Date.now()) / (1000 * 60 * 60 * 24))
+    : null
+  const isExpiringSoon =
+    daysUntilExpiry != null && daysUntilExpiry >= 0 && daysUntilExpiry < 30
+  const computedExpired =
+    isExpiredFlag === true || (daysUntilExpiry != null && daysUntilExpiry < 0)
+
+  let status = "Unknown"
+  if (computedExpired) status = "Expired"
+  else if (isExpiringSoon) status = "Expiring Soon"
+  else if (validToLabel || isExpiredFlag === false) status = "Valid"
+
+  const validationType =
+    typeof asset.validation_type === "string" && asset.validation_type.trim()
+      ? asset.validation_type.trim().toUpperCase()
+      : ""
+
+  const normalized =
+    asset.normalized_data && typeof asset.normalized_data === "object"
+      ? (asset.normalized_data as Record<string, any>)
+      : null
+
+  const subjectOrg =
+    (normalized?.subject?.organization as string | null | undefined)?.trim() || ""
+  const subjectCountry =
+    (normalized?.subject?.country as string | null | undefined)?.trim() || ""
+  const issuerOrg =
+    (normalized?.issuer?.organization as string | null | undefined)?.trim() || ""
+  const issuerCountry =
+    (normalized?.issuer?.country as string | null | undefined)?.trim() || ""
+  const tlsVersion =
+    (normalized?.connection_crypto?.negotiated_tls_version as string | null | undefined)?.trim() ||
+    ""
+  const fingerprintMd5 =
+    (normalized?.fingerprints_extra?.md5 as string | null | undefined)?.trim() || ""
+  const fingerprintSha1 =
+    (normalized?.fingerprints_extra?.sha1 as string | null | undefined)?.trim() || ""
+  const fingerprintJarm =
+    (normalized?.fingerprints_extra?.jarm as string | null | undefined)?.trim() || ""
+  const supportedTlsVersions = Array.isArray(normalized?.capabilities?.supported_tls_versions)
+    ? (normalized!.capabilities.supported_tls_versions as unknown[])
+        .map((entry) => String(entry).trim())
+        .filter(Boolean)
+    : []
+  const subjectAltNamesFromNormalized = Array.isArray(normalized?.subject_alt_names)
+    ? (normalized!.subject_alt_names as unknown[]).map((entry) => String(entry).trim()).filter(Boolean)
+    : []
+  const resolvedSanDns = sanDns.length > 0 ? sanDns : subjectAltNamesFromNormalized
+
+  const riskIndicators: string[] = []
+  if (computedExpired) riskIndicators.push("Certificate expired")
+  else if (isExpiringSoon && daysUntilExpiry != null) {
+    riskIndicators.push(`Expires in ${daysUntilExpiry} day${daysUntilExpiry === 1 ? "" : "s"}`)
+  }
+  if (asset.is_self_signed === true) riskIndicators.push("Self-signed certificate")
+  if (validationType === "DV") riskIndicators.push("Domain validation only (DV)")
+
+  const metadata = [
+    { label: "Subject CN", value: subjectCn || "-" },
+    { label: "Issuer CN", value: issuerCn || "-" },
+    { label: "Valid From", value: validFromLabel || "-" },
+    { label: "Valid To", value: validToLabel || "-" },
+    { label: "Status", value: status },
+    { label: "Validation Type", value: validationType || "-" },
+    { label: "Fingerprint SHA-256", value: asset.fingerprint_sha256 || "-" },
+    { label: "Serial Number", value: asset.serial_number || "-" },
+    { label: "Signature Algorithm", value: asset.signature_algorithm || "-" },
+    { label: "Cipher", value: asset.cipher || "-" },
+    { label: "TLS Version", value: tlsVersion || "-" },
+    { label: "Self Signed", value: asset.is_self_signed == null ? "-" : asset.is_self_signed ? "Yes" : "No" },
+    { label: "Subject Organization", value: subjectOrg || "-" },
+    { label: "Issuer Organization", value: issuerOrg || "-" },
+  ]
+
   return {
     ...baseRow,
     name: subjectCn,
     issuer: issuerCn,
-    validFrom: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "",
-    validTo: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "",
-    expiry: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "",
-    status: expiryDate && new Date(expiryDate) > new Date() ? "Valid" : "Expired",
-    isExpired: asset.is_expired !== null && asset.is_expired !== undefined ? asset.is_expired : false,
-    isSelfSigned: asset.is_self_signed !== null && asset.is_self_signed !== undefined ? asset.is_self_signed : null,
+    validFrom: validFromLabel,
+    validTo: validToLabel,
+    expiry: validToLabel,
+    firstSeen: firstSeenLabel,
+    lastSeen: lastSeenLabel || baseRow.lastSeen,
+    status,
+    isExpired: computedExpired,
+    isSelfSigned:
+      asset.is_self_signed !== null && asset.is_self_signed !== undefined ? asset.is_self_signed : null,
+    daysUntilExpiry,
+    validationType,
     fingerprintSha256: asset.fingerprint_sha256 || "",
+    fingerprintMd5,
+    fingerprintSha1,
+    fingerprintJarm,
     serialNumber: asset.serial_number || "",
     signatureAlgorithm: asset.signature_algorithm || "",
     cipher: asset.cipher || "",
+    tlsVersion,
+    supportedTlsVersions,
+    subjectOrg,
+    subjectCountry,
+    issuerOrg,
+    issuerCountry,
     associatedDomains: allDomains,
-    associatedHostnames: associatedHostnames,
-    sanDns: sanDns,
+    associatedHostnames,
+    sanDns: resolvedSanDns,
+    discoverySources,
+    normalizedData: normalized,
     csDomainId: asset.cs_domain_id?.toString() || "",
     assetId: asset.asset_id?.toString() || "",
+    organizationId: getNumericOrganizationId(asset),
     detail: {
       ...baseRow.detail,
-      metadata: [
-        { label: "Certificate", value: subjectCn || "" },
-        { label: "Issuer", value: issuerCn || "-" },
-        { label: "Valid From", value: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "-" },
-        { label: "Valid To", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
-        { label: "Status", value: expiryDate && new Date(expiryDate) > new Date() ? "Valid" : "Expired" },
-      ],
-      riskIndicators: isExpiringSoon ? ["Expiry in 30 days"] : [],
+      metadata,
+      riskIndicators,
       relationships: [
         { label: "Associated Domains", items: allDomains },
         { label: "Associated Hostnames", items: associatedHostnames },
-        { label: "SAN DNS", items: sanDns },
+        { label: "SAN DNS", items: resolvedSanDns },
+        { label: "Discovery Sources", items: discoverySources },
       ],
       timeline: [
-        { label: "Issued", value: validFrom ? (typeof validFrom === 'string' ? validFrom.split("T")[0] : new Date(validFrom).toISOString().split("T")[0]) : "-" },
-        { label: "Expires", value: expiryDate ? (typeof expiryDate === 'string' ? expiryDate.split("T")[0] : new Date(expiryDate).toISOString().split("T")[0]) : "-" },
-        { label: "Last Seen", value: asset.last_seen ? (typeof asset.last_seen === 'string' ? asset.last_seen.split("T")[0] : new Date(asset.last_seen).toISOString().split("T")[0]) : "-" },
-        { label: "First Seen", value: asset.first_seen ? (typeof asset.first_seen === 'string' ? asset.first_seen.split("T")[0] : new Date(asset.first_seen).toISOString().split("T")[0]) : "-" },
+        { label: "Issued", value: validFromLabel || "-" },
+        { label: "Expires", value: validToLabel || "-" },
+        { label: "First Seen", value: firstSeenLabel || "-" },
+        { label: "Last Seen", value: lastSeenLabel || "-" },
       ],
     },
   }

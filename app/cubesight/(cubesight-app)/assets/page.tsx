@@ -44,6 +44,7 @@ import {
 import { HostsView, HostsViewSkeleton } from "@/components/cubesight/assets/hosts-view"
 import { IpsView, IpsViewSkeleton } from "@/components/cubesight/assets/ips-view"
 import { PortsView, PortsViewSkeleton } from "@/components/cubesight/assets/ports-view"
+import { CertificatesView, CertificatesViewSkeleton } from "@/components/cubesight/assets/certificates-view"
 import {
   Dialog,
   DialogContent,
@@ -485,6 +486,26 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
         options: [],
         getValues: (row) => (typeof row.issuer === "string" ? normalizeFilterValues([row.issuer]) : []),
       },
+      {
+        key: "validationType",
+        label: "Validation",
+        options: [],
+        getValues: (row) => {
+          const value = typeof (row as any).validationType === "string" ? (row as any).validationType : ""
+          return normalizeFilterValues([value].filter(Boolean))
+        },
+      },
+      {
+        key: "selfSigned",
+        label: "Self-signed",
+        options: [],
+        getValues: (row) => {
+          const value = (row as any).isSelfSigned
+          if (value === true) return ["Yes"]
+          if (value === false) return ["No"]
+          return []
+        },
+      },
     ],
     webAssets: [
       { key: "status", label: "Status", options: [], getValues: (row) => (typeof row.status === "string" ? normalizeFilterValues([row.status]) : []) },
@@ -539,7 +560,7 @@ const searchFieldsByType: Record<AssetTypeId, string[]> = {
   hosts: ["name", "domain", "ip", "resolvedIp"],
   ips: ["name", "asn", "cloudProvider", "country", "asnOrg"],
   portsServices: ["name", "host", "port"],
-  certificates: ["name", "issuer", "expiry"],
+  certificates: ["name", "issuer", "expiry", "fingerprintSha256", "validationType", "serialNumber"],
   webAssets: ["name", "hosting", "exposure"],
   technologies: ["name", "coverage", "assetsIp"],
   dns: ["name", "type", "value"],
@@ -969,7 +990,12 @@ export default function AssetsPage() {
   const remove = activeResult.remove
 
   const itemsPerPage =
-    activeType === "hosts" || activeType === "ips" || activeType === "portsServices" ? 5 : 100
+    activeType === "hosts" ||
+    activeType === "ips" ||
+    activeType === "portsServices" ||
+    activeType === "certificates"
+      ? 5
+      : 100
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
   const [currentPageTotal, setCurrentPageTotal] = useState(0)
   const [pageLoading, setPageLoading] = useState(false)
@@ -980,6 +1006,8 @@ export default function AssetsPage() {
   const [allIpsLoading, setAllIpsLoading] = useState(false)
   const [allPortsRawData, setAllPortsRawData] = useState<any[]>([])
   const [allPortsLoading, setAllPortsLoading] = useState(false)
+  const [allCertsRawData, setAllCertsRawData] = useState<any[]>([])
+  const [allCertsLoading, setAllCertsLoading] = useState(false)
 
   // Pass organization_id only when specific orgs are selected. Empty = omit; backend scopes
   // to the user's assigned orgs for the active subscription.
@@ -995,7 +1023,12 @@ export default function AssetsPage() {
   // so that changing page triggers a real request and avoids cache showing wrong data.
   // Hostnames/IPs tabs load the full inventory separately for client-side filter + pagination.
   useEffect(() => {
-    if (activeType === "hosts" || activeType === "ips" || activeType === "portsServices") {
+    if (
+      activeType === "hosts" ||
+      activeType === "ips" ||
+      activeType === "portsServices" ||
+      activeType === "certificates"
+    ) {
       setPageLoading(false)
       return
     }
@@ -1030,7 +1063,7 @@ export default function AssetsPage() {
   }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
   const loadAllInventoryForType = useCallback(
-    async (type: "hosts" | "ips" | "portsServices") => {
+    async (type: "hosts" | "ips" | "portsServices" | "certificates") => {
       const limit = 100
       let page = 1
       let allData: any[] = []
@@ -1057,6 +1090,10 @@ export default function AssetsPage() {
   const loadAllIpsInventory = useCallback(() => loadAllInventoryForType("ips"), [loadAllInventoryForType])
   const loadAllPortsInventory = useCallback(
     () => loadAllInventoryForType("portsServices"),
+    [loadAllInventoryForType],
+  )
+  const loadAllCertsInventory = useCallback(
+    () => loadAllInventoryForType("certificates"),
     [loadAllInventoryForType],
   )
 
@@ -1125,6 +1162,28 @@ export default function AssetsPage() {
       cancelled = true
     }
   }, [activeType, loadAllPortsInventory])
+
+  useEffect(() => {
+    if (activeType !== "certificates") return
+
+    let cancelled = false
+    setAllCertsLoading(true)
+
+    loadAllCertsInventory()
+      .then((allData) => {
+        if (!cancelled) setAllCertsRawData(allData)
+      })
+      .catch(() => {
+        if (!cancelled) setAllCertsRawData([])
+      })
+      .finally(() => {
+        if (!cancelled) setAllCertsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, loadAllCertsInventory])
 
   const refreshCurrentAssetPage = useCallback(async (cacheBust: boolean = false) => {
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -1268,6 +1327,11 @@ export default function AssetsPage() {
           loadAllPortsInventory()
             .then((allData) => setAllPortsRawData(allData))
             .catch(() => setAllPortsRawData([]))
+        }
+        if (activeType === "certificates") {
+          loadAllCertsInventory()
+            .then((allData) => setAllCertsRawData(allData))
+            .catch(() => setAllCertsRawData([]))
         }
       } else {
         setDeleteError("Failed to delete asset")
@@ -1783,6 +1847,11 @@ export default function AssetsPage() {
     [allPortsRawData, transformInventoryRows],
   )
 
+  const allCertsRows = useMemo(
+    () => transformInventoryRows(allCertsRawData, "certificates"),
+    [allCertsRawData, transformInventoryRows],
+  )
+
   const filterSourceRows = useMemo(() => {
     if (activeType === "hosts") {
       return allHostsRows
@@ -1792,6 +1861,9 @@ export default function AssetsPage() {
     }
     if (activeType === "portsServices") {
       return allPortsRows
+    }
+    if (activeType === "certificates") {
+      return allCertsRows
     }
 
     const source = Array.isArray(activeResult.data) ? activeResult.data : []
@@ -1805,6 +1877,7 @@ export default function AssetsPage() {
     allHostsRows,
     allIpsRows,
     allPortsRows,
+    allCertsRows,
     activeResult.data,
     activeRows,
     transformInventoryRows,
@@ -1872,7 +1945,10 @@ export default function AssetsPage() {
   }, [activeRows])
 
   const inventoryRowsForFilter =
-    activeType === "hosts" || activeType === "ips" || activeType === "portsServices"
+    activeType === "hosts" ||
+    activeType === "ips" ||
+    activeType === "portsServices" ||
+    activeType === "certificates"
       ? filterSourceRows
       : activeRows
 
@@ -1927,7 +2003,10 @@ export default function AssetsPage() {
   }, [filterSourceRows, contextFilters, contextFiltersForType, getFilterValuesForRow])
 
   const useClientPagination =
-    activeType === "hosts" || activeType === "ips" || activeType === "portsServices"
+    activeType === "hosts" ||
+    activeType === "ips" ||
+    activeType === "portsServices" ||
+    activeType === "certificates"
   const totalFromApi = currentPageTotal ?? 0
   const listTotal = useClientPagination ? filteredRows.length : totalFromApi
   const totalPages = Math.ceil(listTotal / itemsPerPage) || 1
@@ -2201,7 +2280,8 @@ export default function AssetsPage() {
           {activeType !== "domains" &&
             activeType !== "hosts" &&
             activeType !== "ips" &&
-            activeType !== "portsServices" && (
+            activeType !== "portsServices" &&
+            activeType !== "certificates" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -2234,7 +2314,8 @@ export default function AssetsPage() {
           {activeType !== "domains" &&
             activeType !== "hosts" &&
             activeType !== "ips" &&
-            activeType !== "portsServices" && (
+            activeType !== "portsServices" &&
+            activeType !== "certificates" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
@@ -2279,7 +2360,8 @@ export default function AssetsPage() {
             activeType !== "domains" &&
             activeType !== "hosts" &&
             activeType !== "ips" &&
-            activeType !== "portsServices" && (
+            activeType !== "portsServices" &&
+            activeType !== "certificates" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2871,10 +2953,152 @@ export default function AssetsPage() {
               </div>
             )}
 
+            {activeType === "certificates" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "certificates" && (allCertsLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <CertificatesViewSkeleton cardCount={5} />
+              </div>
+            )}
+
+            {activeType === "certificates" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading certificates</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch certificates. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "certificates" &&
+              !allCertsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              filteredRows.length === 0 &&
+              filterSourceRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No certificates found</p>
+                    <p className="text-xs text-muted-foreground">No certificate assets available yet.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "certificates" &&
+              !allCertsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              (filterSourceRows.length > 0 || filteredRows.length > 0) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <CertificatesView
+                  rows={paginatedRows}
+                  switchRows={filteredRows}
+                  allRows={filterSourceRows}
+                  switchFilters={contextFiltersForType}
+                  contextFilters={contextFilters}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchPlaceholder="Search certificate, issuer, expiry..."
+                  onContextFilterChange={(key, values) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [key]: values,
+                    }))
+                  }
+                  onClearContextFilters={() => setContextFilters({})}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  hasFilters={
+                    filteredRows.length !== filterSourceRows.length ||
+                    hasContextFiltersApplied ||
+                    searchQuery.trim().length > 0
+                  }
+                >
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="text-xs text-muted-foreground">
+                      Showing {filteredRows.length > 0 ? startIndex + 1 : 0} to {endIndex} of {listTotal.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                        disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </CertificatesView>
+              </div>
+            )}
+
             {activeType !== "domains" &&
               activeType !== "hosts" &&
               activeType !== "ips" &&
-              activeType !== "portsServices" && (
+              activeType !== "portsServices" &&
+              activeType !== "certificates" && (
             <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -3136,7 +3360,8 @@ export default function AssetsPage() {
       {selectedAsset &&
         activeType !== "domains" &&
         activeType !== "ips" &&
-        activeType !== "portsServices" && (
+        activeType !== "portsServices" &&
+        activeType !== "certificates" && (
         <AssetDetailDrawer
           asset={selectedAsset}
           assetType={activeType}
