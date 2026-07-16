@@ -1159,26 +1159,11 @@ body::-webkit-scrollbar-thumb:hover {
   flex: 1 1 0%;
 }
 
-/* Backend outage overlay — CyberCube purple theme (matches cyber-cube / CubeSight) */
-.outage-overlay {
-  --outage-bg: #221a3d;
-  --outage-card: #2b1f4d;
-  --outage-panel: #271c47;
-  --outage-secondary: #35275f;
-  --outage-muted: #2a1f4b;
-  --outage-border: #3a2b63;
-  --outage-fg: #f4efff;
-  --outage-muted-fg: #c1b3dd;
-  --outage-primary: #6f4ab1;
-  --outage-primary-soft: #7c5bc8;
-  --outage-glow: rgba(124, 92, 255, 0.45);
-}
-
 .outage-overlay-backdrop {
   background:
-    radial-gradient(ellipse 70% 50% at 50% 28%, rgba(111, 74, 177, 0.25), transparent 62%),
-    radial-gradient(ellipse 50% 40% at 85% 80%, rgba(124, 92, 255, 0.12), transparent 55%),
-    rgba(34, 26, 61, 0.45);
+    radial-gradient(ellipse 70% 50% at 50% 28%, color-mix(in oklch, var(--primary) 24%, transparent), transparent 62%),
+    radial-gradient(ellipse 50% 40% at 85% 80%, color-mix(in oklch, var(--chart-2) 12%, transparent), transparent 55%),
+    color-mix(in oklch, var(--background) 58%, transparent);
 }
 
 /* Blur the app shell; overlay is portaled outside #cybercube-app-root */
@@ -1192,23 +1177,23 @@ html.outage-overlay-open #cybercube-app-root {
 }
 
 .outage-overlay-card-surface {
-  background: var(--outage-card);
-  border-color: color-mix(in srgb, var(--outage-border) 90%, #7c5bc8);
-  color: var(--outage-fg);
+  background: var(--card);
+  border-color: color-mix(in oklch, var(--border) 80%, var(--primary));
+  color: var(--card-foreground);
   box-shadow:
-    0 30px 100px -60px rgba(124, 92, 255, 0.85),
-    0 0 0 1px rgba(124, 92, 255, 0.12);
+    0 30px 100px -60px color-mix(in oklch, var(--primary) 90%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--primary) 12%, transparent);
 }
 
 .outage-overlay-panel {
-  background: var(--outage-panel);
-  border-color: var(--outage-border);
+  background: color-mix(in oklch, var(--card) 78%, var(--background));
+  border-color: color-mix(in oklch, var(--border) 85%, var(--primary));
 }
 
 .outage-overlay-icon-shell {
-  background: color-mix(in srgb, var(--outage-secondary) 92%, transparent);
-  border-color: color-mix(in srgb, var(--outage-primary) 45%, var(--outage-border));
-  box-shadow: 0 18px 40px -24px var(--outage-glow);
+  background: color-mix(in oklch, var(--secondary) 88%, var(--background));
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  box-shadow: 0 18px 40px -24px color-mix(in oklch, var(--primary) 80%, transparent);
 }
 
 @keyframes outage-fade-up {
@@ -1283,10 +1268,10 @@ html.outage-overlay-open #cybercube-app-root {
 .outage-title-shimmer {
   background: linear-gradient(
     90deg,
-    #f4efff 0%,
-    #a78bfa 40%,
-    #7c5bc8 55%,
-    #f4efff 100%
+    var(--foreground) 0%,
+    color-mix(in oklch, var(--primary) 70%, var(--foreground)) 40%,
+    var(--primary) 55%,
+    var(--foreground) 100%
   );
   background-size: 200% auto;
   -webkit-background-clip: text;

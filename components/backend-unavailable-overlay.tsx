@@ -84,6 +84,55 @@ function formatElapsed(seconds: number) {
   return `${m}:${s}`
 }
 
+/** Always reset scroll/blur locks (also recovers from hot-reload stuck state). */
+function clearOutagePageLock() {
+  if (typeof document === 'undefined') return
+  const html = document.documentElement
+  const body = document.body
+  const appRoot = document.getElementById('cybercube-app-root')
+
+  html.classList.remove('outage-overlay-open')
+  body.classList.remove('outage-overlay-open')
+  html.style.overflow = ''
+  body.style.overflow = ''
+  body.style.position = ''
+  body.style.top = ''
+  body.style.width = ''
+  body.style.paddingRight = ''
+
+  if (appRoot) {
+    appRoot.style.filter = ''
+    appRoot.style.removeProperty('-webkit-filter')
+    appRoot.style.transform = ''
+    appRoot.style.pointerEvents = ''
+  }
+}
+
+function applyOutagePageLock(scrollY: number) {
+  const html = document.documentElement
+  const body = document.body
+  const appRoot = document.getElementById('cybercube-app-root')
+  const scrollbarGap = window.innerWidth - html.clientWidth
+
+  html.style.overflow = 'hidden'
+  body.style.overflow = 'hidden'
+  body.style.position = 'fixed'
+  body.style.top = `-${scrollY}px`
+  body.style.width = '100%'
+  html.classList.add('outage-overlay-open')
+  body.classList.add('outage-overlay-open')
+  if (scrollbarGap > 0) {
+    body.style.paddingRight = `${scrollbarGap}px`
+  }
+
+  if (appRoot) {
+    appRoot.style.filter = 'blur(12px)'
+    appRoot.style.setProperty('-webkit-filter', 'blur(12px)')
+    appRoot.style.transform = 'scale(1.015)'
+    appRoot.style.pointerEvents = 'none'
+  }
+}
+
 export function BackendUnavailableOverlay() {
   const isClient = useIsClient()
   const [visible, setVisible] = useState(() => getBackendUnavailable())
@@ -99,6 +148,7 @@ export function BackendUnavailableOverlay() {
   const [pointer, setPointer] = useState({ x: 50, y: 40 })
   const probingRef = useRef(false)
   const cardRef = useRef<HTMLDivElement>(null)
+  const scrollYRef = useRef(0)
 
   const secondsVisible =
     visibleSince != null ? Math.max(0, Math.floor((now - visibleSince) / 1000)) : 0
@@ -110,6 +160,7 @@ export function BackendUnavailableOverlay() {
       const result = await probeBackend()
       if (result.ok) {
         markBackendAvailable()
+        clearOutagePageLock()
         window.location.reload()
         return
       }
@@ -124,6 +175,8 @@ export function BackendUnavailableOverlay() {
   const handleTryAgain = useCallback(() => {
     if (retrying) return
     setRetrying(true)
+    markBackendAvailable()
+    clearOutagePageLock()
     window.location.reload()
   }, [retrying])
 
@@ -134,6 +187,13 @@ export function BackendUnavailableOverlay() {
     const x = ((event.clientX - rect.left) / rect.width) * 100
     const y = ((event.clientY - rect.top) / rect.height) * 100
     setPointer({ x, y })
+  }, [])
+
+  // Recover if a previous hot-reload left the page locked.
+  useEffect(() => {
+    if (!getBackendUnavailable()) {
+      clearOutagePageLock()
+    }
   }, [])
 
   useEffect(() => {
@@ -147,6 +207,7 @@ export function BackendUnavailableOverlay() {
       setVisible(false)
       setRetrying(false)
       setVisibleSince(null)
+      clearOutagePageLock()
     }
 
     window.addEventListener(BACKEND_UNAVAILABLE_EVENT, onUnavailable)
@@ -158,51 +219,13 @@ export function BackendUnavailableOverlay() {
   }, [])
 
   useEffect(() => {
-    if (!visible) return
-
-    const html = document.documentElement
-    const body = document.body
-    const appRoot = document.getElementById('cybercube-app-root')
-    const scrollY = window.scrollY
-
-    const previousHtmlOverflow = html.style.overflow
-    const previousBodyOverflow = body.style.overflow
-    const previousBodyPosition = body.style.position
-    const previousBodyTop = body.style.top
-    const previousBodyWidth = body.style.width
-    const previousBodyPaddingRight = body.style.paddingRight
-    const previousAppFilter = appRoot?.style.filter ?? ''
-    const previousAppWebkitFilter = appRoot?.style.getPropertyValue('-webkit-filter') ?? ''
-    const previousAppTransform = appRoot?.style.transform ?? ''
-    const previousAppPointerEvents = appRoot?.style.pointerEvents ?? ''
-
-    const scrollbarGap = window.innerWidth - html.clientWidth
-
-    html.style.overflow = 'hidden'
-    body.style.overflow = 'hidden'
-    body.style.position = 'fixed'
-    body.style.top = `-${scrollY}px`
-    body.style.width = '100%'
-    html.classList.add('outage-overlay-open')
-    body.classList.add('outage-overlay-open')
-    if (scrollbarGap > 0) {
-      body.style.paddingRight = `${scrollbarGap}px`
+    if (!visible) {
+      clearOutagePageLock()
+      return
     }
 
-    // Direct inline blur so it always applies even if CSS is overridden.
-    if (appRoot) {
-      appRoot.style.filter = 'blur(12px)'
-      appRoot.style.setProperty('-webkit-filter', 'blur(12px)')
-      appRoot.style.transform = 'scale(1.015)'
-      appRoot.style.pointerEvents = 'none'
-    }
-
-    const blockScroll = (event: Event) => {
-      event.preventDefault()
-    }
-
-    window.addEventListener('wheel', blockScroll, { passive: false })
-    window.addEventListener('touchmove', blockScroll, { passive: false })
+    scrollYRef.current = window.scrollY
+    applyOutagePageLock(scrollYRef.current)
 
     const tick = window.setInterval(() => {
       setNow(Date.now())
@@ -221,26 +244,8 @@ export function BackendUnavailableOverlay() {
     }, 2_500)
 
     return () => {
-      if (appRoot) {
-        appRoot.style.filter = previousAppFilter
-        appRoot.style.setProperty('-webkit-filter', previousAppWebkitFilter)
-        appRoot.style.transform = previousAppTransform
-        appRoot.style.pointerEvents = previousAppPointerEvents
-      }
-
-      html.style.overflow = previousHtmlOverflow
-      body.style.overflow = previousBodyOverflow
-      body.style.position = previousBodyPosition
-      body.style.top = previousBodyTop
-      body.style.width = previousBodyWidth
-      body.style.paddingRight = previousBodyPaddingRight
-      html.classList.remove('outage-overlay-open')
-      body.classList.remove('outage-overlay-open')
-      window.scrollTo(0, scrollY)
-
-      window.removeEventListener('wheel', blockScroll)
-      window.removeEventListener('touchmove', blockScroll)
-
+      clearOutagePageLock()
+      window.scrollTo(0, scrollYRef.current)
       window.clearInterval(tick)
       window.clearInterval(steps)
       window.clearInterval(probe)
@@ -273,7 +278,7 @@ export function BackendUnavailableOverlay() {
         <div
           className="pointer-events-none absolute inset-0 transition-opacity duration-300"
           style={{
-            background: `radial-gradient(420px circle at ${pointer.x}% ${pointer.y}%, rgba(124, 92, 255, 0.2), transparent 55%)`,
+            background: `radial-gradient(420px circle at ${pointer.x}% ${pointer.y}%, color-mix(in oklch, var(--primary) 20%, transparent), transparent 55%)`,
           }}
         />
 
@@ -287,7 +292,7 @@ export function BackendUnavailableOverlay() {
               className="h-10 w-auto sm:h-11"
               priority
             />
-            <span className="h-8 w-px shrink-0 bg-[#3a2b63]" aria-hidden />
+            <span className="h-8 w-px shrink-0 bg-border" aria-hidden />
             <Image
               src="/saudi-tech-ar-01.svg"
               alt="Saudi Tech"
@@ -300,27 +305,27 @@ export function BackendUnavailableOverlay() {
 
           {/* Animated repair visual */}
           <div className="relative mx-auto mb-7 flex h-28 w-28 items-center justify-center">
-            <div className="outage-pulse-ring absolute inset-2 rounded-full border border-[#7c5bc8]/30" />
+            <div className="outage-pulse-ring absolute inset-2 rounded-full border border-primary/30" />
             <div
-              className="outage-pulse-ring absolute inset-2 rounded-full border border-[#7c5bc8]/15"
+              className="outage-pulse-ring absolute inset-2 rounded-full border border-primary/15"
               style={{ animationDelay: '0.8s' }}
             />
-            <div className="outage-orbit absolute inset-0 rounded-full border border-dashed border-[#7c5bc8]/30" />
-            <div className="outage-orbit-rev absolute inset-3 rounded-full border border-[#6f4ab1]/20" />
-            <div className="absolute inset-[22px] rounded-full bg-[#6f4ab1]/15 blur-md" />
+            <div className="outage-orbit absolute inset-0 rounded-full border border-dashed border-primary/30" />
+            <div className="outage-orbit-rev absolute inset-3 rounded-full border border-primary/20" />
+            <div className="absolute inset-[22px] rounded-full bg-primary/15 blur-md" />
             <div className="outage-overlay-icon-shell relative flex h-14 w-14 items-center justify-center rounded-2xl border">
-              <Wrench className="h-6 w-6 text-[#a78bfa] transition-transform duration-700" />
+              <Wrench className="h-6 w-6 text-primary transition-transform duration-700" />
               <span className="absolute -right-1 -top-1 flex h-3 w-3">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#7c5bc8]/60 opacity-70" />
-                <span className="relative inline-flex h-3 w-3 rounded-full bg-[#7c5bc8]" />
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60 opacity-70" />
+                <span className="relative inline-flex h-3 w-3 rounded-full bg-primary" />
               </span>
             </div>
             {/* Orbiting dots */}
             <span className="outage-orbit absolute inset-0">
-              <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-[#a78bfa] shadow-[0_0_10px_rgba(124,92,255,0.85)]" />
+              <span className="absolute left-1/2 top-0 h-2 w-2 -translate-x-1/2 rounded-full bg-primary shadow-[0_0_10px_color-mix(in_oklch,var(--primary)_85%,transparent)]" />
             </span>
             <span className="outage-orbit-rev absolute inset-3">
-              <span className="absolute bottom-0 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#8c70d2]" />
+              <span className="absolute bottom-0 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-chart-2" />
             </span>
           </div>
 
@@ -333,7 +338,7 @@ export function BackendUnavailableOverlay() {
             </h1>
             <p
               id="backend-unavailable-desc"
-              className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#c1b3dd] sm:text-[0.95rem]"
+              className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted-foreground sm:text-[0.95rem]"
               style={{ animation: 'outage-fade-up 0.6s 0.12s both' }}
             >
               {copy.description}
@@ -343,21 +348,21 @@ export function BackendUnavailableOverlay() {
           {/* Live repair steps */}
           <div className="outage-overlay-panel mx-auto mt-8 max-w-md rounded-2xl border p-4 sm:p-5">
             <div className="flex items-center justify-between gap-4 px-1 text-xs">
-              <div className="flex min-w-0 items-center gap-3 text-[#c1b3dd]">
+              <div className="flex min-w-0 items-center gap-3 text-muted-foreground">
                 <span className="flex shrink-0 gap-1">
-                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-[#7c5bc8]" style={{ animationDelay: '0ms' }} />
-                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-[#7c5bc8]" style={{ animationDelay: '160ms' }} />
-                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-[#7c5bc8]" style={{ animationDelay: '320ms' }} />
+                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-primary" style={{ animationDelay: '0ms' }} />
+                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-primary" style={{ animationDelay: '160ms' }} />
+                  <span className="outage-dot h-1.5 w-1.5 rounded-full bg-primary" style={{ animationDelay: '320ms' }} />
                 </span>
-                <span className="truncate font-medium text-[#f4efff]">{REPAIR_STEPS[stepIndex]}</span>
+                <span className="truncate font-medium text-foreground">{REPAIR_STEPS[stepIndex]}</span>
               </div>
-              <span className="shrink-0 rounded-full border border-[#3a2b63] bg-[#35275f] px-2.5 py-1 tabular-nums text-[#c1b3dd]">
+              <span className="shrink-0 rounded-full border border-border bg-secondary px-2.5 py-1 tabular-nums text-muted-foreground">
                 {formatElapsed(secondsVisible)}
               </span>
             </div>
 
-            <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-[#2a1f4b]">
-              <div className="outage-progress-bar absolute inset-y-0 w-1/3 rounded-full bg-linear-to-r from-transparent via-[#7c5bc8] to-transparent" />
+            <div className="relative mt-4 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="outage-progress-bar absolute inset-y-0 w-1/3 rounded-full bg-linear-to-r from-transparent via-primary to-transparent" />
             </div>
 
             <div className="mt-4 flex justify-between gap-2">
@@ -370,13 +375,13 @@ export function BackendUnavailableOverlay() {
                     className={cn(
                       'outage-step flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-[11px] leading-tight transition-all',
                       isActive
-                        ? 'scale-[1.02] border-[#7c5bc8]/50 bg-[#6f4ab1]/25 text-[#f4efff]'
-                        : 'border-[#3a2b63] bg-[#221a3d]/50 text-[#c1b3dd]/80 hover:border-[#7c5bc8]/35 hover:bg-[#6f4ab1]/10 hover:text-[#f4efff]',
+                        ? 'scale-[1.02] border-primary/50 bg-primary/25 text-foreground'
+                        : 'border-border bg-background/50 text-muted-foreground hover:border-primary/35 hover:bg-primary/10 hover:text-foreground',
                     )}
                     onClick={() => setStepIndex(index)}
                   >
                     {isActive ? (
-                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#a78bfa]" />
+                      <Loader2 className="h-3 w-3 shrink-0 animate-spin text-primary" />
                     ) : null}
                     <span className="truncate">{step}</span>
                   </button>
