@@ -3,6 +3,7 @@
  *
  * Same rules as **Findings** (`orgKey`) and **Assets** (`organization_id` via sorted selected ids):
  * - **All organizations** (empty selection): omit org filter on APIs that support “all accessible”.
+ *   Backend scopes via active subscription + user org bindings (`getOrganizationsByUserId`).
  * - **One or more orgs**: unique numeric `organization.id` values, **sorted**, joined with `,` on the query string.
  *
  * Dashboard BFF uses the same comma pattern for `org_id` on `GET /dashboard` and for jobs-server `scans?org_id=`

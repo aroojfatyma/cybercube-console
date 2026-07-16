@@ -859,16 +859,16 @@ export default function AssetsPage() {
   const [requestRemovalError, setRequestRemovalError] = useState<string | null>(null)
 
   // When specific org(s) are selected, pass them so API returns only those orgs' assets.
-  // When "All organizations" is selected, pass [] so we do not send organization_id in API queries;
-  // the backend returns data for all subscription orgs without requiring an org filter.
+  // When "All organizations" is selected, pass [] so we do not send organization_id;
+  // the backend scopes to the user's assigned orgs for the active subscription.
   const orgIdsForFiltering = useMemo(() => {
     if (selectedOrgIds && selectedOrgIds.length > 0) {
-      return [...selectedOrgIds].sort()
+      return [...selectedOrgIds].sort((a, b) => a - b)
     }
     return []
   }, [selectedOrgIds])
 
-  // "Request asset addition" org list: match CubeSight header — all subscription orgs when "All" is selected,
+  // "Request asset addition" org list: match CubeSight header — all user-assigned subscription orgs when "All" is selected,
   // otherwise only the organizations currently selected via the profile menu switcher (numeric ids).
   const isAllOrgsInHeaderSelected = selectedOrgIds.length === 0 && organizations.length > 0
   const organizationsForRequestAddition = useMemo(() => {
@@ -949,8 +949,8 @@ export default function AssetsPage() {
   const [allHostsRawData, setAllHostsRawData] = useState<any[]>([])
   const [allHostsLoading, setAllHostsLoading] = useState(false)
 
-  // Always pass organization_id when we have subscription-scoped org list (backend accepts comma-separated).
-  // This ensures asset APIs return only the 3 orgs in the dropdown, not all organizations.
+  // Pass organization_id only when specific orgs are selected. Empty = omit; backend scopes
+  // to the user's assigned orgs for the active subscription.
   const orgIdForApi =
     orgIdsForFiltering && orgIdsForFiltering.length > 0 ? orgIdsForFiltering.map(String).join(",") : undefined
   const isMultiOrg = Boolean(orgIdsForFiltering && orgIdsForFiltering.length > 1)
