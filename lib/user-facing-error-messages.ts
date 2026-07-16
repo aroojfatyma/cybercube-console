@@ -45,6 +45,12 @@ function httpStatusMessage(status: number, fallback?: string): string {
   if (status === 408) return 'The request timed out. Please try again.'
   if (status === 409) return detail || 'This action conflicts with existing data. Please refresh and try again.'
   if (status === 429) return 'Too many requests. Please wait a moment and try again.'
+  if (status === 502 || status === 503 || status === 504) {
+    return 'Our systems are briefly updating. Please try again in a moment.'
+  }
+  if (status === 500) {
+    return 'Something went wrong on our end. Please try again in a moment.'
+  }
   if (status >= 500) return detail || 'Something went wrong on our end. Please try again later.'
   if (status === 400) {
     return detail || 'The request could not be completed. Please check your input and try again.'

@@ -1158,3 +1158,159 @@ body::-webkit-scrollbar-thumb:hover {
   min-width: 0;
   flex: 1 1 0%;
 }
+
+/* Backend outage overlay — CyberCube purple theme (matches cyber-cube / CubeSight) */
+.outage-overlay {
+  --outage-bg: #221a3d;
+  --outage-card: #2b1f4d;
+  --outage-panel: #271c47;
+  --outage-secondary: #35275f;
+  --outage-muted: #2a1f4b;
+  --outage-border: #3a2b63;
+  --outage-fg: #f4efff;
+  --outage-muted-fg: #c1b3dd;
+  --outage-primary: #6f4ab1;
+  --outage-primary-soft: #7c5bc8;
+  --outage-glow: rgba(124, 92, 255, 0.45);
+}
+
+.outage-overlay-backdrop {
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 28%, rgba(111, 74, 177, 0.25), transparent 62%),
+    radial-gradient(ellipse 50% 40% at 85% 80%, rgba(124, 92, 255, 0.12), transparent 55%),
+    rgba(34, 26, 61, 0.45);
+}
+
+/* Blur the app shell; overlay is portaled outside #cybercube-app-root */
+html.outage-overlay-open #cybercube-app-root {
+  filter: blur(12px);
+  -webkit-filter: blur(12px);
+  transform: scale(1.015);
+  pointer-events: none !important;
+  user-select: none !important;
+  transition: filter 180ms ease, transform 180ms ease;
+}
+
+.outage-overlay-card-surface {
+  background: var(--outage-card);
+  border-color: color-mix(in srgb, var(--outage-border) 90%, #7c5bc8);
+  color: var(--outage-fg);
+  box-shadow:
+    0 30px 100px -60px rgba(124, 92, 255, 0.85),
+    0 0 0 1px rgba(124, 92, 255, 0.12);
+}
+
+.outage-overlay-panel {
+  background: var(--outage-panel);
+  border-color: var(--outage-border);
+}
+
+.outage-overlay-icon-shell {
+  background: color-mix(in srgb, var(--outage-secondary) 92%, transparent);
+  border-color: color-mix(in srgb, var(--outage-primary) 45%, var(--outage-border));
+  box-shadow: 0 18px 40px -24px var(--outage-glow);
+}
+
+@keyframes outage-fade-up {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes outage-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes outage-orbit-rev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes outage-pulse-ring {
+  0% { transform: scale(0.85); opacity: 0.55; }
+  70% { transform: scale(1.25); opacity: 0; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+@keyframes outage-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes outage-dot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
+
+@keyframes outage-shimmer {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+@keyframes outage-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.outage-overlay-card {
+  animation: outage-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.outage-overlay-brand {
+  animation: outage-float 4.5s ease-in-out infinite;
+}
+
+.outage-orbit {
+  animation: outage-orbit 14s linear infinite;
+}
+
+.outage-orbit-rev {
+  animation: outage-orbit-rev 20s linear infinite;
+}
+
+.outage-pulse-ring {
+  animation: outage-pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.outage-progress-bar {
+  animation: outage-bar 1.8s ease-in-out infinite;
+}
+
+.outage-dot {
+  animation: outage-dot 1.2s ease-in-out infinite;
+}
+
+.outage-title-shimmer {
+  background: linear-gradient(
+    90deg,
+    #f4efff 0%,
+    #a78bfa 40%,
+    #7c5bc8 55%,
+    #f4efff 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: outage-shimmer 4s linear infinite;
+}
+
+.outage-step {
+  transition: color 0.35s ease, opacity 0.35s ease, transform 0.35s ease, border-color 0.35s ease, background-color 0.35s ease;
+}
+
+.outage-retry-btn {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    background-color 0.2s ease;
+}
+
+.outage-retry-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 18px 40px -18px color-mix(in oklch, var(--primary) 85%, transparent);
+}
+
+.outage-retry-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}

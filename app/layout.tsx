@@ -15,6 +15,7 @@ import { CacheWarmup } from "@/components/cache-warmup"
 import { RouteTitleManager } from "@/components/route-title-manager"
 import { Toaster as SonnerToaster } from "@/components/ui/sonner"
 import { Toaster as RadixToaster } from "@/components/ui/toaster"
+import { BackendUnavailableOverlay } from "@/components/backend-unavailable-overlay"
 import "./globals.css"
 import "./cubeintel/components/threat-landscape/threat-landscape-dashboard.css"
 
@@ -62,35 +63,38 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className={`${geist.variable} font-sans antialiased`} suppressHydrationWarning>
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="dark"
-          enableSystem={false}
-          themes={["dark", "cyber-light", "cyber-cube"]}
-          disableTransitionOnChange
-        >
-          <ReduxProvider>
-            <AuthProvider>
-              <AuthGuard>
-                <ClientSubscriptionGate>
-                <NotificationsSocketProvider />
-                <OrganizationsProvider>
-                  <CubeSightUIProvider>
-                    <CacheWarmup>
-                      <Suspense fallback={null}>
-                        {children}
-                      </Suspense>
-                      <Analytics />
-                    </CacheWarmup>
-                  </CubeSightUIProvider>
-                </OrganizationsProvider>
-                {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
-                <RouteTitleManager />
-                </ClientSubscriptionGate>
-              </AuthGuard>
-            </AuthProvider>
-          </ReduxProvider>
-        </ThemeProvider>
+        <div id="cybercube-app-root">
+          <ThemeProvider
+            attribute="class"
+            defaultTheme="dark"
+            enableSystem={false}
+            themes={["dark", "cyber-light", "cyber-cube"]}
+            disableTransitionOnChange
+          >
+            <ReduxProvider>
+              <AuthProvider>
+                <AuthGuard>
+                  <ClientSubscriptionGate>
+                  <NotificationsSocketProvider />
+                  <OrganizationsProvider>
+                    <CubeSightUIProvider>
+                      <CacheWarmup>
+                        <Suspense fallback={null}>
+                          {children}
+                        </Suspense>
+                        <Analytics />
+                      </CacheWarmup>
+                    </CubeSightUIProvider>
+                  </OrganizationsProvider>
+                  {/* After page subtree so title updates run after Next metadata; avoids home title flash between modules */}
+                  <RouteTitleManager />
+                  </ClientSubscriptionGate>
+                </AuthGuard>
+              </AuthProvider>
+            </ReduxProvider>
+          </ThemeProvider>
+        </div>
+        <BackendUnavailableOverlay />
         <SonnerToaster />
         <RadixToaster />
       </body>
