@@ -19,14 +19,50 @@ const FAILURE_WINDOW_MS = 20_000
 const FAILURE_THRESHOLD = 2
 /** Minimum time between re-emitting unavailable while already down. */
 const REEMIT_COOLDOWN_MS = 8_000
+/** Health endpoint used to confirm a real outage before showing the overlay. */
+const HEALTH_PROBE_PATH = '/api/proxy/auth/profile'
+/** Abort the confirmation probe if it takes too long. */
+const HEALTH_PROBE_TIMEOUT_MS = 8_000
 
 let recentFailures: number[] = []
 let isUnavailable = false
 let lastUnavailableEmitAt = 0
 let lastStatus = 502
+let verifyingOutage = false
 
 function pruneFailures(now: number) {
   recentFailures = recentFailures.filter((t) => now - t < FAILURE_WINDOW_MS)
+}
+
+/**
+ * Independently check whether the backend is really down.
+ * Returns the confirmed outage status, or null when the backend is reachable.
+ */
+async function confirmBackendOutage(): Promise<number | null> {
+  if (typeof window === 'undefined') return null
+
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), HEALTH_PROBE_TIMEOUT_MS)
+  try {
+    const token =
+      localStorage.getItem('cybercube_token') ||
+      localStorage.getItem('cyber_cube_auth_token')
+    const response = await fetch(HEALTH_PROBE_PATH, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    return isBackendOutageStatus(response.status) ? response.status : null
+  } catch {
+    // Network failure / abort → treat as a confirmed outage.
+    return 502
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
 }
 
 function emitUnavailable(status: number) {
@@ -62,6 +98,7 @@ function emitAvailable() {
   isUnavailable = false
   recentFailures = []
   lastUnavailableEmitAt = 0
+  verifyingOutage = false
   window.dispatchEvent(new CustomEvent(BACKEND_AVAILABLE_EVENT))
 }
 
@@ -86,9 +123,30 @@ export function reportBackendGatewayFailure(status: number): void {
   pruneFailures(now)
   recentFailures.push(now)
 
-  if (isUnavailable || recentFailures.length >= FAILURE_THRESHOLD) {
+  // Already showing the overlay — just keep it fresh, no re-verification needed.
+  if (isUnavailable) {
     emitUnavailable(status)
+    return
   }
+
+  // Not enough repeated failures yet, or a verification probe is in flight.
+  if (recentFailures.length < FAILURE_THRESHOLD || verifyingOutage) return
+
+  // Don't show the overlay directly: confirm the backend is really down first.
+  // A single misbehaving endpoint shouldn't take over the whole app.
+  verifyingOutage = true
+  void confirmBackendOutage()
+    .then((confirmedStatus) => {
+      if (confirmedStatus != null) {
+        emitUnavailable(confirmedStatus)
+      } else {
+        // False alarm: backend is reachable, drop the accumulated failures.
+        recentFailures = []
+      }
+    })
+    .finally(() => {
+      verifyingOutage = false
+    })
 }
 
 export function reportBackendSuccess(): void {
