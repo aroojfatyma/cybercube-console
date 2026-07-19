@@ -4,23 +4,17 @@ import React, { createContext, useCallback, useContext, useMemo, useState } from
 import { useRouter } from "next/navigation"
 import {
   ArrowRight,
-  ChartPie,
   CheckCircle2,
   Cpu,
   Globe,
-  KeyRound,
   Layers,
-  Monitor,
   Network,
   Route,
   ShieldAlert,
-  Tag,
   XCircle,
 } from "lucide-react"
-import { Bar, BarChart, Cell, Label, LabelList, Pie, PieChart, XAxis, YAxis } from "recharts"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
-import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
@@ -29,7 +23,6 @@ import { ASSET_CARD_CLASS } from "@/components/cubesight/assets/domains-layout"
 import {
   deriveHostHealthScore,
   getHostCnameChain,
-  getHostDnsTypeCounts,
   getHostPorts,
   getHostPtr,
   getHostTechnologies,
@@ -56,12 +49,10 @@ const HOST_COMPARISON_CHIP_COLORS = [
 
 const HOST_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
   { key: "status", label: "Status" },
-  { key: "tag", label: "Primary Tag" },
   { key: "risk", label: "Risk" },
   { key: "resolvedIp", label: "Resolved IP", mono: true },
   { key: "domain", label: "Parent Domain" },
   { key: "httpStatus", label: "HTTP Status", mono: true },
-  { key: "webHosting", label: "Web Hosting" },
   { key: "asn", label: "ASN" },
   { key: "provider", label: "Provider" },
   { key: "location", label: "Location" },
@@ -80,8 +71,6 @@ function hostComparisonValue(
   switch (key) {
     case "status":
       return str(row.status) || "—"
-    case "tag":
-      return str((row as { tagName?: string }).tagName) || str((row as { tag?: string }).tag) || "—"
     case "risk":
       return str(row.risk) || "—"
     case "resolvedIp":
@@ -90,11 +79,6 @@ function hostComparisonValue(
       return str(row.domain) || "—"
     case "httpStatus":
       return str((row as { httpStatus?: string }).httpStatus) || "—"
-    case "webHosting": {
-      const scan = (row as { webHostingScan?: { is_web_hosting?: boolean } | null }).webHostingScan
-      if (!scan) return "—"
-      return scan.is_web_hosting ? "Yes" : "No"
-    }
     case "asn": {
       const asn = str((row as { asn?: string }).asn)
       const asnOrg = str((row as { asnOrg?: string }).asnOrg) || str((row as { asnOwner?: string }).asnOwner)
@@ -349,30 +333,10 @@ function OpenPortsCard({
 function DnsRoutingCard({ row }: { row: AssetRow }) {
   const ptr = getHostPtr(row)
   const cnameChain = getHostCnameChain(row)
-  const dnsCounts = getHostDnsTypeCounts(row)
-  const dnsTotal = dnsCounts.reduce((sum, item) => sum + item.value, 0)
 
   return (
-    <SectionCard
-      title="DNS Routing"
-      subtitle={dnsTotal > 0 ? `${dnsTotal} record${dnsTotal === 1 ? "" : "s"} from enrichment` : "PTR and CNAME chain"}
-      icon={Route}
-      compact
-    >
+    <SectionCard title="DNS Routing" subtitle="PTR and CNAME chain" icon={Route} compact>
       <div className="space-y-4">
-        {dnsCounts.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {dnsCounts.map((item) => (
-              <span
-                key={item.type}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/25 px-2 py-1 text-[11px]"
-              >
-                <span className="font-semibold text-foreground">{item.type}</span>
-                <span className="tabular-nums text-muted-foreground">{item.value}</span>
-              </span>
-            ))}
-          </div>
-        )}
         <div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">PTR Record</p>
           {ptr ? (
@@ -1028,726 +992,6 @@ export type HostDetailViewProps = {
   router?: ReturnType<typeof useRouter>
 }
 
-type HostDetailTabId = "overview" | "tags" | "dns" | "web" | "security" | "related" | "raw"
-
-const HOST_DETAIL_TABS: { id: HostDetailTabId; label: string }[] = [
-  { id: "overview", label: "Overview" },
-  { id: "tags", label: "Tags" },
-  { id: "dns", label: "DNS" },
-  { id: "web", label: "Web Activity" },
-  { id: "security", label: "Security" },
-  { id: "related", label: "Related" },
-  { id: "raw", label: "All Data" },
-]
-
-type EnrichmentTagDetail = { key: string; name: string; value?: boolean; evidence?: string }
-
-function HostMetricTile({
-  label,
-  value,
-  hint,
-  icon: Icon,
-  accentClass,
-  onClick,
-}: {
-  label: string
-  value: string | number
-  hint?: string
-  icon: React.ComponentType<{ className?: string }>
-  accentClass: string
-  onClick?: () => void
-}) {
-  const TagName = onClick ? "button" : "div"
-  return (
-    <TagName
-      {...(onClick ? { type: "button" as const, onClick } : {})}
-      className={cn(
-        ASSET_CARD_CLASS,
-        "flex h-full min-w-0 flex-col p-3.5 text-left transition sm:p-4",
-        onClick && "hover:border-primary/40 hover:bg-muted/20",
-      )}
-    >
-      <div className="mb-2.5 flex items-start justify-between gap-2">
-        <span className="min-w-0 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {label}
-        </span>
-        <span
-          className={cn(
-            "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/40",
-            accentClass,
-          )}
-        >
-          <Icon className="h-3.5 w-3.5" />
-        </span>
-      </div>
-      <p className="text-xl font-bold tracking-tight text-foreground tabular-nums sm:text-2xl">{value}</p>
-      {hint && (
-        <p className="mt-1 truncate text-[11px] text-muted-foreground" title={hint}>
-          {hint}
-        </p>
-      )}
-    </TagName>
-  )
-}
-
-function HostChartCenterLabel({
-  viewBox,
-  primary,
-  secondary,
-}: {
-  viewBox?: { cx?: number; cy?: number }
-  primary: string
-  secondary: string
-}) {
-  if (!viewBox || viewBox.cx == null || viewBox.cy == null) return null
-  const { cx, cy } = viewBox
-  return (
-    <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle">
-      <tspan x={cx} y={cy - 4} fill="var(--foreground)" fontSize="20" fontWeight="700">
-        {primary}
-      </tspan>
-      <tspan x={cx} y={cy + 14} fill="var(--muted-foreground)" fontSize="10">
-        {secondary}
-      </tspan>
-    </text>
-  )
-}
-
-function DiscoverySourcesChart({ row }: { row: AssetRow }) {
-  const sources = Array.isArray(row.discoverySources)
-    ? (row.discoverySources as string[])
-    : str(row.discoverySource)
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-
-  const counts = useMemo(() => {
-    const map = new Map<string, number>()
-    sources.forEach((source) => map.set(source, (map.get(source) || 0) + 1))
-    const palette = ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"]
-    return Array.from(map.entries()).map(([name, value], index) => ({
-      name,
-      value,
-      fill: palette[index % palette.length],
-    }))
-  }, [sources])
-
-  const total = counts.reduce((sum, item) => sum + item.value, 0)
-  const chartConfig = useMemo(() => {
-    const config: ChartConfig = {}
-    counts.forEach((item) => {
-      config[item.name] = { label: item.name, color: item.fill }
-    })
-    return config
-  }, [counts])
-
-  return (
-    <SectionCard
-      title="Discovery Sources"
-      subtitle={total > 0 ? `${total} source signal${total === 1 ? "" : "s"}` : "No discovery sources yet"}
-      icon={ChartPie}
-      compact
-      className="h-full min-h-0"
-    >
-      {total === 0 ? (
-        <p className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
-          Run enrichment to populate discovery sources.
-        </p>
-      ) : (
-        <div className="flex min-h-36 w-full flex-col items-center gap-3 sm:flex-row sm:items-center">
-          <ChartContainer
-            config={chartConfig}
-            className="mx-auto aspect-square h-32 w-32 shrink-0 sm:h-36 sm:w-36"
-          >
-            <PieChart>
-              <ChartTooltip content={<ChartTooltipContent nameKey="name" />} />
-              <Pie
-                data={counts}
-                dataKey="value"
-                nameKey="name"
-                innerRadius="58%"
-                outerRadius="88%"
-                paddingAngle={counts.length > 1 ? 2 : 0}
-                strokeWidth={0}
-              >
-                {counts.map((entry) => (
-                  <Cell key={entry.name} fill={entry.fill} />
-                ))}
-                <Label
-                  content={({ viewBox }) => (
-                    <HostChartCenterLabel
-                      viewBox={viewBox as { cx?: number; cy?: number }}
-                      primary={String(total)}
-                      secondary="sources"
-                    />
-                  )}
-                />
-              </Pie>
-            </PieChart>
-          </ChartContainer>
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5">
-            {counts.map((item) => (
-              <div
-                key={item.name}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5 text-xs"
-              >
-                <span className="inline-flex min-w-0 items-center gap-2 text-foreground/90">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.fill }} />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                <span className="shrink-0 font-semibold tabular-nums text-foreground">{item.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </SectionCard>
-  )
-}
-
-function HostCompositionChart({
-  ports,
-  technologies,
-  discovery,
-  activityTags,
-  dnsRecords,
-}: {
-  ports: number
-  technologies: number
-  discovery: number
-  activityTags: number
-  dnsRecords: number
-}) {
-  const data = useMemo(
-    () =>
-      [
-        { name: "Ports", value: ports, fill: "var(--chart-1)" },
-        { name: "Technologies", value: technologies, fill: "var(--chart-3)" },
-        { name: "Discovery", value: discovery, fill: "var(--chart-2)" },
-        { name: "Activity tags", value: activityTags, fill: "var(--chart-4)" },
-        { name: "DNS", value: dnsRecords, fill: "var(--chart-5)" },
-      ].filter((item) => item.value > 0),
-    [ports, technologies, discovery, activityTags, dnsRecords],
-  )
-
-  const total = data.reduce((sum, item) => sum + item.value, 0)
-  const chartConfig = useMemo(() => {
-    const config: ChartConfig = {}
-    data.forEach((item) => {
-      config[item.name] = { label: item.name, color: item.fill }
-    })
-    return config
-  }, [data])
-
-  return (
-    <SectionCard
-      title="Hostname Composition"
-      icon={ChartPie}
-      subtitle={total > 0 ? `${total} enrichment signals` : "No enrichment signals yet"}
-      compact
-      className="h-full min-h-0"
-    >
-      {total === 0 ? (
-        <p className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
-          Run enrichment to populate composition.
-        </p>
-      ) : (
-        <div className="flex min-h-36 w-full flex-col items-center gap-3 sm:flex-row sm:items-center">
-          <ChartContainer
-            config={chartConfig}
-            className="mx-auto aspect-square h-32 w-32 shrink-0 sm:h-36 sm:w-36"
-          >
-            <PieChart>
-              <ChartTooltip content={<ChartTooltipContent nameKey="name" />} />
-              <Pie
-                data={data}
-                dataKey="value"
-                nameKey="name"
-                innerRadius="58%"
-                outerRadius="88%"
-                paddingAngle={data.length > 1 ? 2 : 0}
-                strokeWidth={0}
-              >
-                {data.map((entry) => (
-                  <Cell key={entry.name} fill={entry.fill} />
-                ))}
-                <Label
-                  content={({ viewBox }) => (
-                    <HostChartCenterLabel
-                      viewBox={viewBox as { cx?: number; cy?: number }}
-                      primary={String(total)}
-                      secondary="signals"
-                    />
-                  )}
-                />
-              </Pie>
-            </PieChart>
-          </ChartContainer>
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5">
-            {data.map((item) => (
-              <div
-                key={item.name}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5 text-xs"
-              >
-                <span className="inline-flex min-w-0 items-center gap-2 text-foreground/90">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.fill }} />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                <span className="shrink-0 font-semibold tabular-nums text-foreground">{item.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </SectionCard>
-  )
-}
-
-function HostDnsDistributionChart({ row }: { row: AssetRow }) {
-  const counts = getHostDnsTypeCounts(row)
-  const total = counts.reduce((sum, item) => sum + item.value, 0)
-  const chartData = useMemo(
-    () =>
-      counts.map((item, index) => ({
-        type: item.type,
-        count: item.value,
-        fill: ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"][
-          index % 5
-        ],
-      })),
-    [counts],
-  )
-  const chartConfig = useMemo(() => {
-    const config: ChartConfig = { count: { label: "Records", color: "var(--chart-3)" } }
-    chartData.forEach((item) => {
-      config[item.type] = { label: item.type, color: item.fill }
-    })
-    return config
-  }, [chartData])
-
-  return (
-    <SectionCard
-      title="DNS Distribution"
-      subtitle={total > 0 ? `${total} record${total === 1 ? "" : "s"}` : "No DNS records yet"}
-      icon={Globe}
-      compact
-      className="h-full min-h-0"
-    >
-      {total === 0 ? (
-        <p className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
-          Enrichment DNS payloads will appear here.
-        </p>
-      ) : (
-        <ChartContainer config={chartConfig} className="h-40 w-full">
-          <BarChart data={chartData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <XAxis dataKey="type" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
-            <YAxis hide />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-              {chartData.map((entry) => (
-                <Cell key={entry.type} fill={entry.fill} />
-              ))}
-              <LabelList dataKey="count" position="top" fill="var(--foreground)" fontSize={11} />
-            </Bar>
-          </BarChart>
-        </ChartContainer>
-      )}
-    </SectionCard>
-  )
-}
-
-function HostActivityTagsChart({
-  row,
-  onOpenTags,
-}: {
-  row: AssetRow
-  onOpenTags: () => void
-}) {
-  const activityTags = (Array.isArray(row.enrichmentActivityTagDetails)
-    ? row.enrichmentActivityTagDetails
-    : []) as EnrichmentTagDetail[]
-  const trueCount = activityTags.filter((tag) => tag.value === true).length
-  const falseCount = activityTags.filter((tag) => tag.value === false).length
-  const unknownCount = Math.max(0, activityTags.length - trueCount - falseCount)
-  const data = useMemo(
-    () =>
-      [
-        { name: "True", value: trueCount, fill: "var(--chart-3)" },
-        { name: "False", value: falseCount, fill: "var(--muted-foreground)" },
-        { name: "Unset", value: unknownCount, fill: "var(--chart-4)" },
-      ].filter((item) => item.value > 0),
-    [trueCount, falseCount, unknownCount],
-  )
-  const total = activityTags.length
-  const chartConfig = useMemo(() => {
-    const config: ChartConfig = {}
-    data.forEach((item) => {
-      config[item.name] = { label: item.name, color: item.fill }
-    })
-    return config
-  }, [data])
-
-  return (
-    <SectionCard
-      title="Activity Tags"
-      subtitle={total > 0 ? `${total} enrichment classifications` : "No activity tags yet"}
-      icon={Tag}
-      compact
-      className="h-full min-h-0"
-      headerRight={
-        total > 0 ? (
-          <button
-            type="button"
-            onClick={onOpenTags}
-            className="text-[10px] font-medium text-primary hover:underline"
-          >
-            View all
-          </button>
-        ) : null
-      }
-    >
-      {total === 0 ? (
-        <p className="flex min-h-36 items-center justify-center text-sm text-muted-foreground">
-          Activity tags appear after enrichment.
-        </p>
-      ) : (
-        <div className="flex min-h-36 w-full flex-col items-center gap-3 sm:flex-row sm:items-center">
-          <ChartContainer
-            config={chartConfig}
-            className="mx-auto aspect-square h-28 w-28 shrink-0 sm:h-32 sm:w-32"
-          >
-            <PieChart>
-              <ChartTooltip content={<ChartTooltipContent nameKey="name" />} />
-              <Pie
-                data={data}
-                dataKey="value"
-                nameKey="name"
-                innerRadius="58%"
-                outerRadius="88%"
-                paddingAngle={data.length > 1 ? 2 : 0}
-                strokeWidth={0}
-              >
-                {data.map((entry) => (
-                  <Cell key={entry.name} fill={entry.fill} />
-                ))}
-                <Label
-                  content={({ viewBox }) => (
-                    <HostChartCenterLabel
-                      viewBox={viewBox as { cx?: number; cy?: number }}
-                      primary={String(trueCount)}
-                      secondary="true"
-                    />
-                  )}
-                />
-              </Pie>
-            </PieChart>
-          </ChartContainer>
-          <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5">
-            {data.map((item) => (
-              <div
-                key={item.name}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border/50 bg-muted/20 px-2.5 py-1.5 text-xs"
-              >
-                <span className="inline-flex min-w-0 items-center gap-2 text-foreground/90">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.fill }} />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                <span className="shrink-0 font-semibold tabular-nums text-foreground">{item.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </SectionCard>
-  )
-}
-
-function HostTagsCard({ row }: { row: AssetRow }) {
-  const tagName = str(row.tagName) || str(row.tag)
-  const platformTags = (Array.isArray(row.tagDetails) ? row.tagDetails : []) as {
-    key: string
-    name: string
-  }[]
-  const activityTags = (Array.isArray(row.enrichmentActivityTagDetails)
-    ? row.enrichmentActivityTagDetails
-    : []) as EnrichmentTagDetail[]
-  const categoryTags = (Array.isArray(row.enrichmentCategoryTagDetails)
-    ? row.enrichmentCategoryTagDetails
-    : []) as { key: string; name: string }[]
-
-  return (
-    <SectionCard title="Tags & Classification" icon={Tag} subtitle="Activity and category enrichment tags" compact>
-      <div className="space-y-4">
-        <div>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Primary tag</p>
-          {tagName ? (
-            <Badge variant="outline" className="border-chart-3/40 bg-chart-3/10 text-chart-3">
-              {tagName}
-            </Badge>
-          ) : (
-            <p className="text-sm text-muted-foreground">No primary tag</p>
-          )}
-        </div>
-        <div>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Platform tags</p>
-          {platformTags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {platformTags.map((tag) => (
-                <Badge key={tag.key} variant="outline" className="text-xs">
-                  {tag.name}
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No platform tags</p>
-          )}
-        </div>
-        <div>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Activity tags ({activityTags.length})
-          </p>
-          {activityTags.length > 0 ? (
-            <div className="max-h-56 space-y-2 overflow-y-auto">
-              {activityTags.map((tag) => (
-                <div key={tag.key} className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-foreground">{tag.name}</span>
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "h-5 text-[10px]",
-                        tag.value === false
-                          ? "border-border/70 text-muted-foreground"
-                          : "border-chart-3/40 bg-chart-3/10 text-chart-3",
-                      )}
-                    >
-                      {tag.value === false ? "false" : tag.value === true ? "true" : "—"}
-                    </Badge>
-                  </div>
-                  {tag.evidence && (
-                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{tag.evidence}</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No activity tags yet.</p>
-          )}
-        </div>
-        <div>
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Category tags ({categoryTags.length})
-          </p>
-          {categoryTags.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {categoryTags.map((tag) => (
-                <Badge key={tag.key} variant="outline" className="border-primary/30 bg-primary/10 text-xs text-primary">
-                  {tag.name}
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No category tags yet.</p>
-          )}
-        </div>
-      </div>
-    </SectionCard>
-  )
-}
-
-function HostWebActivityCard({ row }: { row: AssetRow }) {
-  const scan = (row.webHostingScan as Record<string, unknown> | null | undefined) ?? null
-  if (!scan) {
-    return (
-      <SectionCard title="Web Hosting Activity" icon={Monitor} subtitle="HTTPX / scanner web activity" compact>
-        <p className="text-sm text-muted-foreground">No web hosting scan data yet.</p>
-      </SectionCard>
-    )
-  }
-
-  const isWebHosting = scan.is_web_hosting === true
-  const results = Array.isArray(scan.results) ? scan.results : []
-  const scalarEntries = Object.entries(scan).filter(
-    ([key, value]) =>
-      key !== "results" &&
-      value != null &&
-      value !== "" &&
-      (typeof value === "string" || typeof value === "number" || typeof value === "boolean"),
-  )
-
-  return (
-    <SectionCard
-      title="Web Hosting Activity"
-      icon={Monitor}
-      subtitle={isWebHosting ? "Web hosting detected" : "No web hosting signal"}
-      compact
-      headerRight={
-        <Badge
-          variant="outline"
-          className={cn(
-            "h-5 text-[10px]",
-            isWebHosting ? "border-chart-3/40 bg-chart-3/10 text-chart-3" : "border-border/70 text-muted-foreground",
-          )}
-        >
-          {isWebHosting ? "Hosting" : "Inactive"}
-        </Badge>
-      }
-    >
-      <div className="space-y-3">
-        {scalarEntries.length > 0 && (
-          <div className="space-y-1.5">
-            {scalarEntries.map(([key, value]) => (
-              <div key={key} className="flex justify-between gap-3 text-xs">
-                <span className="text-muted-foreground">
-                  {key.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
-                </span>
-                <span className="max-w-[70%] break-all text-right font-mono text-foreground/90">{String(value)}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        {results.length > 0 && (
-          <div>
-            <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Results ({results.length})
-            </p>
-            <div className="max-h-56 space-y-2 overflow-y-auto">
-              {results.map((item, index) => (
-                <pre
-                  key={index}
-                  className="overflow-x-auto rounded-lg border border-border/60 bg-muted/20 p-2 font-mono text-[10px] text-foreground/85"
-                >
-                  {typeof item === "string" ? item : JSON.stringify(item, null, 2)}
-                </pre>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </SectionCard>
-  )
-}
-
-function HostRawEnrichmentCard({ row }: { row: AssetRow }) {
-  const payloads = [
-    { label: "Enrichment Activity Tags", value: row.enrichmentActivityTags },
-    { label: "Enrichment Category Tags", value: row.enrichmentCategoryTags },
-    { label: "Web Hosting Scan", value: row.webHostingScan },
-    { label: "Complete DNS Record", value: row.completeDnsRecord },
-    { label: "DNS Records", value: row.dnsRecords },
-    { label: "Open Ports", value: row.openPorts },
-    { label: "Technologies", value: row.technologies },
-    { label: "Discovery Sources", value: row.discoverySources },
-  ].filter((item) => item.value != null)
-
-  return (
-    <SectionCard title="All Enrichment Payloads" icon={KeyRound} subtitle="Full JSON returned by the backend" compact>
-      {payloads.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No enrichment payloads stored on this hostname yet.</p>
-      ) : (
-        <div className="space-y-3">
-          {payloads.map((payload) => (
-            <details key={payload.label} className="rounded-lg border border-border/60 bg-muted/15 open:bg-muted/25">
-              <summary className="cursor-pointer px-3 py-2 text-xs font-medium text-foreground">
-                {payload.label}
-              </summary>
-              <pre className="max-h-72 overflow-auto border-t border-border/60 p-3 font-mono text-[10px] leading-relaxed text-foreground/85">
-                {JSON.stringify(payload.value, null, 2)}
-              </pre>
-            </details>
-          ))}
-        </div>
-      )}
-    </SectionCard>
-  )
-}
-
-function HostOverviewPanel({
-  row,
-  portsByHostname,
-  onQuickFilterNavigate,
-  onOpenTab,
-}: {
-  row: AssetRow
-  portsByHostname?: Map<string, Set<string>>
-  onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
-  onOpenTab: (tab: HostDetailTabId) => void
-}) {
-  const portCount = getHostPorts(row, portsByHostname).length
-  const techCount = getHostTechnologies(row).length
-  const discoveryCount = Array.isArray(row.discoverySources)
-    ? (row.discoverySources as string[]).length
-    : str(row.discoverySource)
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean).length
-  const dnsTotal = getHostDnsTypeCounts(row).reduce((sum, item) => sum + item.value, 0)
-  const webScan = (row.webHostingScan as { is_web_hosting?: boolean } | null | undefined) ?? null
-  const activityCount = Array.isArray(row.enrichmentActivityTagDetails)
-    ? row.enrichmentActivityTagDetails.length
-    : 0
-
-  return (
-    <div className="w-full min-w-0 space-y-3 sm:space-y-4">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-        <HostMetricTile
-          label="Open Ports"
-          value={portCount}
-          hint="Exposed services"
-          icon={Layers}
-          accentClass="text-chart-1"
-          onClick={() => onOpenTab("security")}
-        />
-        <HostMetricTile
-          label="Technologies"
-          value={techCount}
-          hint="Fingerprinted stack"
-          icon={Cpu}
-          accentClass="text-chart-3"
-        />
-        <HostMetricTile
-          label="DNS Records"
-          value={dnsTotal}
-          hint="From enrichment"
-          icon={Globe}
-          accentClass="text-chart-5"
-          onClick={() => onOpenTab("dns")}
-        />
-        <HostMetricTile
-          label="Web Hosting"
-          value={webScan == null ? "—" : webScan.is_web_hosting ? "Yes" : "No"}
-          hint={activityCount > 0 ? `${activityCount} activity tags` : "From enrichment"}
-          icon={Monitor}
-          accentClass="text-chart-4"
-          onClick={() => onOpenTab("web")}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2 lg:items-stretch">
-        <DiscoverySourcesChart row={row} />
-        <HostCompositionChart
-          ports={portCount}
-          technologies={techCount}
-          discovery={discoveryCount}
-          activityTags={activityCount}
-          dnsRecords={dnsTotal}
-        />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-3 lg:items-stretch">
-        <HostDnsDistributionChart row={row} />
-        <HostActivityTagsChart row={row} onOpenTags={() => onOpenTab("tags")} />
-        <OpenPortsCard row={row} portsByHostname={portsByHostname} onQuickFilterNavigate={onQuickFilterNavigate} />
-      </div>
-
-      <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2 lg:items-stretch">
-        <TechnologiesCard row={row} />
-        <DnsRoutingCard row={row} />
-      </div>
-    </div>
-  )
-}
-
 export function HostDetailView({
   row,
   portsByHostname,
@@ -1762,12 +1006,6 @@ export function HostDetailView({
   const router = useRouter()
   const resolvedRouter = routerProp ?? router
   const [rescanning, setRescanning] = useState(false)
-  const [activeTab, setActiveTab] = useState<HostDetailTabId>("overview")
-  const [tabHostId, setTabHostId] = useState(row.id)
-  if (tabHostId !== row.id) {
-    setTabHostId(row.id)
-    setActiveTab("overview")
-  }
 
   const rowOrganizationId =
     (row as { organizationId?: number }).organizationId ??
@@ -1811,47 +1049,17 @@ export function HostDetailView({
         rowOrganizationId={rowOrganizationId}
       />
 
-      <div className={cn(ASSET_CARD_CLASS, "p-2 sm:p-2.5")}>
-        <div className="flex gap-1 overflow-x-auto pb-0.5">
-          {HOST_DETAIL_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
-                activeTab === tab.id
-                  ? "border border-chart-3/50 bg-chart-3/15 text-foreground"
-                  : "border border-transparent text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <OpenPortsCard row={row} portsByHostname={portsByHostname} onQuickFilterNavigate={onQuickFilterNavigate} />
+        <DnsRoutingCard row={row} />
+        <TechnologiesCard row={row} />
       </div>
 
-      {activeTab === "overview" && (
-        <HostOverviewPanel
-          row={row}
-          portsByHostname={portsByHostname}
-          onQuickFilterNavigate={onQuickFilterNavigate}
-          onOpenTab={setActiveTab}
-        />
-      )}
-      {activeTab === "tags" && <HostTagsCard row={row} />}
-      {activeTab === "dns" && <DnsRoutingCard row={row} />}
-      {activeTab === "web" && <HostWebActivityCard row={row} />}
-      {activeTab === "security" && (
-        <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-2 lg:items-stretch">
-          <SecurityPostureCard row={row} portsByHostname={portsByHostname} />
-          <NetworkContextCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
-        </div>
-      )}
-      {activeTab === "related" && (
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <SecurityPostureCard row={row} portsByHostname={portsByHostname} />
+        <NetworkContextCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
         <RelatedNavigationCard row={row} onQuickFilterNavigate={onQuickFilterNavigate} />
-      )}
-      {activeTab === "raw" && <HostRawEnrichmentCard row={row} />}
+      </div>
     </div>
   )
 }

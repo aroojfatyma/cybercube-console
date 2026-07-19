@@ -20,7 +20,6 @@ import {
   Search,
   Server,
   Shield,
-  Tag,
   Trash2,
   X,
 } from "lucide-react"
@@ -350,69 +349,22 @@ export function getHostTechnologyCount(row: AssetRow): number {
   return Math.max(named, raw)
 }
 
-function getHostDnsRecordEntries(row: AssetRow): { type: string; value: string }[] {
-  const fromRow = arr((row as { dnsRecords?: unknown }).dnsRecords)
-    .map((record) => {
-      if (!record || typeof record !== "object") {
-        return typeof record === "string" && record ? { type: "A", value: record } : null
-      }
-      const type =
-        str((record as { type?: string }).type) ||
-        str((record as { dnsType?: string }).dnsType) ||
-        "A"
-      const value =
-        str((record as { value?: string }).value) ||
-        str((record as { target?: string }).target) ||
-        str((record as { address?: string }).address) ||
-        str((record as { singleName?: string }).singleName) ||
-        str((record as { name?: string }).name) ||
-        str((record as { rawText?: string }).rawText)
-      return value ? { type: type.toUpperCase(), value: value.replace(/\.$/, "") } : null
-    })
-    .filter((entry): entry is { type: string; value: string } => Boolean(entry))
-
-  const complete = (row as { completeDnsRecord?: { dnsRecords?: unknown } | null }).completeDnsRecord
-  const fromComplete = arr(complete?.dnsRecords)
-    .map((record) => {
-      if (!record || typeof record !== "object") return null
-      const type = str((record as { dnsType?: string }).dnsType) || str((record as { type?: string }).type) || "A"
-      const value =
-        str((record as { address?: string }).address) ||
-        str((record as { target?: string }).target) ||
-        str((record as { singleName?: string }).singleName) ||
-        str((record as { value?: string }).value) ||
-        (Array.isArray((record as { strings?: unknown[] }).strings)
-          ? (record as { strings: unknown[] }).strings.map(String).join(" ")
-          : "") ||
-        str((record as { rawText?: string }).rawText)
-      return value ? { type: type.toUpperCase(), value: value.replace(/\.$/, "") } : null
-    })
-    .filter((entry): entry is { type: string; value: string } => Boolean(entry))
-
-  const merged = [...fromRow, ...fromComplete]
-  const seen = new Set<string>()
-  return merged.filter((entry) => {
-    const key = `${entry.type}:${entry.value}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
-export function getHostDnsTypeCounts(row: AssetRow): { type: string; value: number }[] {
-  const map = new Map<string, number>()
-  for (const entry of getHostDnsRecordEntries(row)) {
-    map.set(entry.type, (map.get(entry.type) || 0) + 1)
-  }
-  return Array.from(map.entries())
-    .map(([type, value]) => ({ type, value }))
-    .sort((a, b) => b.value - a.value || a.type.localeCompare(b.type))
-}
-
 export function getHostCnameChain(row: AssetRow): string | null {
-  const cnames = getHostDnsRecordEntries(row)
-    .filter((entry) => entry.type === "CNAME")
-    .map((entry) => entry.value)
+  const records = arr((row as { dnsRecords?: unknown }).dnsRecords)
+  const cnames = records
+    .filter((record) => {
+      if (!record || typeof record !== "object") return false
+      const type = str((record as { type?: string }).type) || str((record as { dnsType?: string }).dnsType)
+      return type.toUpperCase() === "CNAME"
+    })
+    .map((record) => {
+      const value =
+        str((record as { value?: string }).value) ||
+        str((record as { target?: string }).target) ||
+        str((record as { name?: string }).name)
+      return value
+    })
+    .filter(Boolean)
 
   if (cnames.length === 0) return null
   const hostname = row.name
@@ -422,9 +374,7 @@ export function getHostCnameChain(row: AssetRow): string | null {
 
 export function getHostPtr(row: AssetRow): string | null {
   const ptr = str((row as { ptrRecord?: string }).ptrRecord) || str((row as { ptr_record?: string }).ptr_record)
-  if (ptr) return ptr
-  const ptrFromDns = getHostDnsRecordEntries(row).find((entry) => entry.type === "PTR")
-  return ptrFromDns?.value || null
+  return ptr || null
 }
 
 export function getHostStatusDotClass(status: string): string {
@@ -909,23 +859,6 @@ export function HostHeroCard({
   const isResolvable = str((row as { isResolvable?: string }).isResolvable)
   const firstSeen = str(row.firstSeen)
   const lastSeen = str(row.lastSeen)
-  const tagName = str(row.tagName) || str(row.tag)
-  const activityTagsRaw = row.enrichmentActivityTagDetails
-  const categoryTagsRaw = row.enrichmentCategoryTagDetails
-  const activityTags = (Array.isArray(activityTagsRaw) ? activityTagsRaw : []) as {
-    key: string
-    name: string
-    value?: boolean
-    evidence?: string
-  }[]
-  const categoryTags = (Array.isArray(categoryTagsRaw) ? categoryTagsRaw : []) as {
-    key: string
-    name: string
-  }[]
-  const enrichmentChips = [
-    ...activityTags.filter((t) => t.value !== false).slice(0, 4),
-    ...categoryTags.slice(0, 3),
-  ]
   const portCount = getHostOpenPortCount(row, portsByHostname)
   const techCount = getHostTechnologyCount(row)
   const healthScore = deriveHostHealthScore(row, portsByHostname)
@@ -978,7 +911,6 @@ export function HostHeroCard({
   ]
 
   const subtitleParts = [
-    tagName || null,
     domain ? domain : null,
     lastSeen ? `Last seen ${formatRelativeTime(lastSeen)}` : null,
     portCount > 0 ? `${portCount} open port${portCount === 1 ? "" : "s"}` : null,
@@ -997,12 +929,6 @@ export function HostHeroCard({
               <Badge variant="outline" className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(status))}>
                 {status}
               </Badge>
-              {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-chart-3/40 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3">
-                  <Tag className="h-2.5 w-2.5" />
-                  {tagName}
-                </Badge>
-              )}
               {row.risk && (
                 <Badge variant="outline" className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(row.risk))}>
                   <Shield className="h-2.5 w-2.5" />
@@ -1020,22 +946,6 @@ export function HostHeroCard({
             </h2>
             {subtitleParts.length > 0 && (
               <p className="mt-0.5 text-xs text-muted-foreground">{subtitleParts.join(" · ")}</p>
-            )}
-            {enrichmentChips.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {enrichmentChips.map((chip) => (
-                  <Badge
-                    key={chip.key}
-                    variant="outline"
-                    title={typeof (chip as { evidence?: string }).evidence === "string"
-                      ? (chip as { evidence?: string }).evidence
-                      : chip.name}
-                    className="h-5 max-w-[160px] truncate border-chart-3/30 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3"
-                  >
-                    {chip.name}
-                  </Badge>
-                ))}
-              </div>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -1246,29 +1156,12 @@ export function HostSummaryCard({
   const lastSeen = str(row.lastSeen)
   const firstSeen = str(row.firstSeen)
   const isResolvable = str((row as { isResolvable?: string }).isResolvable)
-  const tagName = str(row.tagName) || str(row.tag)
-  const activityTagsRaw = row.enrichmentActivityTagDetails
-  const categoryTagsRaw = row.enrichmentCategoryTagDetails
-  const activityTags = (Array.isArray(activityTagsRaw) ? activityTagsRaw : []) as {
-    key: string
-    name: string
-    value?: boolean
-  }[]
-  const categoryTags = (Array.isArray(categoryTagsRaw) ? categoryTagsRaw : []) as {
-    key: string
-    name: string
-  }[]
-  const enrichmentChips = [
-    ...activityTags.filter((t) => t.value !== false).slice(0, 3),
-    ...categoryTags.slice(0, 2),
-  ]
   const portCount = getHostOpenPortCount(row, portsByHostname)
   const techCount = getHostTechnologyCount(row)
   const healthScore = deriveHostHealthScore(row, portsByHostname)
   const facts = buildHostFactTiles(row)
 
   const subtitleParts = [
-    tagName || null,
     domain || null,
     lastSeen ? `Last seen ${formatRelativeTime(lastSeen)}` : null,
     portCount > 0 ? `${portCount} open port${portCount === 1 ? "" : "s"}` : null,
@@ -1294,12 +1187,6 @@ export function HostSummaryCard({
               <Badge variant="outline" className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(status))}>
                 {status}
               </Badge>
-              {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-chart-3/40 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3">
-                  <Tag className="h-2.5 w-2.5" />
-                  {tagName}
-                </Badge>
-              )}
               {row.risk && (
                 <Badge variant="outline" className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(row.risk))}>
                   <Shield className="h-2.5 w-2.5" />
@@ -1317,19 +1204,6 @@ export function HostSummaryCard({
             </h2>
             {subtitleParts.length > 0 && (
               <p className="mt-0.5 text-xs text-muted-foreground">{subtitleParts.join(" · ")}</p>
-            )}
-            {enrichmentChips.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {enrichmentChips.map((chip) => (
-                  <Badge
-                    key={chip.key}
-                    variant="outline"
-                    className="h-5 max-w-[140px] truncate border-chart-3/30 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3"
-                  >
-                    {chip.name}
-                  </Badge>
-                ))}
-              </div>
             )}
           </div>
           <HealthRing score={healthScore} compact />

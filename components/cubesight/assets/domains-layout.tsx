@@ -427,18 +427,6 @@ export function DomainHeroCard({
   const tld = row.tld as string | undefined
   const firstSeen = row.firstSeen as string | undefined
   const lastSeen = row.lastSeen as string | undefined
-  const registrar = row.registrar as string | undefined
-  const scanStatus = row.scanStatus as string | undefined
-  const tagName = (row.tagName as string | undefined) || (row.tag as string | undefined)
-  const easmAssetScore =
-    typeof row.easmAssetScore === "number"
-      ? row.easmAssetScore
-      : row.easmAssetScore != null && row.easmAssetScore !== ""
-        ? Number(row.easmAssetScore)
-        : null
-  const enrichmentTagDetails = Array.isArray(row.enrichmentTagDetails)
-    ? (row.enrichmentTagDetails as { key: string; name: string; value?: boolean; evidence?: string }[])
-    : []
   const statusDisplay = getDomainStatusDisplay(row)
 
   const nameservers = Array.isArray(row.nameservers) ? row.nameservers.map(String) : []
@@ -452,23 +440,13 @@ export function DomainHeroCard({
   }[] = [
     { label: "Organization", value: organization?.trim() || "—", icon: Building2 },
     { label: "IP Address", value: ipAddress?.trim() || "—", icon: Monitor, mono: true },
-    { label: "Registrar", value: registrar?.trim() || "—", icon: Building2 },
     { label: "DNS Provider", value: (dnsProvider || primaryNs)?.trim() || "—", icon: Globe, mono: true },
     { label: "First Seen", value: firstSeen ? formatDate(firstSeen) : "—", icon: Calendar },
     { label: "Last Seen", value: lastSeen ? formatDate(lastSeen) : "—", icon: Calendar },
-    {
-      label: "EASM Score",
-      value: easmAssetScore != null && !Number.isNaN(easmAssetScore) ? String(easmAssetScore) : "—",
-      icon: Shield,
-    },
     { label: "TLD", value: tld ? `.${tld}` : "—", icon: Tag },
   ]
 
-  const subtitleParts = [
-    tagName || null,
-    tld ? `.${tld}` : null,
-    lastSeen ? `Last seen ${formatDate(lastSeen)}` : null,
-  ].filter(Boolean)
+  const subtitleParts = [tld ? `.${tld}` : null, lastSeen ? `Last seen ${formatDate(lastSeen)}` : null].filter(Boolean)
 
   return (
     <div className={cn(DOMAINS_CARD, "p-5 sm:p-6")}>
@@ -483,17 +461,6 @@ export function DomainHeroCard({
               <Badge variant="outline" className={cn("h-6 px-2.5 text-xs font-medium", statusDisplay ? statusBadgeClass(statusDisplay) : "border-border/70 bg-muted text-muted-foreground")}>
                 {statusDisplay ?? "Unknown"}
               </Badge>
-              {tagName && (
-                <Badge variant="outline" className="h-6 gap-1 border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary">
-                  <Tag className="h-3 w-3" />
-                  {tagName}
-                </Badge>
-              )}
-              {scanStatus && (
-                <Badge variant="outline" className="h-6 px-2.5 text-xs font-medium border-border/70 bg-muted/40 text-muted-foreground">
-                  Scan: {scanStatus}
-                </Badge>
-              )}
               {row.risk && (
                 <Badge variant="outline" className={cn("h-6 gap-1 px-2.5 text-xs font-medium", riskBadgeClass(row.risk))}>
                   <Shield className="h-3 w-3" />
@@ -504,30 +471,6 @@ export function DomainHeroCard({
             <h2 className="text-2xl font-bold tracking-tight text-foreground">{row.name}</h2>
             {subtitleParts.length > 0 && (
               <p className="mt-0.5 text-sm text-muted-foreground">{subtitleParts.join(" · ")}</p>
-            )}
-            {enrichmentTagDetails.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {enrichmentTagDetails.slice(0, 8).map((tag) => (
-                  <Badge
-                    key={tag.key}
-                    variant="outline"
-                    title={tag.evidence || tag.name}
-                    className={cn(
-                      "h-5 max-w-[180px] truncate px-2 text-[10px] font-medium",
-                      tag.value === false
-                        ? "border-border/70 bg-muted/30 text-muted-foreground"
-                        : "border-chart-3/40 bg-chart-3/10 text-chart-3",
-                    )}
-                  >
-                    {tag.name}
-                  </Badge>
-                ))}
-                {enrichmentTagDetails.length > 8 && (
-                  <Badge variant="outline" className="h-5 px-2 text-[10px] text-muted-foreground">
-                    +{enrichmentTagDetails.length - 8} more
-                  </Badge>
-                )}
-              </div>
             )}
           </div>
         </div>
@@ -574,8 +517,8 @@ export function DomainHeroCard({
         </div>
       </div>
 
-      {/* Fact tiles */}
-      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* 3×2 sub-card grid inside the hero card */}
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {facts.map((fact) => {
           const Icon = fact.icon
           const isEmpty = fact.value === "—"

@@ -148,39 +148,6 @@ function determineRisk(asset: ApiAsset, assetType: AssetType): "Low" | "Medium" 
   return "Low"
 }
 
-function formatEnrichmentTagName(key: string): string {
-  return key
-    .replace(/[_-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
-function listTagDetails(tags?: unknown): { key: string; name: string }[] {
-  if (!Array.isArray(tags)) return []
-  return tags
-    .filter((tag): tag is string => typeof tag === "string" && tag.length > 0)
-    .map((tag) => ({ key: tag, name: formatEnrichmentTagName(tag) }))
-}
-
-function recordTagDetails(
-  tags?: Record<string, unknown> | null,
-): { key: string; name: string; value?: boolean; evidence?: string }[] {
-  if (!tags || typeof tags !== "object") return []
-  return Object.entries(tags).map(([key, value]) => {
-    const nested =
-      value && typeof value === "object"
-        ? (value as { value?: boolean; evidence?: string })
-        : {}
-    return {
-      key,
-      name: formatEnrichmentTagName(key),
-      value: nested.value,
-      evidence: nested.evidence,
-    }
-  })
-}
-
 function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const expiryDate = asset.expiration_date ? new Date(asset.expiration_date) : null
   const isExpired = expiryDate ? expiryDate < new Date() : false
@@ -248,52 +215,6 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     return s.includes("T") ? s.split("T")[0] : s.split(" ")[0] || s
   }
 
-  const primaryTag = typeof asset.tag === "string" ? asset.tag : ""
-  const tags = Array.isArray(asset.tags)
-    ? asset.tags.filter((t: unknown): t is string => typeof t === "string")
-    : primaryTag
-      ? [primaryTag]
-      : []
-  const tagDetails = Array.isArray(asset.tag_details)
-    ? asset.tag_details
-    : listTagDetails(tags)
-  const enrichmentTags =
-    asset.enrichment_tags && typeof asset.enrichment_tags === "object"
-      ? asset.enrichment_tags
-      : null
-  const enrichmentTagDetails = Array.isArray(asset.enrichment_tag_details)
-    ? asset.enrichment_tag_details
-    : recordTagDetails(enrichmentTags)
-  const securityPolicy =
-    asset.security_policy && typeof asset.security_policy === "object"
-      ? asset.security_policy
-      : null
-  const registrantContact =
-    asset.registrant_contact && typeof asset.registrant_contact === "object"
-      ? asset.registrant_contact
-      : null
-  const domainRegistrar =
-    asset.domain_registrar && typeof asset.domain_registrar === "object"
-      ? asset.domain_registrar
-      : null
-  const webHostingScan =
-    asset.web_hosting_scan && typeof asset.web_hosting_scan === "object"
-      ? asset.web_hosting_scan
-      : null
-  const completeWhoisResponse =
-    asset.completeWhoisResponse ?? asset.complete_whois_response ?? null
-  const completeDnsRecord = asset.completeDnsRecord ?? asset.complete_dns_record ?? null
-  const easmAssetScore =
-    asset.easm_asset_score != null && asset.easm_asset_score !== ""
-      ? Number(asset.easm_asset_score)
-      : null
-  const registrarFromObject =
-    (domainRegistrar as { registrar_name?: string; normalized_name?: string; name?: string } | null)
-      ?.registrar_name ||
-    (domainRegistrar as { normalized_name?: string } | null)?.normalized_name ||
-    (domainRegistrar as { name?: string } | null)?.name ||
-    ""
-
   const numericOrgId = getNumericOrganizationId(asset)
   return {
     ...baseRow,
@@ -301,31 +222,19 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     orgId: numericOrgId != null ? String(numericOrgId) : (asset.org_id != null ? String(asset.org_id) : ""),
     organizationId: numericOrgId,
     status: displayStatus,
-    registrar: asset.registrar || registrarFromObject || "",
+    registrar: asset.registrar || "",
     dnsProvider: nameservers[0] || "",
     tld: asset.domain_name?.split(".").pop() || "",
     expiryStatus: expiryStatus,
     expirationDate: normDate(asset.expiration_date) || asset.expiration_date || "",
     creationDate: normDate(asset.creation_date) || asset.creation_date || "",
-    updatedDate: normDate(asset.updated_date) || asset.updated_date || "",
     firstSeen: firstSeenFormatted,
     ipAddress: primaryIp,
     domainStatus: asset.domain_status || "",
-    securityReputation: asset.security_reputation || null,
-    registrantName:
-      asset.registrant_name ||
-      (registrantContact as { name?: string } | null)?.name ||
-      "",
-    registrantEmail:
-      asset.registrant_email ||
-      (registrantContact as { email_address?: string; email?: string } | null)?.email_address ||
-      (registrantContact as { email?: string } | null)?.email ||
-      "",
-    registrantOrg:
-      asset.registrant_org ||
-      (registrantContact as { company?: string; organization?: string } | null)?.company ||
-      (registrantContact as { organization?: string } | null)?.organization ||
-      "",
+    securityReputation: asset.security_reputation || "",
+    registrantName: asset.registrant_name || "",
+    registrantEmail: asset.registrant_email || "",
+    registrantOrg: asset.registrant_org || "",
     nameservers: nameservers,
     associatedIps: Array.isArray(asset.associated_ips) ? asset.associated_ips : [],
     dnsMxRecords,
@@ -336,36 +245,14 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     scanStatus: asset.scan_status || "",
     lastScanAt: asset.last_scan_at || "",
     scanMetadata: asset.scan_metadata || null,
-    // Asset enrichment fields (cs-asset-enrichment / cs_domains)
-    tag: primaryTag,
-    tagName: asset.tag_name || (primaryTag ? formatEnrichmentTagName(primaryTag) : ""),
-    tagType: asset.tag_type || "",
-    tags,
-    tagDetails,
-    enrichmentTags,
-    enrichmentTagDetails,
-    securityPolicy,
-    registrantContact,
-    domainRegistrar,
-    webHostingScan,
-    completeWhoisResponse,
-    completeDnsRecord,
-    easmAssetScore: easmAssetScore != null && !Number.isNaN(easmAssetScore) ? easmAssetScore : null,
     detail: {
       ...baseRow.detail,
-      tags,
       metadata: [
         { label: "Domain", value: asset.domain_name || "" },
-        { label: "Registrar", value: asset.registrar || registrarFromObject || "-" },
+        { label: "Registrar", value: asset.registrar || "-" },
         { label: "DNS Provider", value: nameservers[0] || "-" },
         { label: "Expiry Status", value: expiryStatus },
         { label: "Domain Status", value: displayStatus },
-        ...(primaryTag
-          ? [{ label: "Primary Tag", value: asset.tag_name || formatEnrichmentTagName(primaryTag) }]
-          : []),
-        ...(easmAssetScore != null && !Number.isNaN(easmAssetScore)
-          ? [{ label: "EASM Score", value: String(easmAssetScore) }]
-          : []),
       ],
       riskIndicators: isExpired || asset.domain_status === "expired" ? ["Domain expired"] : [],
       relationships: [
@@ -377,7 +264,6 @@ function transformDomain(asset: ApiAsset, baseRow: AssetRow): AssetRow {
         { label: "Last Seen", value: normDate(asset.last_seen) || "-" },
         ...(expiryDate ? [{ label: "Expiration", value: expiryDate.toISOString().split("T")[0] }] : []),
         ...(asset.creation_date ? [{ label: "Created", value: normDate(asset.creation_date) }] : []),
-        ...(asset.last_scan_at ? [{ label: "Last Scan", value: normDate(asset.last_scan_at) }] : []),
       ],
     },
   }
@@ -442,31 +328,11 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   }
 
   // Extract tags
-  const primaryTag = typeof asset.tag === "string" ? asset.tag : ""
   const tags = Array.isArray(asset.tags)
-    ? asset.tags.filter((t: unknown): t is string => typeof t === "string")
-    : primaryTag
-      ? [primaryTag]
+    ? asset.tags
+    : asset.tags
+      ? [asset.tags]
       : []
-  const tagDetails = Array.isArray(asset.tag_details) ? asset.tag_details : listTagDetails(tags)
-  const enrichmentActivityTags =
-    asset.enrichment_activity_tags && typeof asset.enrichment_activity_tags === "object"
-      ? asset.enrichment_activity_tags
-      : null
-  const enrichmentActivityTagDetails = Array.isArray(asset.enrichment_activity_tag_details)
-    ? asset.enrichment_activity_tag_details
-    : recordTagDetails(enrichmentActivityTags)
-  const enrichmentCategoryTags = Array.isArray(asset.enrichment_category_tags)
-    ? asset.enrichment_category_tags.filter((t: unknown): t is string => typeof t === "string")
-    : []
-  const enrichmentCategoryTagDetails = Array.isArray(asset.enrichment_category_tag_details)
-    ? asset.enrichment_category_tag_details
-    : listTagDetails(enrichmentCategoryTags)
-  const webHostingScan =
-    asset.web_hosting_scan && typeof asset.web_hosting_scan === "object"
-      ? asset.web_hosting_scan
-      : null
-  const completeDnsRecord = asset.completeDnsRecord ?? asset.complete_dns_record ?? null
 
   // Format dates
   const formatDate = (dateStr: string | null | undefined) => {
@@ -486,10 +352,6 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
   const asnOwner = (asset as any).asn_owner || (asset as any).asn_org || ""
   const hostingInfo = (asset as any).hosting_info || (asset as any).hosting_provider || (asset as any).hostingProvider || ""
   const numericOrgId = getNumericOrganizationId(asset)
-  const easmAssetScore =
-    asset.easm_asset_score != null && asset.easm_asset_score !== ""
-      ? Number(asset.easm_asset_score)
-      : null
   return {
     ...baseRow,
     name: asset.hostname || "",
@@ -511,36 +373,22 @@ function transformHostname(asset: ApiAsset, baseRow: AssetRow): AssetRow {
     openPorts: openPorts,
     dnsRecords: dnsRecords,
     certificateId: asset.certificate_id?.toString() || "",
-    easmAssetScore: easmAssetScore != null && !Number.isNaN(easmAssetScore) ? easmAssetScore : null,
+    easmAssetScore:
+      asset.easm_asset_score != null && asset.easm_asset_score !== ""
+        ? Number(asset.easm_asset_score)
+        : null,
     domainId: asset.domain_id?.toString() || "",
     csDomainId: asset.cs_domain_id?.toString() || "",
     status: asset.status || "",
-    tags,
-    tag: primaryTag,
-    tagName: asset.tag_name || (primaryTag ? formatEnrichmentTagName(primaryTag) : ""),
-    tagType: asset.tag_type || "",
-    tagDetails,
-    enrichmentActivityTags,
-    enrichmentActivityTagDetails,
-    enrichmentCategoryTags,
-    enrichmentCategoryTagDetails,
-    webHostingScan,
-    completeDnsRecord,
+    tags: tags,
     firstSeen: firstSeenFormatted || asset.first_seen || "",
     lastSeen: lastSeenFormatted || asset.last_seen || "",
     detail: {
       ...baseRow.detail,
-      tags,
       metadata: [
         { label: "Hostname", value: asset.hostname || "" },
         { label: "Domain", value: domainName || "-" },
         { label: "Resolved IP", value: asset.resolved_ip || "-" },
-        ...(primaryTag
-          ? [{ label: "Primary Tag", value: asset.tag_name || formatEnrichmentTagName(primaryTag) }]
-          : []),
-        ...(easmAssetScore != null && !Number.isNaN(easmAssetScore)
-          ? [{ label: "EASM Score", value: String(easmAssetScore) }]
-          : []),
         { label: "Is Resolvable", value: asset.is_resolvable !== null && asset.is_resolvable !== undefined ? (asset.is_resolvable ? "Yes" : "No") : "Unknown" },
         { label: "HTTP Status", value: asset.http_status?.toString() || "-" },
         { label: "Status", value: asset.status || "-" },
