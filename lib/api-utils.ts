@@ -9,6 +9,19 @@ import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 import { NextRequest } from 'next/server'
 
 /**
+ * When the backend is only reachable by IP (e.g. https://51.21.168.24), its TLS
+ * certificate won't list the IP as a subject alternative name, so Node's fetch
+ * rejects the handshake ("Network error: Unable to reach API server ...").
+ *
+ * Set DRP_BE_INSECURE_TLS=true to skip TLS certificate verification for
+ * server-side requests. Intended for dev/staging against IP-based backends only;
+ * never enable in production. This disables cert verification process-wide.
+ */
+if (typeof window === 'undefined' && process.env.DRP_BE_INSECURE_TLS === 'true') {
+  process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+}
+
+/**
  * Extracts error message from API response or error object
  * Prioritizes message field over error field as per API error response format:
  * { message: "Invalid TOTP code", error: "Unauthorized", statusCode: 401 }
