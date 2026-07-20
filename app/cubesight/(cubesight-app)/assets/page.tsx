@@ -46,6 +46,8 @@ import { IpsView, IpsViewSkeleton } from "@/components/cubesight/assets/ips-view
 import { PortsView, PortsViewSkeleton } from "@/components/cubesight/assets/ports-view"
 import { CertificatesView, CertificatesViewSkeleton } from "@/components/cubesight/assets/certificates-view"
 import { WebsitesView, WebsitesViewSkeleton } from "@/components/cubesight/assets/websites-view"
+import { TechnologiesView, TechnologiesViewSkeleton } from "@/components/cubesight/assets/technologies-view"
+import { DnsView, DnsViewSkeleton } from "@/components/cubesight/assets/dns-view"
 import {
   Dialog,
   DialogContent,
@@ -554,6 +556,34 @@ const getFilterDefinitions = (): Record<AssetTypeId, FilterDef[]> => {
     ],
     technologies: [
       {
+        key: "vendor",
+        label: "Vendor",
+        options: [],
+        getValues: (row) => {
+          const value = typeof (row as any).vendor === "string" ? (row as any).vendor : ""
+          return value ? normalizeFilterValues([value]) : []
+        },
+      },
+      {
+        key: "category",
+        label: "Category",
+        options: [],
+        getValues: (row) => {
+          const category = typeof (row as any).category === "string" ? (row as any).category : ""
+          const stack = typeof (row as any).stack === "string" ? (row as any).stack : ""
+          return normalizeFilterValues([category, stack].filter(Boolean))
+        },
+      },
+      {
+        key: "coverage",
+        label: "Coverage",
+        options: [],
+        getValues: (row) => {
+          const value = typeof (row as any).coverage === "string" ? (row as any).coverage : ""
+          return value ? normalizeFilterValues([value]) : []
+        },
+      },
+      {
         key: "asset",
         label: "Asset",
         options: [],
@@ -604,8 +634,8 @@ const searchFieldsByType: Record<AssetTypeId, string[]> = {
   portsServices: ["name", "host", "port"],
   certificates: ["name", "issuer", "expiry", "fingerprintSha256", "validationType", "serialNumber"],
   webAssets: ["name", "hosting", "exposure", "domain", "ipAddress", "hasHttps", "url"],
-  technologies: ["name", "coverage", "assetsIp"],
-  dns: ["name", "type", "value"],
+  technologies: ["name", "coverage", "assetsIp", "vendor", "category", "productVersion", "version", "cpe"],
+  dns: ["name", "type", "value", "recordType", "ttl", "priority"],
   bins: ["name", "issuer", "region"],
   executives: ["name", "role", "platform"],
   thirdPartyWebsites: ["name", "provider", "exposure"],
@@ -619,8 +649,8 @@ const searchPlaceholdersByType: Record<AssetTypeId, string> = {
   portsServices: "Search service, port, protocol...",
   certificates: "Search certificate, issuer, expiry...",
   webAssets: "Search website, domain, hosting, IP...",
-  technologies: "Search technology, assets, IP...",
-  dns: "Search DNS record, type, value...",
+  technologies: "Search technology, vendor, category, CPE...",
+  dns: "Search DNS record, type, value, TTL...",
   bins: "Search BIN, issuer, region...",
   executives: "Search executive, role, platform...",
   thirdPartyWebsites: "Search third-party website, provider...",
@@ -665,7 +695,7 @@ const assetTypeAccentClasses: Record<AssetTypeId, { accentClass: string; accentB
   certificates: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
   webAssets: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   technologies: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
-  dns: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
+  dns: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
   bins: { accentClass: "text-destructive", accentBgClass: "border-destructive/25 bg-destructive/15" },
   executives: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   thirdPartyWebsites: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
@@ -931,6 +961,24 @@ export default function AssetsPage() {
       setActiveType(tab as AssetTypeId)
     }
   }, [searchParams])
+
+  const handleSelectAssetType = useCallback(
+    (id: AssetTypeId) => {
+      setActiveType(id)
+      const params = new URLSearchParams(searchParams.toString())
+      params.set("tab", id)
+      for (const key of Array.from(params.keys())) {
+        if (key.startsWith("f_")) params.delete(key)
+      }
+      const next = params.toString()
+      const current = searchParams.toString()
+      if (next !== current) {
+        router.replace(`/cubesight/assets?${next}`)
+      }
+    },
+    [router, searchParams],
+  )
+
   const [isSwitching, setIsSwitching] = useState(false)
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
   const [assetToDelete, setAssetToDelete] = useState<{ id: string; name: string } | null>(null)
@@ -1036,7 +1084,9 @@ export default function AssetsPage() {
     activeType === "ips" ||
     activeType === "portsServices" ||
     activeType === "certificates" ||
-    activeType === "webAssets"
+    activeType === "webAssets" ||
+    activeType === "technologies" ||
+    activeType === "dns"
       ? 5
       : 100
   const [currentPageData, setCurrentPageData] = useState<any[]>([])
@@ -1053,6 +1103,10 @@ export default function AssetsPage() {
   const [allCertsLoading, setAllCertsLoading] = useState(false)
   const [allWebsitesRawData, setAllWebsitesRawData] = useState<any[]>([])
   const [allWebsitesLoading, setAllWebsitesLoading] = useState(false)
+  const [allTechnologiesRawData, setAllTechnologiesRawData] = useState<any[]>([])
+  const [allTechnologiesLoading, setAllTechnologiesLoading] = useState(false)
+  const [allDnsRawData, setAllDnsRawData] = useState<any[]>([])
+  const [allDnsLoading, setAllDnsLoading] = useState(false)
 
   // Pass organization_id only when specific orgs are selected. Empty = omit; backend scopes
   // to the user's assigned orgs for the active subscription.
@@ -1073,7 +1127,9 @@ export default function AssetsPage() {
       activeType === "ips" ||
       activeType === "portsServices" ||
       activeType === "certificates" ||
-      activeType === "webAssets"
+      activeType === "webAssets" ||
+      activeType === "technologies" ||
+      activeType === "dns"
     ) {
       setPageLoading(false)
       return
@@ -1109,7 +1165,7 @@ export default function AssetsPage() {
   }, [activeType, orgIdForApi, itemsPerPage, currentPage])
 
   const loadAllInventoryForType = useCallback(
-    async (type: "hosts" | "ips" | "portsServices" | "certificates" | "webAssets") => {
+    async (type: "hosts" | "ips" | "portsServices" | "certificates" | "webAssets" | "technologies" | "dns") => {
       const limit = 100
       let page = 1
       let allData: any[] = []
@@ -1144,6 +1200,14 @@ export default function AssetsPage() {
   )
   const loadAllWebsitesInventory = useCallback(
     () => loadAllInventoryForType("webAssets"),
+    [loadAllInventoryForType],
+  )
+  const loadAllTechnologiesInventory = useCallback(
+    () => loadAllInventoryForType("technologies"),
+    [loadAllInventoryForType],
+  )
+  const loadAllDnsInventory = useCallback(
+    () => loadAllInventoryForType("dns"),
     [loadAllInventoryForType],
   )
 
@@ -1256,6 +1320,50 @@ export default function AssetsPage() {
       cancelled = true
     }
   }, [activeType, loadAllWebsitesInventory])
+
+  useEffect(() => {
+    if (activeType !== "technologies") return
+
+    let cancelled = false
+    setAllTechnologiesLoading(true)
+
+    loadAllTechnologiesInventory()
+      .then((allData) => {
+        if (!cancelled) setAllTechnologiesRawData(allData)
+      })
+      .catch(() => {
+        if (!cancelled) setAllTechnologiesRawData([])
+      })
+      .finally(() => {
+        if (!cancelled) setAllTechnologiesLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, loadAllTechnologiesInventory])
+
+  useEffect(() => {
+    if (activeType !== "dns") return
+
+    let cancelled = false
+    setAllDnsLoading(true)
+
+    loadAllDnsInventory()
+      .then((allData) => {
+        if (!cancelled) setAllDnsRawData(allData)
+      })
+      .catch(() => {
+        if (!cancelled) setAllDnsRawData([])
+      })
+      .finally(() => {
+        if (!cancelled) setAllDnsLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeType, loadAllDnsInventory])
 
   const refreshCurrentAssetPage = useCallback(async (cacheBust: boolean = false) => {
     const endpoint = ASSET_TYPE_ENDPOINT[activeType]
@@ -1409,6 +1517,16 @@ export default function AssetsPage() {
           loadAllWebsitesInventory()
             .then((allData) => setAllWebsitesRawData(allData))
             .catch(() => setAllWebsitesRawData([]))
+        }
+        if (activeType === "technologies") {
+          loadAllTechnologiesInventory()
+            .then((allData) => setAllTechnologiesRawData(allData))
+            .catch(() => setAllTechnologiesRawData([]))
+        }
+        if (activeType === "dns") {
+          loadAllDnsInventory()
+            .then((allData) => setAllDnsRawData(allData))
+            .catch(() => setAllDnsRawData([]))
         }
       } else {
         setDeleteError("Failed to delete asset")
@@ -1644,6 +1762,7 @@ export default function AssetsPage() {
   }, [selectedAsset])
 
   useEffect(() => {
+    setSearchQuery("")
     setContextFilters({})
     setSelectedAsset(null)
     setStatusFilter("All")
@@ -1934,6 +2053,16 @@ export default function AssetsPage() {
     [allWebsitesRawData, transformInventoryRows],
   )
 
+  const allTechnologiesRows = useMemo(
+    () => transformInventoryRows(allTechnologiesRawData, "technologies"),
+    [allTechnologiesRawData, transformInventoryRows],
+  )
+
+  const allDnsRows = useMemo(
+    () => transformInventoryRows(allDnsRawData, "dns"),
+    [allDnsRawData, transformInventoryRows],
+  )
+
   const filterSourceRows = useMemo(() => {
     if (activeType === "hosts") {
       return allHostsRows
@@ -1950,6 +2079,12 @@ export default function AssetsPage() {
     if (activeType === "webAssets") {
       return allWebsitesRows
     }
+    if (activeType === "technologies") {
+      return allTechnologiesRows
+    }
+    if (activeType === "dns") {
+      return allDnsRows
+    }
 
     const source = Array.isArray(activeResult.data) ? activeResult.data : []
     if (source.length === 0) {
@@ -1964,6 +2099,8 @@ export default function AssetsPage() {
     allPortsRows,
     allCertsRows,
     allWebsitesRows,
+    allTechnologiesRows,
+    allDnsRows,
     activeResult.data,
     activeRows,
     transformInventoryRows,
@@ -2035,7 +2172,9 @@ export default function AssetsPage() {
     activeType === "ips" ||
     activeType === "portsServices" ||
     activeType === "certificates" ||
-    activeType === "webAssets"
+    activeType === "webAssets" ||
+    activeType === "technologies" ||
+    activeType === "dns"
       ? filterSourceRows
       : activeRows
 
@@ -2094,7 +2233,9 @@ export default function AssetsPage() {
     activeType === "ips" ||
     activeType === "portsServices" ||
     activeType === "certificates" ||
-    activeType === "webAssets"
+    activeType === "webAssets" ||
+    activeType === "technologies" ||
+    activeType === "dns"
   const totalFromApi = currentPageTotal ?? 0
   const listTotal = useClientPagination ? filteredRows.length : totalFromApi
   const totalPages = Math.ceil(listTotal / itemsPerPage) || 1
@@ -2370,7 +2511,9 @@ export default function AssetsPage() {
             activeType !== "ips" &&
             activeType !== "portsServices" &&
             activeType !== "certificates" &&
-            activeType !== "webAssets" && (
+            activeType !== "webAssets" &&
+            activeType !== "technologies" &&
+            activeType !== "dns" && (
           <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold text-balance sm:text-3xl">Asset Inventory</h1>
@@ -2405,7 +2548,9 @@ export default function AssetsPage() {
             activeType !== "ips" &&
             activeType !== "portsServices" &&
             activeType !== "certificates" &&
-            activeType !== "webAssets" && (
+            activeType !== "webAssets" &&
+            activeType !== "technologies" &&
+            activeType !== "dns" && (
           <div className={cn(ASSET_PANEL_CLASS, "mb-6 p-4")}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[min(100%,220px)] flex-1">
@@ -2452,7 +2597,9 @@ export default function AssetsPage() {
             activeType !== "ips" &&
             activeType !== "portsServices" &&
             activeType !== "certificates" &&
-            activeType !== "webAssets" && (
+            activeType !== "webAssets" &&
+            activeType !== "technologies" &&
+            activeType !== "dns" && (
             <div className="mb-6 flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/60 p-3">
               <span className="text-sm font-medium text-foreground">{selectedAssetIds.length} selected</span>
               {selectedAssignedTags.length > 0 && (
@@ -2522,7 +2669,7 @@ export default function AssetsPage() {
             <AssetMetricSidebar
               items={sidebarItems}
               activeId={activeType}
-              onSelect={(id) => setActiveType(id as AssetTypeId)}
+              onSelect={(id) => handleSelectAssetType(id as AssetTypeId)}
               className="hidden lg:flex"
             />
 
@@ -2536,7 +2683,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -2653,7 +2800,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -2783,7 +2930,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -2913,7 +3060,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -3054,7 +3201,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -3195,7 +3342,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -3326,12 +3473,296 @@ export default function AssetsPage() {
               </div>
             )}
 
+            {activeType === "technologies" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "technologies" && (allTechnologiesLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <TechnologiesViewSkeleton cardCount={5} />
+              </div>
+            )}
+
+            {activeType === "technologies" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading technologies</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch technologies. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "technologies" &&
+              !allTechnologiesLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              filteredRows.length === 0 &&
+              filterSourceRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <Cpu className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No technologies found</p>
+                    <p className="text-xs text-muted-foreground">No technology assets available yet.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "technologies" &&
+              !allTechnologiesLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              (filterSourceRows.length > 0 || filteredRows.length > 0) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <TechnologiesView
+                  rows={paginatedRows}
+                  switchRows={filteredRows}
+                  allRows={filterSourceRows}
+                  switchFilters={contextFiltersForType}
+                  contextFilters={contextFilters}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchPlaceholder="Search technology, vendor, category, CPE..."
+                  onContextFilterChange={(key, values) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [key]: values,
+                    }))
+                  }
+                  onClearContextFilters={() => setContextFilters({})}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  hasFilters={
+                    filteredRows.length !== filterSourceRows.length ||
+                    hasContextFiltersApplied ||
+                    searchQuery.trim().length > 0
+                  }
+                >
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="text-xs text-muted-foreground">
+                      Showing {filteredRows.length > 0 ? startIndex + 1 : 0} to {endIndex} of {listTotal.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                        disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </TechnologiesView>
+              </div>
+            )}
+
+            {activeType === "dns" && (
+              <div className={cn(ASSET_PANEL_CLASS, "w-full p-3 lg:hidden")}>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {sidebarItems.map((item) => {
+                    const Icon = item.icon
+                    const isActive = activeType === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
+                        className={cn(
+                          "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
+                          "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
+                          isActive && "border-primary/60 bg-primary/10 ring-1 ring-primary/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[11px] font-medium text-foreground/90">{item.label}</span>
+                          <div
+                            className={cn(
+                              "flex h-6 w-6 items-center justify-center rounded-md border",
+                              item.accentBgClass ?? "border-primary/25 bg-primary/15",
+                            )}
+                          >
+                            <Icon className={cn("h-3.5 w-3.5", item.accentClass ?? "text-primary")} />
+                          </div>
+                        </div>
+                        <span className="text-base font-bold tabular-nums text-foreground">
+                          {item.isLoading ? "…" : item.count.toLocaleString()}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+
+            {activeType === "dns" && (allDnsLoading || isSwitching || apiLoading) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <DnsViewSkeleton cardCount={5} />
+              </div>
+            )}
+
+            {activeType === "dns" && !pageLoading && !isSwitching && !apiLoading && apiError && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Error loading DNS records</p>
+                    <p className="text-xs text-muted-foreground">
+                      {apiError || "Failed to fetch DNS records. Please try again."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "dns" &&
+              !allDnsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              filteredRows.length === 0 &&
+              filterSourceRows.length === 0 && (
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-border/70 bg-card/50 py-16 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted/40">
+                    <Globe className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">No DNS records found</p>
+                    <p className="text-xs text-muted-foreground">No DNS assets available yet.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeType === "dns" &&
+              !allDnsLoading &&
+              !isSwitching &&
+              !apiLoading &&
+              !apiError &&
+              (filterSourceRows.length > 0 || filteredRows.length > 0) && (
+              <div className="min-w-0 flex-1 basis-0">
+                <DnsView
+                  rows={paginatedRows}
+                  switchRows={filteredRows}
+                  allRows={filterSourceRows}
+                  switchFilters={contextFiltersForType}
+                  contextFilters={contextFilters}
+                  searchQuery={searchQuery}
+                  onSearchQueryChange={setSearchQuery}
+                  searchPlaceholder="Search DNS record, type, value, TTL..."
+                  onContextFilterChange={(key, values) =>
+                    setContextFilters((prev) => ({
+                      ...prev,
+                      [key]: values,
+                    }))
+                  }
+                  onClearContextFilters={() => setContextFilters({})}
+                  onQuickFilterNavigate={handleQuickFilterNavigate}
+                  hasFilters={
+                    filteredRows.length !== filterSourceRows.length ||
+                    hasContextFiltersApplied ||
+                    searchQuery.trim().length > 0
+                  }
+                >
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="text-xs text-muted-foreground">
+                      Showing {filteredRows.length > 0 ? startIndex + 1 : 0} to {endIndex} of {listTotal.toLocaleString()} results
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                        disabled={paginationLocked || currentPage === 1 || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        <ChevronLeft className="mr-1 h-4 w-4" />
+                        Previous
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setCurrentPage((prev) => Math.min(Math.max(1, totalPages), prev + 1))}
+                        disabled={paginationLocked || currentPage === totalPages || totalPages === 0}
+                        className={cn("h-8", paginationLocked && "pointer-events-none opacity-50")}
+                      >
+                        Next
+                        <ChevronRight className="ml-1 h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </DnsView>
+              </div>
+            )}
+
             {activeType !== "domains" &&
               activeType !== "hosts" &&
               activeType !== "ips" &&
               activeType !== "portsServices" &&
               activeType !== "certificates" &&
-              activeType !== "webAssets" && (
+              activeType !== "webAssets" &&
+              activeType !== "technologies" &&
+              activeType !== "dns" && (
             <div className="assets-domains-shell min-w-0 w-full flex-1 space-y-5">
               <div className={cn(ASSET_PANEL_CLASS, "p-3 lg:hidden")}>
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -3342,7 +3773,7 @@ export default function AssetsPage() {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setActiveType(item.id as AssetTypeId)}
+                        onClick={() => handleSelectAssetType(item.id as AssetTypeId)}
                         className={cn(
                           "flex min-w-[108px] shrink-0 flex-col gap-1 rounded-xl border px-3 py-2 text-left transition",
                           "border-border/60 bg-card/80 hover:border-border hover:bg-muted/20",
@@ -3593,7 +4024,9 @@ export default function AssetsPage() {
         activeType !== "ips" &&
         activeType !== "portsServices" &&
         activeType !== "certificates" &&
-        activeType !== "webAssets" && (
+        activeType !== "webAssets" &&
+        activeType !== "technologies" &&
+        activeType !== "dns" && (
         <AssetDetailDrawer
           asset={selectedAsset}
           assetType={activeType}
