@@ -639,20 +639,17 @@ export function PortsSwitchSidebar({
         </div>
       </div>
 
-      {selectedCount > 0 && (
-        <div className="shrink-0 border-t border-border/70 p-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-muted-foreground">{selectedCount} selected</span>
-            {onClearSelection && (
-              <button
-                type="button"
-                onClick={onClearSelection}
-                className="text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+      {onCompareSelected && (
+        <div className="shrink-0 space-y-2 border-t border-border/70 p-3">
+          {selectedCount > 0 && onClearSelection && (
+            <button
+              type="button"
+              onClick={onClearSelection}
+              className="w-full text-center text-[11px] font-medium text-muted-foreground transition hover:text-foreground"
+            >
+              Clear selection
+            </button>
+          )}
           <button
             type="button"
             disabled={selectedCount < 2}
@@ -668,7 +665,11 @@ export function PortsSwitchSidebar({
               <GitCompare className="h-3.5 w-3.5 text-chart-5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-foreground">Compare ports</p>
+              <p className="text-xs font-semibold text-foreground">
+                {selectedCount >= 2
+                  ? `Compare ${selectedCount} selected`
+                  : "Select ports to compare"}
+              </p>
               <p className="text-[11px] text-muted-foreground">
                 {selectedCount >= 2 ? "View side-by-side comparison" : "Choose at least 2 ports"}
               </p>

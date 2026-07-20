@@ -924,11 +924,29 @@ function transformCertificate(asset: ApiAsset, baseRow: AssetRow): AssetRow {
 }
 
 function transformWebsite(asset: ApiAsset, baseRow: AssetRow): AssetRow {
-  // Extract tech stack (technology_stack or tech_stack)
+  // Extract tech stack (technology_stack or tech_stack); split comma-joined strings
   const techStackRaw = asset.technology_stack ?? asset.tech_stack
-  const techStack = Array.isArray(techStackRaw)
-    ? techStackRaw
-    : techStackRaw ? [techStackRaw] : []
+  const techStack: string[] = (() => {
+    const expand = (value: unknown): string[] => {
+      if (typeof value === "string") {
+        return value.split(",").map((part) => part.trim()).filter(Boolean)
+      }
+      if (value && typeof value === "object") {
+        const obj = value as Record<string, unknown>
+        const label =
+          (typeof obj.name === "string" && obj.name.trim()) ||
+          (typeof obj.technology === "string" && obj.technology.trim()) ||
+          ""
+        return label ? [label] : []
+      }
+      return []
+    }
+    if (Array.isArray(techStackRaw)) {
+      return [...new Set(techStackRaw.flatMap(expand))]
+    }
+    if (techStackRaw) return expand(techStackRaw)
+    return []
+  })()
 
   // CMS/framework: cms, framework, cms_framework (string or array)
   const cmsFrameworkRaw = (asset as any).cms ?? (asset as any).framework ?? (asset as any).cms_framework

@@ -376,21 +376,26 @@ export function DomainsSwitchSidebar({
         </div>
       </div>
 
-      {rows.length > 1 && (
+      {onCompareAll && (
         <div className="shrink-0 p-4 pt-2">
           <button
             type="button"
             onClick={onCompareAll}
-            className="group flex w-full items-center gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-3 text-left transition hover:border-primary/40"
+            disabled={rows.length < 2}
+            className="group flex w-full items-center gap-3 rounded-xl border border-border/70 bg-muted/30 px-3 py-3 text-left transition hover:border-primary/40 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/20">
               <GitCompare className="h-4 w-4 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-primary">
-                Compare All {rows.length} Domain{rows.length === 1 ? "" : "s"}
+                {rows.length >= 2
+                  ? `Compare All ${rows.length} Domain${rows.length === 1 ? "" : "s"}`
+                  : "Select domains to compare"}
               </p>
-              <p className="text-[11px] text-muted-foreground">View side-by-side comparison</p>
+              <p className="text-[11px] text-muted-foreground">
+                {rows.length >= 2 ? "View side-by-side comparison" : "Need at least 2 domains"}
+              </p>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-primary/60 transition group-hover:text-primary" />
           </button>
