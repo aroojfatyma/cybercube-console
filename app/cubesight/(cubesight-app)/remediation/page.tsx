@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { Calendar, MoreVertical, Plus } from "lucide-react"
 import { toast } from "sonner"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -383,8 +382,7 @@ export default function RemediationPage() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

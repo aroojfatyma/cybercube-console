@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/components/ui/use-toast"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useOrganizations } from "@/hooks/use-organizations"
@@ -1001,8 +1000,7 @@ export default function CubeSightReportingPage() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden p-4 sm:p-6">
           <div className="w-full max-w-full min-w-0 mx-auto lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px] space-y-6">

@@ -1,6 +1,5 @@
 "use client"
 
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -548,8 +547,7 @@ export default function IssuesPage() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="mb-6 flex items-center justify-between">

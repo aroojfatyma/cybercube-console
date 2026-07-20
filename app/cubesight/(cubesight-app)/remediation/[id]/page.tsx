@@ -5,7 +5,6 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft, Calendar, CheckCircle2, Loader2, MessageSquare, Send, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -541,8 +540,7 @@ export default function RemediationDetailPage() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="mb-4 flex items-center justify-between">

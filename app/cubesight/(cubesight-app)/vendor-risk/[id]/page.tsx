@@ -3,7 +3,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
-import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -46,8 +45,7 @@ const mainClass =
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className={mainClass}>{children}</main>
       </div>

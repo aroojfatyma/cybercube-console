@@ -1,6 +1,5 @@
 "use client"
 
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -28,8 +27,7 @@ export default function RiskProfilePage() {
   if (loading) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex min-h-0 flex-1 flex-col w-full">
+        <div className="flex min-h-0 flex-1 flex-col w-full">
           <TopHeader />
           <main className="flex min-h-0 flex-1 flex-col p-4 sm:p-6 overflow-auto">
             <div className="grid grid-cols-12 gap-6 h-full pb-6">
@@ -55,8 +53,7 @@ export default function RiskProfilePage() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex min-h-0 flex-1 flex-col w-full">
+      <div className="flex min-h-0 flex-1 flex-col w-full">
         <TopHeader />
         <main className="flex min-h-0 flex-1 flex-col p-4 sm:p-6 overflow-auto">
           <div className="grid grid-cols-12 gap-6 h-full pb-6">
