@@ -70,3 +70,37 @@ export const getApiUrl = (path: string): string => {
   return `${normalizedBaseUrl}/${cleanPath}`
 }
 
+/**
+ * True when the URL is an https endpoint pointing at a bare IP address.
+ * A TLS certificate can never list a raw IP as a subject alternative name in a
+ * way that standard clients accept, so certificate verification is guaranteed to
+ * fail for such hosts (e.g. https://51.21.168.24).
+ */
+export function isBareIpHttpsUrl(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url)
+    if (protocol !== 'https:') return false
+    // IPv4 (e.g. 51.21.168.24)
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return true
+    // IPv6 (URL#hostname strips the surrounding brackets, so detect by colons)
+    if (hostname.includes(':')) return true
+    return false
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether TLS certificate verification must be skipped when talking to the drp-be
+ * backend. This is true when DRP_BE_INSECURE_TLS=true is set explicitly, or when the
+ * backend is configured as a bare-IP https host (whose cert can never verify).
+ *
+ * Skipping verification is applied process-wide (see instrumentation.ts) because
+ * Node's built-in fetch has no reliable per-host TLS override. Only ever configure the
+ * backend as a bare IP over https in dev/staging — never in production.
+ */
+export function shouldSkipDrpBeTlsVerification(): boolean {
+  if (process.env.DRP_BE_INSECURE_TLS === 'true') return true
+  return isBareIpHttpsUrl(API_CONFIG.baseURL)
+}
+
