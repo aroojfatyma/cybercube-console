@@ -437,7 +437,7 @@ function TechnologiesCard({ row }: { row: AssetRow }) {
             <Badge
               key={tech}
               variant="outline"
-              className="h-7 border-violet-500/35 bg-violet-500/10 px-2.5 text-[11px] font-medium text-violet-200"
+              className="h-7 border-primary/35 bg-primary/10 px-2.5 text-[11px] font-medium text-primary"
             >
               {tech}
             </Badge>
@@ -1481,7 +1481,7 @@ function HostTagsCard({ row }: { row: AssetRow }) {
         <div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Primary tag</p>
           {tagName ? (
-            <Badge variant="outline" className="border-chart-3/40 bg-chart-3/10 text-chart-3">
+            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-chart-3">
               {tagName}
             </Badge>
           ) : (
@@ -1518,7 +1518,7 @@ function HostTagsCard({ row }: { row: AssetRow }) {
                         "h-5 text-[10px]",
                         tag.value === false
                           ? "border-border/70 text-muted-foreground"
-                          : "border-chart-3/40 bg-chart-3/10 text-chart-3",
+                          : "border-primary/40 bg-primary/10 text-chart-3",
                       )}
                     >
                       {tag.value === false ? "false" : tag.value === true ? "true" : "—"}
@@ -1586,7 +1586,7 @@ function HostWebActivityCard({ row }: { row: AssetRow }) {
           variant="outline"
           className={cn(
             "h-5 text-[10px]",
-            isWebHosting ? "border-chart-3/40 bg-chart-3/10 text-chart-3" : "border-border/70 text-muted-foreground",
+            isWebHosting ? "border-primary/40 bg-primary/10 text-chart-3" : "border-border/70 text-muted-foreground",
           )}
         >
           {isWebHosting ? "Hosting" : "Inactive"}
@@ -1695,7 +1695,7 @@ function HostOverviewPanel({
           value={portCount}
           hint="Exposed services"
           icon={Layers}
-          accentClass="text-chart-1"
+          accentClass="text-primary"
           onClick={() => onOpenTab("security")}
         />
         <HostMetricTile
@@ -1710,7 +1710,7 @@ function HostOverviewPanel({
           value={dnsTotal}
           hint="From enrichment"
           icon={Globe}
-          accentClass="text-chart-5"
+          accentClass="text-primary"
           onClick={() => onOpenTab("dns")}
         />
         <HostMetricTile
@@ -1821,7 +1821,7 @@ export function HostDetailView({
               className={cn(
                 "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
                 activeTab === tab.id
-                  ? "border border-chart-3/50 bg-chart-3/15 text-foreground"
+                  ? "border border-primary/50 bg-primary/15 text-foreground"
                   : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

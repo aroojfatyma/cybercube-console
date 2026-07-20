@@ -107,7 +107,7 @@ export default function AssetDetailPage() {
 
   const getRiskColor = (score: number) => {
     if (score >= 80) return "text-destructive"
-    if (score >= 60) return "text-orange-500"
+    if (score >= 60) return "text-chart-4"
     if (score >= 40) return "text-yellow-500"
     return "text-chart-3"
   }
@@ -117,7 +117,7 @@ export default function AssetDetailPage() {
       case "critical":
         return <Badge variant="destructive">Critical</Badge>
       case "high":
-        return <Badge className="bg-orange-500 text-white hover:bg-orange-600">High</Badge>
+        return <Badge className="bg-chart-4 text-primary-foreground hover:bg-chart-4/90">High</Badge>
       case "medium":
         return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
       case "low":
@@ -137,7 +137,7 @@ export default function AssetDetailPage() {
         Managed
       </Badge>
     ) : (
-      <Badge variant="outline" className="border-orange-500 text-orange-500">
+      <Badge variant="outline" className="border-orange-500 text-chart-4">
         Unmanaged
       </Badge>
     )
@@ -296,7 +296,7 @@ export default function AssetDetailPage() {
                   <p className="text-sm font-medium text-muted-foreground">Open Issues</p>
                   <p className="text-2xl font-bold">{assetData.issues.length}</p>
                 </div>
-                <AlertTriangle className="h-8 w-8 text-orange-500" />
+                <AlertTriangle className="h-8 w-8 text-chart-4" />
               </CardContent>
             </Card>
             <Card>
@@ -362,7 +362,7 @@ export default function AssetDetailPage() {
                       <Badge
                         className={
                           assetData.criticality === "high"
-                            ? "bg-orange-500 text-white"
+                            ? "bg-chart-4 text-primary-foreground"
                             : assetData.criticality === "critical"
                               ? ""
                               : "bg-yellow-500 text-black"
@@ -668,7 +668,7 @@ export default function AssetDetailPage() {
                                   (entry.riskScore || entry.risk_score || 0) >= 80
                                     ? "border-destructive text-destructive"
                                     : (entry.riskScore || entry.risk_score || 0) >= 60
-                                      ? "border-orange-500 text-orange-500"
+                                      ? "border-orange-500 text-chart-4"
                                       : (entry.riskScore || entry.risk_score || 0) >= 40
                                         ? "border-yellow-500 text-yellow-500"
                                         : "border-chart-3 text-chart-3"

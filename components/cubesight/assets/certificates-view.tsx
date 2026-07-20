@@ -279,7 +279,7 @@ function MetricTile({
       className={cn(
         ASSET_CARD_CLASS,
         "p-3 text-left transition",
-        onClick && "hover:border-chart-4/40 hover:bg-muted/20",
+        onClick && "hover:border-primary/40 hover:bg-muted/20",
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -367,7 +367,7 @@ function CertOverviewPanel({
           value={validation || "—"}
           hint={getCertIsSelfSigned(row) === true ? "Self-signed" : "CA-signed"}
           icon={KeyRound}
-          accentClass="text-chart-1"
+          accentClass="text-primary"
           onClick={() => onOpenTab("identity")}
         />
         <MetricTile
@@ -375,7 +375,7 @@ function CertOverviewPanel({
           value={sanCount}
           hint="Subject alternative names"
           icon={Network}
-          accentClass="text-chart-5"
+          accentClass="text-primary"
           onClick={() => onOpenTab("sans")}
         />
         <MetricTile
@@ -476,7 +476,7 @@ function CertCryptoPanel({ row }: { row: AssetRow }) {
         {supported.length > 0 && (
           <div className="mt-3 flex flex-wrap gap-1.5">
             {supported.map((version) => (
-              <Badge key={version} variant="outline" className="h-6 border-chart-4/35 bg-chart-4/10 text-[11px]">
+              <Badge key={version} variant="outline" className="h-6 border-primary/35 bg-primary/10 text-[11px]">
                 {version}
               </Badge>
             ))}
@@ -567,7 +567,7 @@ function CertSansPanel({
                     key={hostname}
                     type="button"
                     onClick={() => onQuickFilterNavigate("hosts", "hostname", hostname)}
-                    className="group flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-left text-xs transition hover:border-chart-4/40"
+                    className="group flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-left text-xs transition hover:border-primary/40"
                   >
                     <span className="truncate font-mono">{hostname}</span>
                     <ArrowRight className="h-3 w-3 text-chart-4 opacity-60" />
@@ -595,7 +595,7 @@ function CertSansPanel({
                   <Badge
                     key={source}
                     variant="outline"
-                    className="h-6 border-chart-4/35 bg-chart-4/10 px-2 text-[11px] text-chart-4"
+                    className="h-6 border-primary/35 bg-primary/10 px-2 text-[11px] text-chart-4"
                   >
                     {source}
                   </Badge>
@@ -670,7 +670,7 @@ function CertSecurityPanel({ row }: { row: AssetRow }) {
                 <Badge
                   key={`${label}-${idx}`}
                   variant="outline"
-                  className="border-amber-500/40 bg-amber-500/10 text-sm font-normal text-amber-300"
+                  className="border-primary/40 bg-primary/10 text-sm font-normal text-chart-4"
                 >
                   {label}
                 </Badge>
@@ -785,7 +785,7 @@ export function CertDetailView({
               className={cn(
                 "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
                 activeTab === tab.id
-                  ? "border border-chart-4/50 bg-chart-4/15 text-foreground"
+                  ? "border border-primary/50 bg-primary/15 text-foreground"
                   : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

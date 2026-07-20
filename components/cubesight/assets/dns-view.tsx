@@ -205,11 +205,11 @@ function SectionCard({
         {Icon && (
           <div
             className={cn(
-              "flex shrink-0 items-center justify-center rounded-md bg-chart-1/15",
+              "flex shrink-0 items-center justify-center rounded-md bg-primary/15",
               compact ? "h-6 w-6 sm:h-7 sm:w-7" : "h-7 w-7",
             )}
           >
-            <Icon className={cn("text-chart-1", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
+            <Icon className={cn("text-primary", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
           </div>
         )}
         <div className="min-w-0">
@@ -250,12 +250,12 @@ function MetricTile({
       className={cn(
         ASSET_CARD_CLASS,
         "p-3 text-left transition",
-        onClick && "hover:border-chart-1/40 hover:bg-muted/20",
+        onClick && "hover:border-primary/40 hover:bg-muted/20",
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-        <Icon className={cn("h-3.5 w-3.5", accentClass ?? "text-chart-1")} />
+        <Icon className={cn("h-3.5 w-3.5", accentClass ?? "text-primary")} />
       </div>
       <p className="truncate text-xl font-bold tabular-nums text-foreground">{value}</p>
       {hint && <p className="mt-1 truncate text-[11px] text-muted-foreground">{hint}</p>}
@@ -280,7 +280,7 @@ function DetailLines({
             <button
               type="button"
               onClick={line.onClick}
-              className={cn("max-w-[65%] break-all text-right text-xs text-chart-1 hover:underline", line.mono && "font-mono")}
+              className={cn("max-w-[65%] break-all text-right text-xs text-primary hover:underline", line.mono && "font-mono")}
             >
               {line.value}
             </button>
@@ -353,7 +353,7 @@ function DnsOverviewPanel({
           value={type || "—"}
           hint={priority ? `Priority ${priority}` : "No priority"}
           icon={Globe}
-          accentClass="text-chart-1"
+          accentClass="text-primary"
           onClick={() => onOpenTab("record")}
         />
         <MetricTile
@@ -361,7 +361,7 @@ function DnsOverviewPanel({
           value={ttl || "—"}
           hint={getDnsLastSeen(row) ? formatDnsRelativeTime(getDnsLastSeen(row)) : "No last seen"}
           icon={Clock}
-          accentClass="text-chart-2"
+          accentClass="text-primary"
           onClick={() => onOpenTab("record")}
         />
         <MetricTile
@@ -517,13 +517,13 @@ function DnsRelatedPanel({
                 key={`${link.type}-${link.key}-${link.value}`}
                 type="button"
                 onClick={() => onQuickFilterNavigate(link.type, link.key, link.value)}
-                className="group flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 text-left text-xs transition hover:border-chart-1/40"
+                className="group flex items-center justify-between rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 text-left text-xs transition hover:border-primary/40"
               >
                 <div className="min-w-0">
                   <p className="font-medium text-foreground">{link.label}</p>
                   <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">{link.value}</p>
                 </div>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-chart-1 opacity-60" />
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-primary opacity-60" />
               </button>
             ))}
           </div>
@@ -638,7 +638,7 @@ export function DnsDetailView({
               className={cn(
                 "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
                 activeTab === tab.id
-                  ? "border border-chart-1/50 bg-chart-1/15 text-foreground"
+                  ? "border border-primary/50 bg-primary/15 text-foreground"
                   : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

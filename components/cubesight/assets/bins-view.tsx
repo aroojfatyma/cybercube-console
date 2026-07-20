@@ -355,7 +355,7 @@ function BinOverviewPanel({
           value={cardType || "—"}
           hint={level || "No level"}
           icon={Layers}
-          accentClass="text-chart-2"
+          accentClass="text-primary"
           onClick={() => onOpenTab("identity")}
         />
         <MetricTile
@@ -701,7 +701,7 @@ export function BinDetailView({
               className={cn(
                 "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
                 activeTab === tab.id
-                  ? "border border-destructive/50 bg-destructive/15 text-foreground"
+                  ? "border border-primary/50 bg-primary/15 text-foreground"
                   : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

@@ -594,7 +594,7 @@ function TagsEnrichmentCard({ row }: { row: AssetRow }) {
                         "h-5 text-[10px]",
                         tag.value === false
                           ? "border-border/70 text-muted-foreground"
-                          : "border-chart-3/40 bg-chart-3/10 text-chart-3",
+                          : "border-primary/40 bg-primary/10 text-chart-3",
                       )}
                     >
                       {tag.value === false ? "false" : tag.value === true ? "true" : "—"}
@@ -656,7 +656,7 @@ function SecurityPolicyCard({ row }: { row: AssetRow }) {
                   className={cn(
                     "h-5 text-[10px]",
                     item.detected
-                      ? "border-chart-3/40 bg-chart-3/10 text-chart-3"
+                      ? "border-primary/40 bg-primary/10 text-chart-3"
                       : "border-border/70 text-muted-foreground",
                   )}
                 >
@@ -702,7 +702,7 @@ function WebHostingScanCard({ row }: { row: AssetRow }) {
           variant="outline"
           className={cn(
             "h-5 text-[10px]",
-            isWebHosting ? "border-chart-3/40 bg-chart-3/10 text-chart-3" : "border-border/70 text-muted-foreground",
+            isWebHosting ? "border-primary/40 bg-primary/10 text-chart-3" : "border-border/70 text-muted-foreground",
           )}
         >
           {isWebHosting ? "Hosting" : "Inactive"}
@@ -1381,7 +1381,7 @@ function EmailSecurityChart({ row }: { row: AssetRow }) {
                 className={cn(
                   "h-5 shrink-0 text-[10px]",
                   item.detected
-                    ? "border-chart-3/40 bg-chart-3/10 text-chart-3"
+                    ? "border-primary/40 bg-primary/10 text-chart-3"
                     : "border-border/70 text-muted-foreground",
                 )}
               >
@@ -1509,14 +1509,14 @@ function DomainOverviewPanel({
           value={subdomainsCount}
           hint="Stored refs"
           icon={Link2}
-          accentClass="text-chart-2"
+          accentClass="text-primary"
         />
         <OverviewMetricTile
           label="DNS Records"
           value={dnsTotal}
           hint="NS / MX / TXT / A"
           icon={Globe}
-          accentClass="text-chart-5"
+          accentClass="text-primary"
           onClick={() => onOpenTab("dns")}
         />
         <OverviewMetricTile

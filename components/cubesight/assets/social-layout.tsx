@@ -149,7 +149,7 @@ export function getSocialExecutives(row: AssetRow): string[] {
 function statusBadgeClass(status: string) {
   const normalized = status.toLowerCase()
   if (normalized === "online" || normalized === "active") {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
+    return "border-primary/40 bg-primary/10 text-chart-3"
   }
   if (normalized === "offline" || normalized === "inactive") {
     return "border-destructive/40 bg-destructive/10 text-destructive"
@@ -159,20 +159,20 @@ function statusBadgeClass(status: string) {
 
 function riskBadgeClass(risk: string) {
   if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
   return "border-primary/40 bg-primary/10 text-primary"
 }
 
 function verificationBadgeClass(verification: string) {
   if (verification === "Verified") {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
+    return "border-primary/40 bg-primary/10 text-chart-3"
   }
   return "border-border/70 bg-muted/30 text-muted-foreground"
 }
 
 function impersonationBadgeClass(risk: string) {
   if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
   return "border-primary/40 bg-primary/10 text-primary"
 }
 
@@ -216,8 +216,8 @@ export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
     <div className={cn(SOCIAL_CARD_CLASS, "overflow-hidden")}>
       <div className="border-b border-border/60 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-chart-1/30 bg-chart-1/10">
-            <Users className="h-4 w-4 text-chart-1" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-primary/30 bg-primary/10">
+            <Users className="h-4 w-4 text-primary" />
           </div>
           <div>
             <h3 className="text-sm font-semibold text-foreground">Social media posture</h3>
@@ -231,7 +231,7 @@ export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Profiles</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-1">{rows.length}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">{rows.length}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Verified</p>
@@ -243,7 +243,7 @@ export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Platforms</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-2">{insights.topPlatforms.length}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-primary">{insights.topPlatforms.length}</p>
         </div>
       </div>
       {insights.topPlatforms.length > 0 && (
@@ -256,7 +256,7 @@ export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
               <Badge
                 key={name}
                 variant="outline"
-                className="h-6 max-w-[140px] truncate border-chart-1/35 bg-chart-1/10 px-2 text-[11px] text-foreground"
+                className="h-6 max-w-[140px] truncate border-primary/35 bg-primary/10 px-2 text-[11px] text-foreground"
               >
                 {name}
                 <span className="ml-1 tabular-nums text-muted-foreground">{count}</span>
@@ -303,7 +303,7 @@ export function SocialFilterBar({
             onChange={(event) => onSearchQueryChange(event.target.value)}
             className={cn(
               ASSET_INSET_CLASS,
-              "h-9 min-w-0 flex-1 border-border/70 bg-background/80 focus-visible:ring-chart-1/40",
+              "h-9 min-w-0 flex-1 border-border/70 bg-background/80 focus-visible:ring-primary/40",
             )}
           />
           <Button
@@ -312,7 +312,7 @@ export function SocialFilterBar({
             aria-label="Search social profiles"
             className="h-9 shrink-0 border-border/70 bg-card/80 px-3 hover:bg-card"
           >
-            <Search className="h-4 w-4 text-chart-1" />
+            <Search className="h-4 w-4 text-primary" />
           </Button>
         </div>
       )}
@@ -379,7 +379,7 @@ export function SocialTopBar({
           </span>
         </div>
         {focusedName && viewMode === "summary" && (
-          <span className="inline-flex max-w-[min(100%,320px)] items-center gap-1.5 rounded-lg border border-chart-1/50 bg-chart-1/15 px-2.5 py-1 text-xs font-medium text-foreground">
+          <span className="inline-flex max-w-[min(100%,320px)] items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/15 px-2.5 py-1 text-xs font-medium text-foreground">
             <span className={cn("h-2 w-2 shrink-0 rounded-full", CHIP_COLORS[0])} />
             <span className="truncate">{focusedName}</span>
           </span>
@@ -402,12 +402,12 @@ export function SocialTopBar({
           size="sm"
           className={cn(
             "h-8 gap-1.5 border-border/70 bg-card text-xs text-foreground hover:bg-card/80",
-            viewMode === "comparison" && "border-chart-1/50 bg-chart-1/10",
+            viewMode === "comparison" && "border-primary/50 bg-primary/10",
           )}
           disabled={!canCompare}
           onClick={() => onViewModeChange?.("comparison")}
         >
-          <GitCompare className="h-3.5 w-3.5 text-chart-1" />
+          <GitCompare className="h-3.5 w-3.5 text-primary" />
           Compare
         </Button>
         <DropdownMenu>
@@ -545,7 +545,7 @@ export function SocialSwitchSidebar({
                   className={cn(
                     "flex w-full cursor-pointer items-start gap-2.5 px-2 py-3 text-left transition",
                     isSelected
-                      ? "mb-1 rounded-xl border border-chart-1/50 bg-chart-1/10"
+                      ? "mb-1 rounded-xl border border-primary/50 bg-primary/10"
                       : cn("px-1", !isLast && "border-b border-border/70"),
                   )}
                 >
@@ -554,7 +554,7 @@ export function SocialSwitchSidebar({
                     className={cn(
                       "mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded border",
                       isSelected
-                        ? "border-chart-1 bg-chart-1 text-primary-foreground"
+                        ? "border-primary bg-primary text-primary-foreground"
                         : "border-input bg-transparent",
                     )}
                   >
@@ -563,7 +563,7 @@ export function SocialSwitchSidebar({
                   <div className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-foreground">{row.name}</span>
                     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
-                      {platform ? <span className="font-medium text-chart-1">{platform}</span> : null}
+                      {platform ? <span className="font-medium text-primary">{platform}</span> : null}
                       {verification ? <span>{verification}</span> : null}
                       {impersonationRisk ? <span>Risk {impersonationRisk}</span> : null}
                     </div>
@@ -601,12 +601,12 @@ export function SocialSwitchSidebar({
             className={cn(
               "group flex w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition",
               selectedCount >= 2
-                ? "border-chart-1/40 bg-chart-1/10 hover:border-chart-1/60 hover:bg-chart-1/15"
+                ? "border-primary/40 bg-primary/10 hover:border-primary/60 hover:bg-primary/15"
                 : "cursor-not-allowed border-border/60 bg-muted/20 opacity-60",
             )}
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-chart-1/30 bg-chart-1/15">
-              <GitCompare className="h-3.5 w-3.5 text-chart-1" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/15">
+              <GitCompare className="h-3.5 w-3.5 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-foreground">
@@ -618,7 +618,7 @@ export function SocialSwitchSidebar({
                 {selectedCount >= 2 ? "View side-by-side comparison" : "Choose at least 2 profiles"}
               </p>
             </div>
-            <ChevronRight className="h-4 w-4 shrink-0 text-chart-1/60 transition group-hover:text-chart-1" />
+            <ChevronRight className="h-4 w-4 shrink-0 text-primary/60 transition group-hover:text-primary" />
           </button>
         </div>
       )}
@@ -648,14 +648,14 @@ export function SocialSummaryCard({
       href={href}
       className={cn(
         SOCIAL_CARD_CLASS,
-        "group block overflow-hidden transition hover:border-chart-1/50 hover:shadow-md",
-        isFocused && "border-chart-1/50 ring-1 ring-chart-1/30",
+        "group block overflow-hidden transition hover:border-primary/50 hover:shadow-md",
+        isFocused && "border-primary/50 ring-1 ring-primary/30",
       )}
     >
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-chart-1/30 bg-linear-to-br from-chart-1/20 to-chart-1/5">
-            <Users className="h-5 w-5 text-chart-1" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-linear-to-br from-primary/20 to-primary/5">
+            <Users className="h-5 w-5 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
@@ -665,7 +665,7 @@ export function SocialSummaryCard({
               {platform && (
                 <Badge
                   variant="outline"
-                  className="h-5 border-chart-1/40 bg-chart-1/10 px-2 text-[10px] font-medium text-chart-1"
+                  className="h-5 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary"
                 >
                   {platform}
                 </Badge>
@@ -695,7 +695,7 @@ export function SocialSummaryCard({
                 </Badge>
               )}
             </div>
-            <h2 className="break-all text-lg font-bold tracking-tight text-foreground group-hover:text-chart-1">
+            <h2 className="break-all text-lg font-bold tracking-tight text-foreground group-hover:text-primary">
               {row.name}
             </h2>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
@@ -718,7 +718,7 @@ export function SocialSummaryCard({
               {truncateSocialValue(profileUrl)}
             </span>
           )}
-          <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-chart-1 opacity-80 transition group-hover:opacity-100">
+          <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary opacity-80 transition group-hover:opacity-100">
             Inspect profile
             <ArrowRight className="h-3.5 w-3.5" />
           </span>
@@ -759,11 +759,11 @@ export function SocialHeroCard({
 
   return (
     <div className={cn(SOCIAL_CARD_CLASS, "overflow-hidden")}>
-      <div className="border-b border-chart-1/20 bg-linear-to-r from-chart-1/10 via-chart-1/5 to-transparent px-4 py-5 sm:px-6">
+      <div className="border-b border-primary/20 bg-linear-to-r from-primary/10 via-primary/5 to-transparent px-4 py-5 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 flex-1 items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-chart-1/30 bg-chart-1/15">
-              <Users className="h-7 w-7 text-chart-1" />
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-primary/30 bg-primary/15">
+              <Users className="h-7 w-7 text-primary" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="mb-2 flex flex-wrap items-center gap-1.5">
@@ -773,7 +773,7 @@ export function SocialHeroCard({
                 {platform && (
                   <Badge
                     variant="outline"
-                    className="h-5 border-chart-1/40 bg-chart-1/10 px-2 text-[10px] font-medium text-chart-1"
+                    className="h-5 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary"
                   >
                     {platform}
                   </Badge>
@@ -872,7 +872,7 @@ export function SocialHeroCard({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Platform</p>
-            <p className="mt-1 truncate text-sm font-semibold text-chart-1">{platform || "—"}</p>
+            <p className="mt-1 truncate text-sm font-semibold text-primary">{platform || "—"}</p>
           </div>
           <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Verification</p>
@@ -897,7 +897,7 @@ export function SocialEmptyState({ hasFilters }: { hasFilters?: boolean }) {
     <div className={cn(SOCIAL_CARD_CLASS, "py-16 text-center")}>
       <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-1/10">
-          <Users className="h-5 w-5 text-chart-1" />
+          <Users className="h-5 w-5 text-primary" />
         </div>
         <div>
           <p className="text-sm font-medium text-foreground">

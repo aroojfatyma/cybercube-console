@@ -253,11 +253,11 @@ const CHIP_COLORS = [
 ]
 
 const PORT_CHIP_COLORS = [
-  "border-sky-500/40 bg-sky-500/12 text-sky-200",
-  "border-violet-500/40 bg-violet-500/12 text-violet-200",
-  "border-fuchsia-500/40 bg-fuchsia-500/12 text-fuchsia-200",
-  "border-amber-500/40 bg-amber-500/12 text-amber-200",
-  "border-rose-500/40 bg-rose-500/12 text-rose-200",
+  "border-chart-2/40 bg-chart-2/12 text-primary",
+  "border-primary/40 bg-primary/12 text-primary",
+  "border-primary/40 bg-primary/12 text-primary",
+  "border-chart-4/40 bg-chart-4/12 text-chart-4",
+  "border-destructive/40 bg-destructive/12 text-destructive",
 ]
 
 function str(value: unknown): string {
@@ -441,20 +441,20 @@ export function getHostStatusDotClass(status: string): string {
 function statusBadgeClass(status: string) {
   const normalized = status.toLowerCase()
   if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
+    return "border-primary/40 bg-primary/10 text-chart-3"
   }
   if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
     return "border-destructive/40 bg-destructive/10 text-destructive"
   }
   if (normalized.includes("monitor") || normalized.includes("pending")) {
-    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+    return "border-primary/40 bg-primary/10 text-chart-4"
   }
   return "border-border/70 bg-muted/30 text-muted-foreground"
 }
 
 function riskBadgeClass(risk: string) {
   if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
+  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
   return "border-primary/40 bg-primary/10 text-primary"
 }
 
@@ -548,9 +548,9 @@ export function deriveHostHealthScore(
 
 export function getHealthScoreToneClass(score: number): string {
   const clamped = Math.max(0, Math.min(100, score))
-  if (clamped >= 80) return "text-green-500 dark:text-green-400"
-  if (clamped >= 60) return "text-yellow-500 dark:text-yellow-400"
-  return "text-red-500 dark:text-red-400"
+  if (clamped >= 80) return "text-chart-3 dark:text-chart-3"
+  if (clamped >= 60) return "text-chart-4 dark:text-chart-4"
+  return "text-destructive dark:text-destructive"
 }
 
 function HealthRing({ score, compact }: { score: number; compact?: boolean }) {
@@ -998,7 +998,7 @@ export function HostHeroCard({
                 {status}
               </Badge>
               {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-chart-3/40 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3">
+                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-chart-3">
                   <Tag className="h-2.5 w-2.5" />
                   {tagName}
                 </Badge>
@@ -1030,7 +1030,7 @@ export function HostHeroCard({
                     title={typeof (chip as { evidence?: string }).evidence === "string"
                       ? (chip as { evidence?: string }).evidence
                       : chip.name}
-                    className="h-5 max-w-[160px] truncate border-chart-3/30 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3"
+                    className="h-5 max-w-[160px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-chart-3"
                   >
                     {chip.name}
                   </Badge>
@@ -1295,7 +1295,7 @@ export function HostSummaryCard({
                 {status}
               </Badge>
               {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-chart-3/40 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3">
+                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-chart-3">
                   <Tag className="h-2.5 w-2.5" />
                   {tagName}
                 </Badge>
@@ -1324,7 +1324,7 @@ export function HostSummaryCard({
                   <Badge
                     key={chip.key}
                     variant="outline"
-                    className="h-5 max-w-[140px] truncate border-chart-3/30 bg-chart-3/10 px-2 text-[10px] font-medium text-chart-3"
+                    className="h-5 max-w-[140px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-chart-3"
                   >
                     {chip.name}
                   </Badge>

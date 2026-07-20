@@ -229,11 +229,11 @@ function SectionCard({
           {Icon && (
             <div
               className={cn(
-                "flex shrink-0 items-center justify-center rounded-md bg-chart-2/15",
+                "flex shrink-0 items-center justify-center rounded-md bg-primary/15",
                 compact ? "h-6 w-6 sm:h-7 sm:w-7" : "h-7 w-7",
               )}
             >
-              <Icon className={cn("text-chart-2", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
+              <Icon className={cn("text-primary", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
             </div>
           )}
           <div className="min-w-0">
@@ -276,12 +276,12 @@ function MetricTile({
       className={cn(
         ASSET_CARD_CLASS,
         "p-3 text-left transition",
-        onClick && "hover:border-chart-2/40 hover:bg-muted/20",
+        onClick && "hover:border-primary/40 hover:bg-muted/20",
       )}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-        <Icon className={cn("h-3.5 w-3.5", accentClass ?? "text-chart-2")} />
+        <Icon className={cn("h-3.5 w-3.5", accentClass ?? "text-primary")} />
       </div>
       <p className="text-xl font-bold tabular-nums text-foreground">{value}</p>
       {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
@@ -306,7 +306,7 @@ function DetailLines({
             <button
               type="button"
               onClick={line.onClick}
-              className={cn("max-w-[65%] text-right text-xs text-chart-2 hover:underline", line.mono && "font-mono")}
+              className={cn("max-w-[65%] text-right text-xs text-primary hover:underline", line.mono && "font-mono")}
             >
               {line.value}
             </button>
@@ -360,7 +360,7 @@ function IpOverviewPanel({
           value={ports.length}
           hint="Exposed services"
           icon={Layers}
-          accentClass="text-chart-1"
+          accentClass="text-primary"
           onClick={() => onOpenTab("security")}
         />
         <MetricTile
@@ -375,7 +375,7 @@ function IpOverviewPanel({
           value={hostnames.length}
           hint="Resolved names"
           icon={Server}
-          accentClass="text-chart-5"
+          accentClass="text-primary"
           onClick={() => onOpenTab("related")}
         />
         <MetricTile
@@ -491,12 +491,12 @@ function IpGeoPanel({ row }: { row: AssetRow }) {
         />
       </SectionCard>
       <div className={cn(ASSET_CARD_CLASS, "flex flex-col items-center justify-center p-6 text-center")}>
-        <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-chart-5/30 bg-chart-5/10">
-          <MapPin className="h-8 w-8 text-chart-5" />
+        <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10">
+          <MapPin className="h-8 w-8 text-primary" />
         </div>
         <p className="text-sm font-semibold text-foreground">{location !== "—" ? location : "Unknown location"}</p>
         {country && (
-          <Badge variant="outline" className="mt-2 border-chart-5/35 bg-chart-5/10 text-chart-5">
+          <Badge variant="outline" className="mt-2 border-primary/35 bg-primary/10 text-primary">
             {country}
           </Badge>
         )}
@@ -554,7 +554,7 @@ function IpSecurityPanel({ row }: { row: AssetRow }) {
                 <Badge
                   key={`${label}-${idx}`}
                   variant="outline"
-                  className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-300"
+                  className="text-sm font-normal border-primary/40 bg-primary/10 text-chart-4"
                 >
                   {label}
                 </Badge>
@@ -615,7 +615,7 @@ function IpRelatedPanel({
               <Badge
                 key={tech}
                 variant="outline"
-                className="h-7 border-violet-500/35 bg-violet-500/10 px-2.5 text-[11px] font-medium text-violet-200"
+                className="h-7 border-primary/35 bg-primary/10 px-2.5 text-[11px] font-medium text-primary"
               >
                 {tech}
               </Badge>
@@ -729,7 +729,7 @@ export function IpDetailView({
               className={cn(
                 "shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition",
                 activeTab === tab.id
-                  ? "border border-chart-2/50 bg-chart-2/15 text-foreground"
+                  ? "border border-primary/50 bg-primary/15 text-foreground"
                   : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >

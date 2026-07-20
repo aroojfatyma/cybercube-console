@@ -1197,10 +1197,10 @@ function NewAssetForm() {
             </CardContent>
           </Card>
 
-          <Card className="border-yellow-500/20 bg-yellow-500/5">
+          <Card className="border-chart-4/20 bg-chart-4/5">
             <CardContent className="pt-6">
               <div className="flex gap-3">
-                <AlertCircle className="h-5 w-5 text-yellow-500 mt-0.5" />
+                <AlertCircle className="h-5 w-5 text-chart-4 mt-0.5" />
                 <div className="space-y-1">
                   <p className="text-sm font-medium text-foreground">Automatic Discovery</p>
                   <p className="text-sm text-muted-foreground">
