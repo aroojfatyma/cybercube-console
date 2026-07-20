@@ -1158,3 +1158,144 @@ body::-webkit-scrollbar-thumb:hover {
   min-width: 0;
   flex: 1 1 0%;
 }
+
+.outage-overlay-backdrop {
+  background:
+    radial-gradient(ellipse 70% 50% at 50% 28%, color-mix(in oklch, var(--primary) 24%, transparent), transparent 62%),
+    radial-gradient(ellipse 50% 40% at 85% 80%, color-mix(in oklch, var(--chart-2) 12%, transparent), transparent 55%),
+    color-mix(in oklch, var(--background) 58%, transparent);
+}
+
+/* Blur the app shell; overlay is portaled outside #cybercube-app-root */
+html.outage-overlay-open #cybercube-app-root {
+  filter: blur(12px);
+  -webkit-filter: blur(12px);
+  transform: scale(1.015);
+  pointer-events: none !important;
+  user-select: none !important;
+  transition: filter 180ms ease, transform 180ms ease;
+}
+
+.outage-overlay-card-surface {
+  background: var(--card);
+  border-color: color-mix(in oklch, var(--border) 80%, var(--primary));
+  color: var(--card-foreground);
+  box-shadow:
+    0 30px 100px -60px color-mix(in oklch, var(--primary) 90%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--primary) 12%, transparent);
+}
+
+.outage-overlay-panel {
+  background: color-mix(in oklch, var(--card) 78%, var(--background));
+  border-color: color-mix(in oklch, var(--border) 85%, var(--primary));
+}
+
+.outage-overlay-icon-shell {
+  background: color-mix(in oklch, var(--secondary) 88%, var(--background));
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  box-shadow: 0 18px 40px -24px color-mix(in oklch, var(--primary) 80%, transparent);
+}
+
+@keyframes outage-fade-up {
+  from { opacity: 0; transform: translateY(18px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes outage-orbit {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes outage-orbit-rev {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes outage-pulse-ring {
+  0% { transform: scale(0.85); opacity: 0.55; }
+  70% { transform: scale(1.25); opacity: 0; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+@keyframes outage-bar {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+@keyframes outage-dot {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+  40% { transform: translateY(-4px); opacity: 1; }
+}
+
+@keyframes outage-shimmer {
+  0% { background-position: 200% center; }
+  100% { background-position: -200% center; }
+}
+
+@keyframes outage-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.outage-overlay-card {
+  animation: outage-fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.outage-overlay-brand {
+  animation: outage-float 4.5s ease-in-out infinite;
+}
+
+.outage-orbit {
+  animation: outage-orbit 14s linear infinite;
+}
+
+.outage-orbit-rev {
+  animation: outage-orbit-rev 20s linear infinite;
+}
+
+.outage-pulse-ring {
+  animation: outage-pulse-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.outage-progress-bar {
+  animation: outage-bar 1.8s ease-in-out infinite;
+}
+
+.outage-dot {
+  animation: outage-dot 1.2s ease-in-out infinite;
+}
+
+.outage-title-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--foreground) 0%,
+    color-mix(in oklch, var(--primary) 70%, var(--foreground)) 40%,
+    var(--primary) 55%,
+    var(--foreground) 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: outage-shimmer 4s linear infinite;
+}
+
+.outage-step {
+  transition: color 0.35s ease, opacity 0.35s ease, transform 0.35s ease, border-color 0.35s ease, background-color 0.35s ease;
+}
+
+.outage-retry-btn {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease,
+    background-color 0.2s ease;
+}
+
+.outage-retry-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 18px 40px -18px color-mix(in oklch, var(--primary) 85%, transparent);
+}
+
+.outage-retry-btn:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}

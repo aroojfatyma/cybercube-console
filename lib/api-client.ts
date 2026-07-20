@@ -38,6 +38,11 @@ import { getCacheDuration, getStaleDuration } from './cache-config'
 import { generateCacheKey, isCacheValid, isCacheStale } from './cache-utils'
 import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 import { activeSubscriptionHeaders } from './client-active-subscription'
+import {
+  isBackendOutageStatus,
+  reportBackendGatewayFailure,
+  reportBackendSuccess,
+} from './backend-availability'
 
 // Store promises outside of Redux (non-serializable)
 // This Map is used for request deduplication
@@ -393,6 +398,7 @@ class ApiClient {
 
         // Handle 204 No Content (no body)
         if (response.status === 204) {
+          reportBackendSuccess()
           return {
             data: { message: 'Operation completed successfully' } as T,
             status: response.status,
@@ -422,6 +428,10 @@ class ApiClient {
               ? formatUserFacingErrorMessage(rawMessage)
               : rawMessage
 
+          if (isBackendOutageStatus(response.status)) {
+            reportBackendGatewayFailure(response.status)
+          }
+
           if (response.status === 401) {
             this.handleUnauthorizedRedirect(data)
             return {
@@ -440,6 +450,7 @@ class ApiClient {
           }
         }
 
+        reportBackendSuccess()
         return {
           data,
           status: response.status,
