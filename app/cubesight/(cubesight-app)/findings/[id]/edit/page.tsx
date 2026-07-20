@@ -11,7 +11,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { CubeSightEditIssueGuard } from "@/components/cubesight/cubesight-permission-guard"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { fetchWithAuth } from "@/lib/utils"
@@ -73,8 +72,7 @@ function EditIssueForm({ id }: { id: string }) {
   if (loading) {
     return (
       <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
+        <div className="flex-1 w-full min-w-0">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <p className="text-muted-foreground">Loading scan…</p>
@@ -87,8 +85,7 @@ function EditIssueForm({ id }: { id: string }) {
   if (error || !scan) {
     return (
       <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)]">
+        <div className="flex-1 w-full min-w-0">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <Link href="/cubesight/findings">
@@ -110,8 +107,7 @@ function EditIssueForm({ id }: { id: string }) {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="border-b border-border bg-card/50 -mx-4 sm:-mx-6 px-4 sm:px-6 py-4 mb-6">

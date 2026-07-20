@@ -1,6 +1,5 @@
 "use client"
 
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -314,8 +313,7 @@ export default function IssueDetailPage() {
   if (loading) {
     return (
       <div className="flex min-h-screen w-full min-w-0">
-        <NavSidebar />
-        <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+        <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <p className="text-muted-foreground">Loading scan…</p>
@@ -328,8 +326,7 @@ export default function IssueDetailPage() {
   if (error || !scan) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <Link href="/cubesight/findings">
@@ -438,8 +435,7 @@ export default function IssueDetailPage() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="p-4 sm:p-6 max-w-6xl mx-auto min-w-0 w-full">
           <Link href="/cubesight/findings">

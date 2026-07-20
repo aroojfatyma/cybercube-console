@@ -14,7 +14,6 @@ import { SearchableOrganizationSelect } from "@/components/searchable-organizati
 import { useAssets } from "@/hooks/use-assets"
 import { useAssetOrganization } from "@/hooks/use-asset-organization"
 import { toast } from "@/hooks/use-toast"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { CubeSightEditAssetGuard } from "@/components/cubesight/cubesight-permission-guard"
 import {
@@ -974,8 +973,7 @@ function EditAssetForm() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full">
           <TopHeader />
           <main className="p-8">
             <div className="text-center">Loading asset data...</div>
@@ -988,8 +986,7 @@ function EditAssetForm() {
   if (!asset && assetId) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full">
           <TopHeader />
           <main className="p-8">
             <div className="text-center">
@@ -1008,8 +1005,7 @@ function EditAssetForm() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full">
         <TopHeader />
       <div className="border-b border-border bg-card/50">
         <div className="flex items-center justify-between px-8 py-4">

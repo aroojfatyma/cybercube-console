@@ -3,7 +3,6 @@
 import React, { useMemo, useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -2070,8 +2069,7 @@ export default function AssetsPage() {
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="min-w-0 w-full px-4 sm:px-6 pb-8 sm:pb-10 pt-4 sm:pt-6">
           {activeType !== "domains" && activeType !== "hosts" && (

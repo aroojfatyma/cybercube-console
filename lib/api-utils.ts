@@ -4,7 +4,7 @@
  */
 
 import { ApiResponse } from './api-client'
-import { API_CONFIG, getApiUrl } from './api-config'
+import { API_CONFIG, getApiUrl, shouldSkipDrpBeTlsVerification } from './api-config'
 import { formatUserFacingErrorMessage } from './user-facing-error-messages'
 import { NextRequest } from 'next/server'
 
@@ -13,11 +13,14 @@ import { NextRequest } from 'next/server'
  * certificate won't list the IP as a subject alternative name, so Node's fetch
  * rejects the handshake ("Network error: Unable to reach API server ...").
  *
- * Set DRP_BE_INSECURE_TLS=true to skip TLS certificate verification for
- * server-side requests. Intended for dev/staging against IP-based backends only;
- * never enable in production. This disables cert verification process-wide.
+ * TLS verification is skipped for server-side requests when the backend is an
+ * IP-based https host or DRP_BE_INSECURE_TLS=true. This is normally configured once
+ * at startup in instrumentation.ts; it is repeated here as a fallback in case this
+ * module is loaded in a context where the instrumentation hook did not run. It
+ * disables cert verification process-wide, so only use an IP-based https backend in
+ * dev/staging — never in production.
  */
-if (typeof window === 'undefined' && process.env.DRP_BE_INSECURE_TLS === 'true') {
+if (typeof window === 'undefined' && shouldSkipDrpBeTlsVerification()) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 }
 
