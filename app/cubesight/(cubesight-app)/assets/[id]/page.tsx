@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react"
 import { useParams, useSearchParams } from "next/navigation"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -159,8 +158,7 @@ export default function AssetDetailPage() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <Link href="/cubesight/assets">
@@ -184,8 +182,7 @@ export default function AssetDetailPage() {
   if (error || !asset) {
     return (
       <div className="flex min-h-screen">
-        <NavSidebar />
-        <div className="md:ml-64 flex-1 w-full">
+        <div className="flex-1 w-full">
           <TopHeader />
           <main className="p-4 sm:p-6">
             <Link href="/cubesight/assets">
@@ -242,8 +239,7 @@ export default function AssetDetailPage() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full">
         <TopHeader />
         <main className="p-4 sm:p-6">
           {/* Back Button */}

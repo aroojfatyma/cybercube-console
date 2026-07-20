@@ -10,6 +10,7 @@ import { useSubscriptionModuleAccess, hasPlatformAccess } from "@/hooks/use-subs
 import { usePlatformRbac } from "@/hooks/use-platform-rbac"
 import { useActorRbac } from "@/hooks/use-actor-rbac"
 import { withClientSubscriptionQuery } from "@/lib/client-subscription-query"
+import { NavSidebar } from "@/components/nav-sidebar"
 
 export default function CubeSightClientLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter()
@@ -83,5 +84,13 @@ export default function CubeSightClientLayout({ children }: { children: React.Re
     return null
   }
 
-  return <>{children}</>
+  // Persist sidebar across CubeSight navigations (same pattern as CubeX/CubeIntel).
+  return (
+    <div className="flex min-h-screen w-full">
+      <NavSidebar />
+      <div className="min-h-screen min-w-0 flex-1 md:ml-[var(--sidebar-offset,16rem)] md:w-[calc(100%-var(--sidebar-offset,16rem))] transition-[margin,width] duration-200 ease-out">
+        {children}
+      </div>
+    </div>
+  )
 }

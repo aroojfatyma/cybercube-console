@@ -14,7 +14,6 @@ import { useOrganizations } from "@/hooks/use-organizations"
 import { useCubeSightUI } from "@/hooks/use-cubesight-ui"
 import { useAssets, type AssetType } from "@/hooks/use-assets"
 import { apiClient } from "@/lib/api-client"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import {
   Select,
@@ -467,8 +466,7 @@ function NewIssueForm() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <div className="border-b border-border bg-card/50 -mx-4 sm:-mx-6 px-4 sm:px-6 py-4 mb-6">

@@ -1,4 +1,3 @@
-import { NavSidebar } from '@/components/nav-sidebar'
 import { TopHeader } from '@/components/top-header'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -44,8 +43,7 @@ const getSeverityBadge = (severity: string) => {
 export default function ComplianceReportPage({ params }: { params: { id: string } }) {
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="md:ml-64 flex-1 w-full">
+      <div className="flex-1 w-full">
         <TopHeader />
         <main className="space-y-4 sm:space-y-6 p-4 sm:p-6">
           <div className="flex items-center justify-between">

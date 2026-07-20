@@ -26,7 +26,6 @@ import { ComplianceKpiSparklineCard } from "@/components/compliance/kpi-sparklin
 import { ComplianceRiskCategoryChart } from "@/components/compliance/risk-category-chart"
 import { ComplianceRiskTierPie } from "@/components/compliance/risk-tier-pie"
 import { ComplianceSecurityGauge } from "@/components/compliance/security-gauge"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { TprmVendorRequestsDialog } from "@/components/tprm/vendor-requests-dialog"
 import { VendorRiskDashboardSkeleton } from "@/components/tprm/vendor-risk-skeletons"
@@ -364,8 +363,7 @@ export default function VendorRiskPage() {
 
   return (
     <div className="flex min-h-screen w-full min-w-0">
-      <NavSidebar />
-      <div className="flex-1 w-full min-w-0 md:ml-[var(--sidebar-offset,16rem)] transition-[margin] duration-200 ease-out">
+      <div className="flex-1 w-full min-w-0 transition-[margin] duration-200 ease-out">
         <TopHeader />
         <main className="flex flex-col min-w-0 w-full overflow-x-hidden px-3 py-3 pl-10 pr-3 sm:px-4 sm:pl-5 sm:pr-4 sm:py-4 md:px-4 md:py-5 lg:px-5 lg:py-6 xl:px-6 xl:py-7 2xl:px-8 2xl:py-8">
           <div className="mx-auto w-full max-w-full min-w-0 lg:max-w-[1400px] xl:max-w-[1600px] 2xl:max-w-[1800px]">
