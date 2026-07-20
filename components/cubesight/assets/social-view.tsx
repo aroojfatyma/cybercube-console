@@ -52,11 +52,11 @@ type AssetTypeId =
   | "social"
 
 const SOCIAL_COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
 ]
 
 const SOCIAL_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
@@ -481,14 +481,14 @@ function SocialSecurityPanel({ row }: { row: AssetRow }) {
               className={cn(
                 "flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs",
                 check.ok
-                  ? "border-chart-3/30 bg-chart-3/5 text-foreground"
-                  : "border-destructive/30 bg-destructive/5 text-foreground",
+                  ? "border-emerald-500/30 bg-emerald-500/5 text-foreground"
+                  : "border-rose-500/30 bg-rose-500/5 text-foreground",
               )}
             >
               <span
                 className={cn(
                   "mt-0.5 h-2 w-2 shrink-0 rounded-full",
-                  check.ok ? "bg-chart-3" : "bg-destructive",
+                  check.ok ? "bg-emerald-500" : "bg-rose-500",
                 )}
               />
               <span>{check.label}</span>
@@ -503,7 +503,7 @@ function SocialSecurityPanel({ row }: { row: AssetRow }) {
               <Badge
                 key={indicator}
                 variant="outline"
-                className="h-7 border-destructive/35 bg-destructive/10 px-2.5 text-[11px] text-destructive"
+                className="h-7 border-rose-500/35 bg-rose-500/10 px-2.5 text-[11px] text-rose-300"
               >
                 {indicator}
               </Badge>

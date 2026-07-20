@@ -38,16 +38,17 @@ import {
   type HostSwitchFilterDef,
 } from "@/components/cubesight/assets/hosts-layout"
 import type { useRouter } from "next/navigation"
+import { riskBadgeClass, scoreBarClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 
 export const BINS_CARD_CLASS = ASSET_CARD_CLASS
 export type BinSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
   "bg-primary",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -145,33 +146,6 @@ function getBinLastSeen(row: AssetRow): string {
   return value === "-" ? "" : value
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized === "online" || normalized === "active") {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  if (normalized === "offline" || normalized === "inactive") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
-function exposureBadgeClass(exposure: string) {
-  if (exposure === "Open") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  if (exposure === "Restricted") {
-    return "border-border/70 bg-muted/30 text-muted-foreground"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
 export function BinsPostureInsights({ rows }: { rows: AssetRow[] }) {
   const insights = useMemo(() => {
     let exposed = 0
@@ -227,7 +201,7 @@ export function BinsPostureInsights({ rows }: { rows: AssetRow[] }) {
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Exposed</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.exposed}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.exposed}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Brands</p>
@@ -599,7 +573,7 @@ export function BinsSwitchSidebar({
                   {exposure ? (
                     <Badge
                       variant="outline"
-                      className={cn("mt-0.5 h-5 shrink-0 px-2 text-[10px] font-medium", exposureBadgeClass(exposure))}
+                      className={cn("mt-0.5 h-5 shrink-0 px-2 text-[10px] font-medium", statusBadgeClass(exposure))}
                     >
                       {exposure}
                     </Badge>
@@ -703,7 +677,7 @@ export function BinSummaryCard({
               {exposure && (
                 <Badge
                   variant="outline"
-                  className={cn("h-5 px-2 text-[10px] font-medium", exposureBadgeClass(exposure))}
+                  className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(exposure))}
                 >
                   {exposure}
                 </Badge>
@@ -711,7 +685,7 @@ export function BinSummaryCard({
               {brand && (
                 <Badge
                   variant="outline"
-                  className="h-5 border-destructive/40 bg-destructive/10 px-2 text-[10px] font-medium text-destructive"
+                  className="h-5 border-chart-5/40 bg-chart-5/10 px-2 text-[10px] font-medium text-chart-5"
                 >
                   {brand}
                 </Badge>
@@ -750,7 +724,7 @@ export function BinSummaryCard({
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           {riskIndicators.length > 0 && (
-            <span className="inline-flex max-w-full items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/10 px-2 py-1 text-destructive">
+            <span className="inline-flex max-w-full items-center gap-1 rounded-lg border border-chart-5/40 bg-chart-5/10 px-2 py-1 text-chart-5">
               {riskIndicators[0]}
             </span>
           )}
@@ -816,7 +790,7 @@ export function BinHeroCard({
                 {exposure && (
                   <Badge
                     variant="outline"
-                    className={cn("h-5 px-2 text-[10px] font-medium", exposureBadgeClass(exposure))}
+                    className={cn("h-5 px-2 text-[10px] font-medium", statusBadgeClass(exposure))}
                   >
                     {exposure}
                   </Badge>
@@ -824,7 +798,7 @@ export function BinHeroCard({
                 {brand && (
                   <Badge
                     variant="outline"
-                    className="h-5 border-destructive/40 bg-destructive/10 px-2 text-[10px] font-medium text-destructive"
+                    className="h-5 border-chart-5/40 bg-chart-5/10 px-2 text-[10px] font-medium text-chart-5"
                   >
                     {brand}
                   </Badge>
@@ -921,7 +895,7 @@ export function BinHeroCard({
           </div>
           <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
             <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Exposure</p>
-            <p className={cn("mt-1 truncate text-sm font-semibold", exposure === "Open" && "text-destructive")}>
+            <p className={cn("mt-1 truncate text-sm font-semibold", exposure === "Open" && "text-rose-400")}>
               {exposure || "—"}
             </p>
           </div>

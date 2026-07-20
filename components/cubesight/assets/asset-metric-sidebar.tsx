@@ -79,7 +79,7 @@ export function AssetMetricSidebar({
                 <span
                   className={cn(
                     "text-xl font-bold tabular-nums leading-none",
-                    showDanger ? "text-destructive" : "text-foreground",
+                    showDanger ? "text-chart-5" : "text-foreground",
                   )}
                 >
                   {item.count.toLocaleString()}

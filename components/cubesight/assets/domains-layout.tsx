@@ -36,6 +36,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { riskBadgeClass, statusBadgeClass } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import type { useRouter } from "next/navigation"
 
@@ -58,14 +59,14 @@ export const DOMAINS_FACT_TILE = ASSET_FACT_TILE_CLASS
 export const DOMAINS_INSET = ASSET_INSET_CLASS
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
-  "bg-chart-2",
+  "bg-[#7c5bc8]",
   "bg-primary",
-  "bg-chart-4",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
+  "bg-[#8c70d2]",
+  "bg-primary",
+  "bg-[#a78bfa]",
 ]
 
 const formatDate = (dateString: string | null | undefined): string => {
@@ -77,26 +78,6 @@ const formatDate = (dateString: string | null | undefined): string => {
   } catch {
     return dateString
   }
-}
-
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok") || normalized === "valid") {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  }
-  if (normalized.includes("expired") || normalized === "high") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  if (normalized.includes("monitor") || normalized.includes("medium") || normalized.includes("pending")) {
-    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
 }
 
 function getDomainStatusDisplay(row: AssetRow): string | null {
@@ -521,7 +502,7 @@ export function DomainHeroCard({
                       "h-5 max-w-[180px] truncate px-2 text-[10px] font-medium",
                       tag.value === false
                         ? "border-border/70 bg-muted/30 text-muted-foreground"
-                        : "border-chart-3/40 bg-chart-3/10 text-chart-3",
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
                     )}
                   >
                     {tag.name}

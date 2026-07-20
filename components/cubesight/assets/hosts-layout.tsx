@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { riskBadgeClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import {
   ASSET_CARD_CLASS,
@@ -243,13 +244,13 @@ export function HostsFilterBar({
 }
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
   "bg-primary",
-  "bg-chart-4",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
+  "bg-primary",
+  "bg-[#a78bfa]",
 ]
 
 const PORT_CHIP_COLORS = [
@@ -257,7 +258,7 @@ const PORT_CHIP_COLORS = [
   "border-primary/40 bg-primary/12 text-primary",
   "border-primary/40 bg-primary/12 text-primary",
   "border-chart-4/40 bg-chart-4/12 text-chart-4",
-  "border-destructive/40 bg-destructive/12 text-destructive",
+  "border-chart-5/40 bg-chart-5/12 text-chart-5",
 ]
 
 function str(value: unknown): string {
@@ -430,32 +431,12 @@ export function getHostPtr(row: AssetRow): string | null {
 export function getHostStatusDotClass(status: string): string {
   const normalized = status.toLowerCase()
   if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
-    return "bg-chart-3"
+    return "bg-emerald-500"
   }
   if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
-    return "bg-muted-foreground/50"
+    return "bg-rose-500"
   }
-  return "bg-chart-4"
-}
-
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  if (normalized.includes("monitor") || normalized.includes("pending")) {
-    return "border-primary/40 bg-primary/10 text-chart-4"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
+  return "bg-amber-400"
 }
 
 export function deriveHostHealthScore(
@@ -547,10 +528,7 @@ export function deriveHostHealthScore(
 }
 
 export function getHealthScoreToneClass(score: number): string {
-  const clamped = Math.max(0, Math.min(100, score))
-  if (clamped >= 80) return "text-chart-3 dark:text-chart-3"
-  if (clamped >= 60) return "text-chart-4 dark:text-chart-4"
-  return "text-destructive dark:text-destructive"
+  return scoreToneClass(score)
 }
 
 function HealthRing({ score, compact }: { score: number; compact?: boolean }) {
@@ -989,8 +967,8 @@ export function HostHeroCard({
     <div className={cn(HOST_CARD_CLASS, "overflow-hidden")}>
       <div className="p-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-chart-3/10">
-            <Server className="h-5 w-5 text-chart-3" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-primary/10">
+            <Server className="h-5 w-5 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -998,7 +976,7 @@ export function HostHeroCard({
                 {status}
               </Badge>
               {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-chart-3">
+                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary">
                   <Tag className="h-2.5 w-2.5" />
                   {tagName}
                 </Badge>
@@ -1030,7 +1008,7 @@ export function HostHeroCard({
                     title={typeof (chip as { evidence?: string }).evidence === "string"
                       ? (chip as { evidence?: string }).evidence
                       : chip.name}
-                    className="h-5 max-w-[160px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-chart-3"
+                    className="h-5 max-w-[160px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-primary"
                   >
                     {chip.name}
                   </Badge>
@@ -1286,8 +1264,8 @@ export function HostSummaryCard({
     >
       <div className="p-4">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-chart-3/10">
-            <Server className="h-5 w-5 text-chart-3" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-primary/10">
+            <Server className="h-5 w-5 text-primary" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
@@ -1295,7 +1273,7 @@ export function HostSummaryCard({
                 {status}
               </Badge>
               {tagName && (
-                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-chart-3">
+                <Badge variant="outline" className="h-5 gap-1 border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary">
                   <Tag className="h-2.5 w-2.5" />
                   {tagName}
                 </Badge>
@@ -1324,7 +1302,7 @@ export function HostSummaryCard({
                   <Badge
                     key={chip.key}
                     variant="outline"
-                    className="h-5 max-w-[140px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-chart-3"
+                    className="h-5 max-w-[140px] truncate border-primary/30 bg-primary/10 px-2 text-[10px] font-medium text-primary"
                   >
                     {chip.name}
                   </Badge>

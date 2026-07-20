@@ -59,11 +59,11 @@ type AssetTypeId =
   | "social"
 
 const CERT_COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
 ]
 
 const CERT_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
@@ -652,7 +652,7 @@ function CertSecurityPanel({ row }: { row: AssetRow }) {
               className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
             >
               {check.ok ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               ) : (
                 <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               )}

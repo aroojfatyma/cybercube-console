@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { riskBadgeClass, scoreBarClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import {
   ASSET_CARD_CLASS,
@@ -47,11 +48,11 @@ export const PORT_CARD_CLASS = ASSET_CARD_CLASS
 export type PortSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -163,43 +164,14 @@ export function derivePortRiskScore(row: AssetRow): number {
   return Math.max(0, Math.min(100, Math.round(score)))
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("open")) {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  }
-  if (normalized.includes("closed") || normalized.includes("offline") || normalized.includes("down")) {
-    return "border-muted-foreground/40 bg-muted/30 text-muted-foreground"
-  }
-  if (normalized.includes("filtered") || normalized.includes("pending")) {
-    return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
 function stateBadgeClass(state: string) {
-  const normalized = state.toLowerCase()
-  if (normalized === "open") return "border-amber-500/40 bg-amber-500/10 text-amber-300"
-  if (normalized === "closed") return "border-muted-foreground/40 bg-muted/30 text-muted-foreground"
-  if (normalized === "filtered") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  return "border-border/70 bg-muted/30 text-muted-foreground"
+  return statusBadgeClass(state)
 }
 
 function PortRiskMeter({ score, label }: { score: number; label?: string }) {
   const clamped = Math.max(0, Math.min(100, score))
-  const tone =
-    clamped >= 80
-      ? "text-green-500 dark:text-green-400"
-      : clamped >= 60
-        ? "text-yellow-500 dark:text-yellow-400"
-        : "text-red-500 dark:text-red-400"
-  const barTone = clamped >= 80 ? "bg-chart-3" : clamped >= 60 ? "bg-chart-4" : "bg-destructive"
+  const tone = scoreToneClass(clamped)
+  const barTone = scoreBarClass(clamped)
 
   return (
     <div className="min-w-[120px] space-y-1">
@@ -275,7 +247,7 @@ export function PortsServiceInsights({ rows }: { rows: AssetRow[] }) {
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Exposed</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.exposedCount}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.exposedCount}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">TCP</p>
@@ -741,7 +713,7 @@ export function PortSummaryCard({
                 className={cn(
                   "h-5 px-2 text-[10px] font-medium",
                   exposure.toLowerCase() === "exposed"
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                    ? "border-chart-4/40 bg-chart-4/10 text-chart-4"
                     : "border-chart-3/40 bg-chart-3/10 text-chart-3",
                 )}
               >
@@ -882,7 +854,7 @@ export function PortHeroCard({
                     className={cn(
                       "h-5 px-2 text-[10px] font-medium",
                       exposure.toLowerCase() === "exposed"
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                        ? "border-chart-4/40 bg-chart-4/10 text-chart-4"
                         : "border-chart-3/40 bg-chart-3/10 text-chart-3",
                     )}
                   >

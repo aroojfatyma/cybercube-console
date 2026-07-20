@@ -106,23 +106,35 @@ export default function AssetDetailPage() {
   }
 
   const getRiskColor = (score: number) => {
-    if (score >= 80) return "text-destructive"
+    if (score >= 80) return "text-chart-5"
     if (score >= 60) return "text-chart-4"
-    if (score >= 40) return "text-yellow-500"
+    if (score >= 40) return "text-chart-4"
     return "text-chart-3"
   }
 
   const getSeverityBadge = (severity: string) => {
     switch (severity) {
       case "critical":
-        return <Badge variant="destructive">Critical</Badge>
+        return (
+          <Badge variant="outline" className="border-chart-5/40 bg-chart-5/15 text-chart-5">
+            Critical
+          </Badge>
+        )
       case "high":
-        return <Badge className="bg-chart-4 text-primary-foreground hover:bg-chart-4/90">High</Badge>
+        return (
+          <Badge variant="outline" className="border-chart-5/40 bg-chart-5/10 text-chart-5">
+            High
+          </Badge>
+        )
       case "medium":
-        return <Badge className="bg-yellow-500 text-black hover:bg-yellow-600">Medium</Badge>
+        return (
+          <Badge variant="outline" className="border-chart-4/40 bg-chart-4/10 text-chart-4">
+            Medium
+          </Badge>
+        )
       case "low":
         return (
-          <Badge variant="outline" className="border-chart-3 text-chart-3">
+          <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary">
             Low
           </Badge>
         )
@@ -137,7 +149,7 @@ export default function AssetDetailPage() {
         Managed
       </Badge>
     ) : (
-      <Badge variant="outline" className="border-orange-500 text-chart-4">
+      <Badge variant="outline" className="border-chart-4/40 text-chart-4">
         Unmanaged
       </Badge>
     )
@@ -184,7 +196,7 @@ export default function AssetDetailPage() {
             </Link>
             <Card>
               <CardContent className="p-6 text-center">
-                <AlertTriangle className="h-12 w-12 text-destructive mx-auto mb-4" />
+                <AlertTriangle className="h-12 w-12 text-chart-5 mx-auto mb-4" />
                 <h2 className="text-2xl font-bold mb-2">Asset Not Found</h2>
                 <p className="text-muted-foreground mb-4">{error || "The requested asset could not be found."}</p>
                 <Button onClick={() => router.push("/cubesight/assets")}>Return to Assets</Button>
@@ -360,14 +372,14 @@ export default function AssetDetailPage() {
                     <div className="flex justify-between">
                       <span className="text-sm text-muted-foreground">Criticality</span>
                       <Badge
+                        variant="outline"
                         className={
-                          assetData.criticality === "high"
-                            ? "bg-chart-4 text-primary-foreground"
-                            : assetData.criticality === "critical"
-                              ? ""
-                              : "bg-yellow-500 text-black"
+                          assetData.criticality === "critical" || assetData.criticality === "high"
+                            ? "border-chart-5/40 bg-chart-5/15 text-chart-5"
+                            : assetData.criticality === "medium"
+                              ? "border-chart-4/40 bg-chart-4/15 text-chart-4"
+                              : "border-primary/40 bg-primary/15 text-primary"
                         }
-                        variant={assetData.criticality === "critical" ? "destructive" : "default"}
                       >
                         {assetData.criticality}
                       </Badge>
@@ -666,11 +678,11 @@ export default function AssetDetailPage() {
                                 variant="outline"
                                 className={
                                   (entry.riskScore || entry.risk_score || 0) >= 80
-                                    ? "border-destructive text-destructive"
+                                    ? "border-chart-5/40 text-chart-5"
                                     : (entry.riskScore || entry.risk_score || 0) >= 60
-                                      ? "border-orange-500 text-chart-4"
+                                      ? "border-chart-4/40 text-chart-4"
                                       : (entry.riskScore || entry.risk_score || 0) >= 40
-                                        ? "border-yellow-500 text-yellow-500"
+                                        ? "border-chart-4/40 text-chart-4"
                                         : "border-chart-3 text-chart-3"
                                 }
                               >

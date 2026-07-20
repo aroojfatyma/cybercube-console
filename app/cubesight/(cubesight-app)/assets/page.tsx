@@ -146,13 +146,13 @@ type TagInventoryItem = {
 }
 
 const FALLBACK_TAG_COLORS = [
-  "#f43f5e",
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#06b6d4",
-  "#22c55e",
+  "#7c5bc8",
+  "#8c70d2",
+  "#7d5fa8",
+  "#a78bfa",
+  "#362766",
+  "#6f4ab1",
+  "#9b7fd4",
 ]
 
 type ColumnDef = {
@@ -778,14 +778,14 @@ const assetTypeMeta: Record<AssetTypeId, AssetTypeMeta> = {
 
 const assetTypeAccentClasses: Record<AssetTypeId, { accentClass: string; accentBgClass: string }> = {
   domains: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
-  hosts: { accentClass: "text-chart-3", accentBgClass: "border-chart-3/25 bg-chart-3/15" },
+  hosts: { accentClass: "text-primary", accentBgClass: "border-primary/25 bg-primary/15" },
   ips: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   portsServices: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
   certificates: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
   webAssets: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   technologies: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
   dns: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
-  bins: { accentClass: "text-destructive", accentBgClass: "border-destructive/25 bg-destructive/15" },
+  bins: { accentClass: "text-chart-4", accentBgClass: "border-chart-4/25 bg-chart-4/15" },
   executives: { accentClass: "text-chart-2", accentBgClass: "border-chart-2/25 bg-chart-2/15" },
   thirdPartyWebsites: { accentClass: "text-chart-5", accentBgClass: "border-chart-5/25 bg-chart-5/15" },
   social: { accentClass: "text-chart-1", accentBgClass: "border-chart-1/25 bg-chart-1/15" },
@@ -2009,7 +2009,7 @@ export default function AssetsPage() {
     tagInventory.forEach((tag, index) => {
       const normalizedName = (tag.name || "").trim()
       if (!normalizedName) return
-      map.set(normalizedName, tag.color || FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
+      map.set(normalizedName, FALLBACK_TAG_COLORS[index % FALLBACK_TAG_COLORS.length])
     })
     return map
   }, [tagInventory])
@@ -2874,7 +2874,7 @@ export default function AssetsPage() {
                         className={cn(
                           "inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] transition",
                           markedForRemoval
-                            ? "border-rose-500/60 bg-rose-500/15 text-rose-200"
+                            ? "border-chart-5/60 bg-chart-5/15 text-chart-5"
                             : "border-border/70 bg-muted/30 text-foreground hover:bg-muted/50",
                         )}
                       >
@@ -2972,10 +2972,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading domains</p>
@@ -3089,10 +3089,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "hosts" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading hostnames</p>
@@ -3219,10 +3219,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "ips" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading IPs</p>
@@ -3349,10 +3349,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "portsServices" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading open ports</p>
@@ -3490,10 +3490,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "certificates" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading certificates</p>
@@ -3631,10 +3631,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "webAssets" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading websites</p>
@@ -3772,10 +3772,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "technologies" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading technologies</p>
@@ -3913,10 +3913,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "dns" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading DNS records</p>
@@ -4054,10 +4054,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "bins" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading card BINs</p>
@@ -4195,10 +4195,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "executives" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading executives</p>
@@ -4336,10 +4336,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "thirdPartyWebsites" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading third-party websites</p>
@@ -4477,10 +4477,10 @@ export default function AssetsPage() {
             )}
 
             {activeType === "social" && !pageLoading && !isSwitching && !apiLoading && apiError && (
-              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+              <div className="min-w-0 flex-1 basis-0 rounded-2xl border border-chart-5/30 bg-chart-5/5 py-16 text-center">
                 <div className="mx-auto flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                    <AlertCircle className="h-5 w-5 text-chart-5" />
                   </div>
                   <div>
                     <p className="text-sm font-medium text-foreground">Error loading social profiles</p>
@@ -4704,8 +4704,8 @@ export default function AssetsPage() {
                           <TableRow>
                             <TableCell colSpan={activeColumns.length + (canManageAssetTags ? 2 : 1)} className="py-16 text-center">
                               <div className="flex flex-col items-center gap-3 text-muted-foreground">
-                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
-                                  <AlertCircle className="h-5 w-5 text-destructive" />
+                                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-chart-5/10">
+                                  <AlertCircle className="h-5 w-5 text-chart-5" />
                                 </div>
                                 <div>
                                   <p className="text-sm font-medium text-foreground">Error loading assets</p>
@@ -5290,9 +5290,10 @@ function renderCell(
                   variant="outline"
                   className={cn(
                     "border px-2 py-0 text-[10px] uppercase shrink-0",
-                    badge.tone === "danger" && "border-rose-500/40 text-rose-300",
-                    badge.tone === "warning" && "border-amber-500/40 text-amber-300",
-                    badge.tone === "info" && "border-sky-500/40 text-sky-300",
+                    badge.tone === "danger" && "border-chart-5/40 text-chart-5",
+                    badge.tone === "warning" && "border-chart-4/40 text-chart-4",
+                    badge.tone === "info" && "border-chart-2/40 text-chart-2",
+                    badge.tone === "success" && "border-primary/40 text-primary",
                   )}
                 >
                   {badge.label}
@@ -5355,8 +5356,8 @@ function renderCell(
         : normalized === "Monitoring"
           ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
           : normalized === "Dormant"
-            ? "border-slate-400/40 bg-slate-400/10 text-slate-300"
-            : "border-zinc-500/40 bg-zinc-500/10 text-zinc-300"
+            ? "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
+            : "border-rose-500/40 bg-rose-500/10 text-rose-300"
     const StatusIcon =
       normalized === "Active"
         ? CheckCircle2
@@ -5369,7 +5370,7 @@ function renderCell(
       row.risk === "High"
         ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
         : row.risk === "Medium"
-          ? "border-amber-400/40 bg-amber-500/10 text-amber-300"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
           : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
     const owner = typeof row.ownerTeam === "string" ? row.ownerTeam : row.organization
     return (
@@ -5493,10 +5494,10 @@ function renderCell(
     const expiryStatus = typeof row.expiryStatus === "string" ? row.expiryStatus : ""
     const isExpired = expiryStatus === "Expired"
     const badgeVariant = isExpired 
-      ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+      ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
       : expiryStatus === "Active"
-        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+        ? "border-primary/40 bg-primary/10 text-primary"
+        : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
     return (
       <Badge variant="outline" className={badgeVariant}>
         {expiryStatus || "-"}
@@ -5525,12 +5526,12 @@ function renderCell(
     }
     
     const badgeVariant = normalized.includes("active") || normalized.includes("ok") || normalized.includes("managed")
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      ? "border-primary/40 bg-primary/10 text-primary"
       : normalized.includes("expired") || normalized.includes("expire")
-        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
         : normalized.includes("pending") || normalized.includes("monitoring")
-          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-          : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+          ? "border-chart-4/40 bg-chart-4/10 text-chart-4"
+          : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
     
     return (
       <Tooltip>
@@ -5603,10 +5604,10 @@ function renderCell(
     const isResolvable = typeof row.isResolvable === "string" ? row.isResolvable : ""
     if (!isResolvable || isResolvable.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
     const badgeVariant = isResolvable === "Yes"
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      ? "border-primary/40 bg-primary/10 text-primary"
       : isResolvable === "No"
-        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+        ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
+        : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
     return (
       <Badge variant="outline" className={badgeVariant}>
         {isResolvable}
@@ -5618,12 +5619,12 @@ function renderCell(
     if (!httpStatus || httpStatus.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
     const statusCode = parseInt(httpStatus)
     const badgeVariant = statusCode >= 200 && statusCode < 300
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      ? "border-primary/40 bg-primary/10 text-primary"
       : statusCode >= 300 && statusCode < 400
-        ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+        ? "border-chart-4/40 bg-chart-4/10 text-chart-4"
         : statusCode >= 400
-          ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-          : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+          ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
+          : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
     return (
       <Badge variant="outline" className={badgeVariant}>
         {httpStatus}
@@ -5754,10 +5755,10 @@ function renderCell(
     if (!status || status.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
     const normalized = status.toLowerCase()
     const badgeVariant = normalized === "valid" || normalized === "active" || normalized === "online"
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      ? "border-primary/40 bg-primary/10 text-primary"
       : normalized === "expired" || normalized === "invalid" || normalized === "offline"
-        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-        : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+        ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
+        : "border-chart-4/40 bg-chart-4/10 text-chart-4"
     return (
       <Badge variant="outline" className={badgeVariant}>
         {status}
@@ -5791,10 +5792,10 @@ function renderCell(
     const hasHttps = typeof row.hasHttps === "string" ? row.hasHttps : ""
     if (!hasHttps || hasHttps.trim() === "") return <span className="text-sm text-muted-foreground">-</span>
     const badgeVariant = hasHttps === "Yes"
-      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      ? "border-primary/40 bg-primary/10 text-primary"
       : hasHttps === "No"
-        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-        : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+        ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
+        : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
     return (
       <Badge variant="outline" className={badgeVariant}>
         {hasHttps}
@@ -5918,7 +5919,7 @@ function renderCell(
     }
     const brandStr = typeof brand === "string" ? brand : String(brand)
     return (
-      <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300">
+      <Badge variant="outline" className="border-chart-1/40 bg-chart-1/10 text-chart-1">
         {brandStr}
       </Badge>
     )
@@ -5999,7 +6000,7 @@ function renderCell(
     const currentlyWorkingStr = typeof currentlyWorking === "string" ? currentlyWorking : String(currentlyWorking)
     const isWorking = currentlyWorkingStr.toLowerCase() === "yes" || currentlyWorkingStr.toLowerCase() === "true"
     return (
-      <Badge variant={isWorking ? "default" : "secondary"} className={isWorking ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+      <Badge variant={isWorking ? "default" : "secondary"} className={isWorking ? "bg-primary/20 text-primary border-primary/40" : ""}>
         {currentlyWorkingStr}
       </Badge>
     )
@@ -6070,7 +6071,7 @@ function renderCell(
     }
     const platformStr = typeof platform === "string" ? platform : String(platform)
     return (
-      <Badge variant="outline" className="border-purple-500/40 bg-purple-500/10 text-purple-300 capitalize">
+      <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary capitalize">
         {platformStr}
       </Badge>
     )
@@ -6111,7 +6112,7 @@ function renderCell(
     const stateStr = typeof state === "string" ? state : String(state)
     const isOpen = stateStr.toLowerCase() === "open"
     return (
-      <Badge variant={isOpen ? "default" : "secondary"} className={isOpen ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+      <Badge variant={isOpen ? "default" : "secondary"} className={isOpen ? "bg-primary/20 text-primary border-primary/40" : ""}>
         {stateStr}
       </Badge>
     )
@@ -6136,10 +6137,10 @@ function HostnamePortTabs({ tcpPorts, udpPorts }: { tcpPorts: string[]; udpPorts
   const ports = activeTab === "tcp" ? tcpPorts : udpPorts
   const badgeVariants = [
     "border-border bg-muted/50 text-foreground font-normal",
-    "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300 font-normal",
-    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-normal",
-    "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-normal",
-    "border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300 font-normal",
+    "border-chart-1/40 bg-chart-1/10 text-chart-1 font-normal",
+    "border-chart-4/40 bg-chart-4/10 text-chart-4 font-normal",
+    "border-primary/40 bg-primary/10 text-primary font-normal",
+    "border-chart-2/40 bg-chart-2/10 text-chart-2 font-normal",
   ]
   return (
     <section className="rounded-lg bg-muted/30 p-4">
@@ -6467,7 +6468,12 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
     return getAssetStatus(asset)
   }
 
-  const riskBadgeVariant = asset.risk === "High" ? "destructive" : asset.risk === "Medium" ? "default" : "secondary"
+  const riskBadgeClass =
+    asset.risk === "High"
+      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+      : asset.risk === "Medium"
+        ? "border-amber-500/40 bg-amber-500/15 text-amber-300"
+        : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
 
   return (
     <>
@@ -6487,7 +6493,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
         <div className="sticky top-0 z-10 flex shrink-0 items-start justify-between gap-4 border-b border-border bg-card px-5 py-4">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <Badge variant={riskBadgeVariant} className="shrink-0 text-xs">
+              <Badge variant="outline" className={cn("shrink-0 text-xs", riskBadgeClass)}>
                 {asset.risk}
               </Badge>
               <span className="text-xs text-muted-foreground truncate">{asset.organization}</span>
@@ -6524,8 +6530,8 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                     {getStringField((asset as any).isResolvable) ? (
                       <Badge variant="outline" className={
                         getStringField((asset as any).isResolvable) === "Yes"
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-sm font-normal"
-                          : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm font-normal"
+                          ? "border-primary/40 bg-primary/10 text-primary text-sm font-normal"
+                          : "border-chart-5/40 bg-chart-5/10 text-chart-5 text-sm font-normal"
                       }>
                         {getStringField((asset as any).isResolvable)}
                       </Badge>
@@ -6680,10 +6686,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                           <div className="flex items-center gap-2">
                             <Badge variant="outline" className={
                               domainStatus.toLowerCase().includes("active") || domainStatus.toLowerCase().includes("ok")
-                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                                ? "border-primary/40 bg-primary/10 text-primary"
                                 : domainStatus.toLowerCase().includes("expired") || domainStatus.toLowerCase().includes("expire")
-                                ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                                : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+                                ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
+                                : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
                             }>
                               {domainStatus.split(",")[0].trim()}
                             </Badge>
@@ -6707,10 +6713,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                         {expiryStatus ? (
                           <Badge variant="outline" className={
                             expiryStatus === "Expired"
-                              ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                              ? "border-chart-5/40 bg-chart-5/10 text-chart-5"
                               : expiryStatus === "Active"
-                              ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                              : "border-slate-400/40 bg-slate-400/10 text-slate-300"
+                              ? "border-primary/40 bg-primary/10 text-primary"
+                              : "border-muted-foreground/40 bg-muted/40 text-muted-foreground"
                           }>
                             {expiryStatus}
                           </Badge>
@@ -6910,7 +6916,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                           {list.map((item: any, idx: number) => {
                             const label = typeof item === "string" ? item : item?.label || item?.name || JSON.stringify(item)
                             return (
-                              <Badge key={idx} variant="outline" className="text-sm font-normal border-amber-500/40 bg-amber-500/10 text-amber-300">
+                              <Badge key={idx} variant="outline" className="text-sm font-normal border-chart-4/40 bg-chart-4/10 text-chart-4">
                                 {label}
                               </Badge>
                             )
@@ -6970,8 +6976,8 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                     {getStringField((asset as any).hasHttps) ? (
                       <Badge variant="outline" className={
                         getStringField((asset as any).hasHttps) === "Yes"
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
-                          : "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
+                          ? "border-primary/40 bg-primary/10 text-primary text-sm font-normal"
+                          : "border-chart-5/40 bg-chart-5/10 text-chart-5 text-sm font-normal"
                       }>
                         {getStringField((asset as any).hasHttps)}
                       </Badge>
@@ -6984,10 +6990,10 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                     {getStringField((asset as any).status) ? (
                       <Badge variant="outline" className={
                         getStringField((asset as any).status).toLowerCase() === "online" || getStringField((asset as any).status).toLowerCase() === "active"
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                          ? "border-primary/40 bg-primary/10 text-primary text-sm font-normal"
                           : getStringField((asset as any).status).toLowerCase() === "offline" || getStringField((asset as any).status).toLowerCase() === "inactive"
-                          ? "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
-                          : "border-amber-500/40 bg-amber-500/10 text-amber-300 text-sm font-normal"
+                          ? "border-chart-5/40 bg-chart-5/10 text-chart-5 text-sm font-normal"
+                          : "border-chart-4/40 bg-chart-4/10 text-chart-4 text-sm font-normal"
                       }>
                         {getStringField((asset as any).status)}
                       </Badge>
@@ -7000,8 +7006,8 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                     {getStringField((asset as any).exposure) ? (
                       <Badge variant="outline" className={
                         getStringField((asset as any).exposure) === "Public"
-                          ? "border-rose-500/40 bg-rose-500/10 text-rose-300 text-sm font-normal"
-                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm font-normal"
+                          ? "border-chart-5/40 bg-chart-5/10 text-chart-5 text-sm font-normal"
+                          : "border-primary/40 bg-primary/10 text-primary text-sm font-normal"
                       }>
                         {getStringField((asset as any).exposure)}
                       </Badge>
@@ -7223,7 +7229,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Record Type</span>
-                        <Badge variant="outline" className="border-sky-500/40 bg-sky-500/10 text-sky-300 font-mono uppercase">
+                        <Badge variant="outline" className="border-chart-2/40 bg-chart-2/10 text-chart-2 font-mono uppercase">
                           {recordType || "-"}
                         </Badge>
                       </div>
@@ -7274,7 +7280,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Brand</span>
                         {brand ? (
-                          <Badge variant="outline" className="border-blue-500/40 bg-blue-500/10 text-blue-300">
+                          <Badge variant="outline" className="border-chart-1/40 bg-chart-1/10 text-chart-1">
                             {brand}
                           </Badge>
                         ) : (
@@ -7329,7 +7335,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Currently Working</span>
                         {currentlyWorking ? (
-                          <Badge variant={currentlyWorking.toLowerCase() === "yes" ? "default" : "secondary"} className={currentlyWorking.toLowerCase() === "yes" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                          <Badge variant={currentlyWorking.toLowerCase() === "yes" ? "default" : "secondary"} className={currentlyWorking.toLowerCase() === "yes" ? "bg-primary/20 text-primary border-primary/40" : ""}>
                             {currentlyWorking}
                           </Badge>
                         ) : (
@@ -7445,7 +7451,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Platform</span>
                         {platform ? (
-                          <Badge variant="outline" className="border-purple-500/40 bg-purple-500/10 text-purple-300 capitalize">
+                          <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary capitalize">
                             {platform}
                           </Badge>
                         ) : (
@@ -7459,7 +7465,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">Verification</span>
                         {verification ? (
-                          <Badge variant={verification.toLowerCase() === "verified" ? "default" : "secondary"} className={verification.toLowerCase() === "verified" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                          <Badge variant={verification.toLowerCase() === "verified" ? "default" : "secondary"} className={verification.toLowerCase() === "verified" ? "bg-primary/20 text-primary border-primary/40" : ""}>
                             {verification}
                           </Badge>
                         ) : (
@@ -7473,7 +7479,18 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       {impersonationRisk && (
                         <div className="flex items-center justify-between">
                           <span className="text-muted-foreground">Impersonation Risk</span>
-                          <Badge variant={impersonationRisk.toLowerCase() === "high" ? "destructive" : impersonationRisk.toLowerCase() === "medium" ? "default" : "secondary"}>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              impersonationRisk.toLowerCase() === "high" &&
+                                "border-rose-500/40 bg-rose-500/15 text-rose-300",
+                              impersonationRisk.toLowerCase() === "medium" &&
+                                "border-amber-500/40 bg-amber-500/15 text-amber-300",
+                              impersonationRisk.toLowerCase() !== "high" &&
+                                impersonationRisk.toLowerCase() !== "medium" &&
+                                "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+                            )}
+                          >
                             {impersonationRisk}
                           </Badge>
                         </div>
@@ -7524,7 +7541,7 @@ const AssetDetailDrawer = React.memo(({ asset, assetType, onClose, getTagColor, 
                       <div className="flex items-center justify-between">
                         <span className="text-muted-foreground">State</span>
                         {state ? (
-                          <Badge variant={state.toLowerCase() === "open" ? "default" : "secondary"} className={state.toLowerCase() === "open" ? "bg-green-500/20 text-green-300 border-green-500/40" : ""}>
+                          <Badge variant={state.toLowerCase() === "open" ? "default" : "secondary"} className={state.toLowerCase() === "open" ? "bg-primary/20 text-primary border-primary/40" : ""}>
                             {state}
                           </Badge>
                         ) : (

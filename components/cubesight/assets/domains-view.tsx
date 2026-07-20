@@ -27,6 +27,7 @@ import {
   DomainsSwitchSidebar,
   DomainsTopBar,
 } from "@/components/cubesight/assets/domains-layout"
+import { ASSET_PURPLE, DNS_TYPE_FILLS } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 
 type AssetTypeId =
@@ -43,13 +44,7 @@ type AssetTypeId =
   | "thirdPartyWebsites"
   | "social"
 
-const DNS_TYPE_COLORS: Record<string, string> = {
-  NS: "var(--chart-1)",
-  TXT: "var(--chart-3)",
-  MX: "var(--chart-2)",
-  A: "var(--chart-5)",
-  CNAME: "var(--chart-4)",
-}
+const DNS_TYPE_COLORS: Record<string, string> = DNS_TYPE_FILLS
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : ""
@@ -381,9 +376,9 @@ function RegistrationDetailsCard({ row }: { row: AssetRow }) {
 
 function whoisStatusTextClass(status: string) {
   const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok")) return "text-chart-3"
-  if (normalized.includes("expired") || normalized === "high") return "text-destructive"
-  if (normalized.includes("medium") || normalized.includes("pending")) return "text-chart-4"
+  if (normalized.includes("active") || normalized.includes("ok")) return "text-emerald-400"
+  if (normalized.includes("expired") || normalized === "high") return "text-rose-400"
+  if (normalized.includes("medium") || normalized.includes("pending")) return "text-amber-300"
   return "text-foreground/90"
 }
 
@@ -594,7 +589,7 @@ function TagsEnrichmentCard({ row }: { row: AssetRow }) {
                         "h-5 text-[10px]",
                         tag.value === false
                           ? "border-border/70 text-muted-foreground"
-                          : "border-primary/40 bg-primary/10 text-chart-3",
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
                       )}
                     >
                       {tag.value === false ? "false" : tag.value === true ? "true" : "—"}
@@ -656,7 +651,7 @@ function SecurityPolicyCard({ row }: { row: AssetRow }) {
                   className={cn(
                     "h-5 text-[10px]",
                     item.detected
-                      ? "border-primary/40 bg-primary/10 text-chart-3"
+                      ? "border-primary/40 bg-primary/10 text-primary"
                       : "border-border/70 text-muted-foreground",
                   )}
                 >
@@ -702,7 +697,7 @@ function WebHostingScanCard({ row }: { row: AssetRow }) {
           variant="outline"
           className={cn(
             "h-5 text-[10px]",
-            isWebHosting ? "border-primary/40 bg-primary/10 text-chart-3" : "border-border/70 text-muted-foreground",
+            isWebHosting ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-border/70 text-muted-foreground",
           )}
         >
           {isWebHosting ? "Hosting" : "Inactive"}
@@ -902,7 +897,7 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
       CHART_DNS_ORDER.map((type) => ({
         type,
         count: dnsData[type]?.length ?? 0,
-        fill: DNS_TYPE_COLORS[type] ?? "var(--chart-1)",
+        fill: DNS_TYPE_COLORS[type] ?? ASSET_PURPLE.chart1,
       })),
     [dnsData],
   )
@@ -989,13 +984,13 @@ function DnsDistributionCard({ row }: { row: AssetRow }) {
 }
 
 const COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
   "bg-primary",
-  "bg-chart-4",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
+  "bg-primary",
+  "bg-[#a78bfa]",
 ]
 
 type DomainViewMode = "summary" | "comparison"
@@ -1214,10 +1209,10 @@ function AssetCompositionChart({
   const data = useMemo(
     () =>
       [
-        { name: "IPs", value: ips, fill: "var(--chart-1)" },
-        { name: "Certificates", value: certificates, fill: "var(--chart-3)" },
-        { name: "Subdomains", value: subdomains, fill: "var(--chart-2)" },
-        { name: "DNS", value: dnsTotal, fill: "var(--chart-5)" },
+        { name: "IPs", value: ips, fill: ASSET_PURPLE.chart1 },
+        { name: "Certificates", value: certificates, fill: ASSET_PURPLE.chart3 },
+        { name: "Subdomains", value: subdomains, fill: ASSET_PURPLE.chart2 },
+        { name: "DNS", value: dnsTotal, fill: ASSET_PURPLE.chart5 },
       ].filter((item) => item.value > 0),
     [ips, certificates, subdomains, dnsTotal],
   )
@@ -1303,25 +1298,25 @@ function EmailSecurityChart({ row }: { row: AssetRow }) {
   } | null) ?? null
 
   const items = [
-    { name: "SPF", detected: !!policy?.spf?.detected, fill: "var(--chart-1)" },
-    { name: "DKIM", detected: !!policy?.dkim?.detected, fill: "var(--chart-3)" },
-    { name: "DMARC", detected: !!policy?.dmarc?.detected, fill: "var(--chart-2)" },
+    { name: "SPF", detected: !!policy?.spf?.detected, fill: ASSET_PURPLE.chart1 },
+    { name: "DKIM", detected: !!policy?.dkim?.detected, fill: ASSET_PURPLE.chart3 },
+    { name: "DMARC", detected: !!policy?.dmarc?.detected, fill: ASSET_PURPLE.chart2 },
   ]
   const score = items.filter((i) => i.detected).length
   const pct = Math.round((score / items.length) * 100)
 
   // Pie ring closes cleanly at 0% and 100% (unlike RadialBar + cornerRadius).
   const ringData = useMemo(() => {
-    if (pct >= 100) return [{ name: "covered", value: 100, fill: "var(--chart-3)" }]
+    if (pct >= 100) return [{ name: "covered", value: 100, fill: ASSET_PURPLE.chart3 }]
     if (pct <= 0) return [{ name: "remaining", value: 100, fill: "var(--muted)" }]
     return [
-      { name: "covered", value: pct, fill: "var(--chart-3)" },
+      { name: "covered", value: pct, fill: ASSET_PURPLE.chart3 },
       { name: "remaining", value: 100 - pct, fill: "var(--muted)" },
     ]
   }, [pct])
 
   const chartConfig: ChartConfig = {
-    covered: { label: "Covered", color: "var(--chart-3)" },
+    covered: { label: "Covered", color: ASSET_PURPLE.chart3 },
     remaining: { label: "Remaining", color: "var(--muted)" },
   }
 
@@ -1381,7 +1376,7 @@ function EmailSecurityChart({ row }: { row: AssetRow }) {
                 className={cn(
                   "h-5 shrink-0 text-[10px]",
                   item.detected
-                    ? "border-primary/40 bg-primary/10 text-chart-3"
+                    ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-border/70 text-muted-foreground",
                 )}
               >
@@ -1445,7 +1440,7 @@ function CompactWhoisHighlights({
               <span
                 className={cn(
                   "min-w-0 max-w-[70%] break-words text-right text-xs font-medium text-foreground/90",
-                  item.label === "Status" && item.value === "Active" && "text-chart-3",
+                  item.label === "Status" && item.value === "Active" && "text-emerald-400",
                 )}
               >
                 {item.value}
@@ -1501,7 +1496,7 @@ function DomainOverviewPanel({
           value={certificatesCount}
           hint="Linked refs"
           icon={Shield}
-          accentClass="text-chart-3"
+          accentClass="text-primary"
           onClick={() => onOpenTab("registration")}
         />
         <OverviewMetricTile

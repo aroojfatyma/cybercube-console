@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { certValidityBarClass, riskBadgeClass, statusBadgeClass } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import {
   ASSET_CARD_CLASS,
@@ -45,11 +46,11 @@ export const CERT_CARD_CLASS = ASSET_CARD_CLASS
 export type CertSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -154,22 +155,8 @@ export function getCertExpiryLabel(row: AssetRow): string {
   return `Expires in ${days} days`
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized === "valid") return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  if (normalized.includes("expiring")) return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  if (normalized.includes("expired")) return "border-destructive/40 bg-destructive/10 text-destructive"
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
 function validationBadgeClass(type: string) {
-  if (type === "EV") return "border-chart-3/40 bg-chart-3/10 text-chart-3"
+  if (type === "EV") return "border-primary/40 bg-primary/10 text-primary"
   if (type === "OV") return "border-chart-1/40 bg-chart-1/10 text-chart-1"
   if (type === "DV") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
   return "border-border/70 bg-muted/30 text-muted-foreground"
@@ -187,12 +174,7 @@ function CertValidityBar({ row }: { row: AssetRow }) {
   const now = Date.now()
   const progress = Math.max(0, Math.min(1, (now - start) / (end - start)))
   const days = getCertDaysUntilExpiry(row)
-  const tone =
-    days != null && days < 0
-      ? "bg-destructive"
-      : days != null && days < 30
-        ? "bg-chart-4"
-        : "bg-chart-3"
+  const tone = certValidityBarClass(days)
 
   return (
     <div className="space-y-1.5">
@@ -263,15 +245,15 @@ export function CertsTlsInsights({ rows }: { rows: AssetRow[] }) {
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Valid</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-3">{insights.valid}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">{insights.valid}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Expiring</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-4">{insights.expiring}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-amber-300">{insights.expiring}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Expired</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.expired}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.expired}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Self-signed</p>
@@ -724,7 +706,7 @@ export function CertSummaryCard({
               {tagName && (
                 <Badge
                   variant="outline"
-                  className="h-5 gap-1 border-chart-4/40 bg-chart-4/10 px-2 text-[10px] font-medium text-chart-4"
+                  className="h-5 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-300"
                 >
                   <Tag className="h-2.5 w-2.5" />
                   {tagName}
@@ -818,7 +800,7 @@ export function CertHeroCard({
           <div className="flex min-w-0 flex-1 items-start gap-4">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-chart-4/30 bg-chart-4/15">
               {(row as { isExpired?: boolean }).isExpired ? (
-                <ShieldAlert className="h-7 w-7 text-destructive" />
+                <ShieldAlert className="h-7 w-7 text-chart-5" />
               ) : (
                 <ShieldCheck className="h-7 w-7 text-chart-4" />
               )}
@@ -847,7 +829,7 @@ export function CertHeroCard({
                 {tagName && (
                   <Badge
                     variant="outline"
-                    className="h-5 gap-1 border-chart-4/40 bg-chart-4/10 px-2 text-[10px] font-medium text-chart-4"
+                    className="h-5 gap-1 border-amber-500/40 bg-amber-500/10 px-2 text-[10px] font-medium text-amber-300"
                   >
                     <Tag className="h-2.5 w-2.5" />
                     {tagName}

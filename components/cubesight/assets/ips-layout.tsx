@@ -47,16 +47,17 @@ import {
   type HostSwitchFilterDef,
 } from "@/components/cubesight/assets/hosts-layout"
 import type { useRouter } from "next/navigation"
+import { riskBadgeClass, scoreBarClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 
 export const IP_CARD_CLASS = ASSET_CARD_CLASS
 export type IpSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -148,26 +149,6 @@ export function getIpTechnologies(row: AssetRow): string[] {
     .filter(Boolean)
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized.includes("active") || normalized.includes("ok") || normalized.includes("live")) {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  if (normalized.includes("expired") || normalized.includes("offline") || normalized.includes("down")) {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  if (normalized.includes("monitor") || normalized.includes("pending")) {
-    return "border-primary/40 bg-primary/10 text-chart-4"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
 export function getIpExposure(row: AssetRow): string {
   return str((row as { exposure?: string }).exposure) || "—"
 }
@@ -238,18 +219,14 @@ export function deriveIpExposureScore(row: AssetRow): number {
   return Math.max(0, Math.min(100, Math.round(score)))
 }
 
+
+
 export function getIpScoreToneClass(score: number): string {
-  const clamped = Math.max(0, Math.min(100, score))
-  if (clamped >= 80) return "text-chart-3 dark:text-chart-3"
-  if (clamped >= 60) return "text-chart-4 dark:text-chart-4"
-  return "text-destructive dark:text-destructive"
+  return scoreToneClass(score)
 }
 
 export function getIpScoreBarClass(score: number): string {
-  const clamped = Math.max(0, Math.min(100, score))
-  if (clamped >= 80) return "bg-chart-3"
-  if (clamped >= 60) return "bg-chart-4"
-  return "bg-destructive"
+  return scoreBarClass(score)
 }
 
 function IpExposureMeter({ score, label }: { score: number; label?: string }) {
@@ -360,15 +337,15 @@ export function IpsNetworkInsights({ rows }: { rows: AssetRow[] }) {
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Public</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-4">{insights.publicCount}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-amber-300">{insights.publicCount}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Private</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-3">{insights.privateCount}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">{insights.privateCount}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">High risk</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.highRisk}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.highRisk}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Open ports</p>
@@ -802,7 +779,7 @@ export function IpSummaryCard({
                       "h-5 px-2 text-[10px] font-medium",
                       exposure.toLowerCase() === "public"
                         ? "border-primary/40 bg-primary/10 text-chart-4"
-                        : "border-primary/40 bg-primary/10 text-chart-3",
+                        : "border-primary/40 bg-primary/10 text-primary",
                     )}
                   >
                     <Wifi className="mr-1 h-2.5 w-2.5" />
@@ -937,7 +914,7 @@ export function IpHeroCard({
                     "h-5 px-2 text-[10px] font-medium",
                     exposure.toLowerCase() === "public"
                       ? "border-primary/40 bg-primary/10 text-chart-4"
-                      : "border-primary/40 bg-primary/10 text-chart-3",
+                      : "border-primary/40 bg-primary/10 text-primary",
                   )}
                 >
                   <Wifi className="mr-1 h-2.5 w-2.5" />

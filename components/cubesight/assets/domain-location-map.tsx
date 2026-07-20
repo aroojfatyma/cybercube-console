@@ -1,5 +1,6 @@
 "use client"
 
+
 import { useState } from "react"
 import { ComposableMap, Geographies, Geography, Marker } from "react-simple-maps"
 import { motion } from "framer-motion"
@@ -52,11 +53,11 @@ function processCountriesToServers(countries: CountryLocation[]): ServerLocation
 function getStatusColor(status: ServerLocation["status"]) {
   switch (status) {
     case "secure":
-      return "var(--chart-3)"
+      return "#34d399"
     case "warning":
-      return "var(--chart-4)"
+      return "#fbbf24"
     case "critical":
-      return "var(--destructive)"
+      return "#fb7185"
     default:
       return "var(--muted-foreground)"
   }

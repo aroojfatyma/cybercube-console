@@ -22,6 +22,7 @@ import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
 import { Badge } from "@/components/ui/badge"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ASSET_CHART_FILLS, ASSET_PURPLE } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import { apiClient } from "@/lib/api-client"
 import { toast } from "sonner"
@@ -47,11 +48,11 @@ import {
 type HostViewMode = "summary" | "comparison"
 
 const HOST_COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
 ]
 
 const HOST_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
@@ -272,7 +273,7 @@ function SectionCard({
                 compact ? "h-6 w-6 sm:h-7 sm:w-7" : "h-7 w-7",
               )}
             >
-              <Icon className={cn("text-chart-3", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
+              <Icon className={cn("text-primary", compact ? "h-3 w-3 sm:h-3.5 sm:w-3.5" : "h-3.5 w-3.5")} />
             </div>
           )}
           <div className="min-w-0">
@@ -495,7 +496,7 @@ function SecurityPostureCard({
             className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
           >
             {check.ok ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             ) : (
               <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             )}
@@ -1124,7 +1125,7 @@ function DiscoverySourcesChart({ row }: { row: AssetRow }) {
   const counts = useMemo(() => {
     const map = new Map<string, number>()
     sources.forEach((source) => map.set(source, (map.get(source) || 0) + 1))
-    const palette = ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"]
+    const palette = [...ASSET_CHART_FILLS]
     return Array.from(map.entries()).map(([name, value], index) => ({
       name,
       value,
@@ -1221,11 +1222,11 @@ function HostCompositionChart({
   const data = useMemo(
     () =>
       [
-        { name: "Ports", value: ports, fill: "var(--chart-1)" },
-        { name: "Technologies", value: technologies, fill: "var(--chart-3)" },
-        { name: "Discovery", value: discovery, fill: "var(--chart-2)" },
-        { name: "Activity tags", value: activityTags, fill: "var(--chart-4)" },
-        { name: "DNS", value: dnsRecords, fill: "var(--chart-5)" },
+        { name: "Ports", value: ports, fill: ASSET_PURPLE.chart1 },
+        { name: "Technologies", value: technologies, fill: ASSET_PURPLE.chart3 },
+        { name: "Discovery", value: discovery, fill: ASSET_PURPLE.chart2 },
+        { name: "Activity tags", value: activityTags, fill: ASSET_PURPLE.chart4 },
+        { name: "DNS", value: dnsRecords, fill: ASSET_PURPLE.chart5 },
       ].filter((item) => item.value > 0),
     [ports, technologies, discovery, activityTags, dnsRecords],
   )
@@ -1311,14 +1312,14 @@ function HostDnsDistributionChart({ row }: { row: AssetRow }) {
       counts.map((item, index) => ({
         type: item.type,
         count: item.value,
-        fill: ["var(--chart-1)", "var(--chart-3)", "var(--chart-2)", "var(--chart-5)", "var(--chart-4)"][
+        fill: [...ASSET_CHART_FILLS][
           index % 5
         ],
       })),
     [counts],
   )
   const chartConfig = useMemo(() => {
-    const config: ChartConfig = { count: { label: "Records", color: "var(--chart-3)" } }
+    const config: ChartConfig = { count: { label: "Records", color: ASSET_PURPLE.chart3 } }
     chartData.forEach((item) => {
       config[item.type] = { label: item.type, color: item.fill }
     })
@@ -1372,9 +1373,9 @@ function HostActivityTagsChart({
   const data = useMemo(
     () =>
       [
-        { name: "True", value: trueCount, fill: "var(--chart-3)" },
+        { name: "True", value: trueCount, fill: ASSET_PURPLE.chart3 },
         { name: "False", value: falseCount, fill: "var(--muted-foreground)" },
-        { name: "Unset", value: unknownCount, fill: "var(--chart-4)" },
+        { name: "Unset", value: unknownCount, fill: ASSET_PURPLE.chart4 },
       ].filter((item) => item.value > 0),
     [trueCount, falseCount, unknownCount],
   )
@@ -1481,7 +1482,7 @@ function HostTagsCard({ row }: { row: AssetRow }) {
         <div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Primary tag</p>
           {tagName ? (
-            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-chart-3">
+            <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary">
               {tagName}
             </Badge>
           ) : (
@@ -1518,7 +1519,7 @@ function HostTagsCard({ row }: { row: AssetRow }) {
                         "h-5 text-[10px]",
                         tag.value === false
                           ? "border-border/70 text-muted-foreground"
-                          : "border-primary/40 bg-primary/10 text-chart-3",
+                          : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
                       )}
                     >
                       {tag.value === false ? "false" : tag.value === true ? "true" : "—"}
@@ -1586,7 +1587,7 @@ function HostWebActivityCard({ row }: { row: AssetRow }) {
           variant="outline"
           className={cn(
             "h-5 text-[10px]",
-            isWebHosting ? "border-primary/40 bg-primary/10 text-chart-3" : "border-border/70 text-muted-foreground",
+            isWebHosting ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-border/70 text-muted-foreground",
           )}
         >
           {isWebHosting ? "Hosting" : "Inactive"}
@@ -1703,7 +1704,7 @@ function HostOverviewPanel({
           value={techCount}
           hint="Fingerprinted stack"
           icon={Cpu}
-          accentClass="text-chart-3"
+          accentClass="text-primary"
         />
         <HostMetricTile
           label="DNS Records"

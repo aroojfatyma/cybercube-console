@@ -41,16 +41,17 @@ import {
   type HostSwitchFilterDef,
 } from "@/components/cubesight/assets/hosts-layout"
 import type { useRouter } from "next/navigation"
+import { riskBadgeClass, scoreBarClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 
 export const SOCIAL_CARD_CLASS = ASSET_CARD_CLASS
 export type SocialSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -146,36 +147,6 @@ export function getSocialExecutives(row: AssetRow): string[] {
     .filter(Boolean)
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized === "online" || normalized === "active") {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  if (normalized === "offline" || normalized === "inactive") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
-function verificationBadgeClass(verification: string) {
-  if (verification === "Verified") {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function impersonationBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
 export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
   const insights = useMemo(() => {
     let verifiedCount = 0
@@ -235,11 +206,11 @@ export function SocialPostureInsights({ rows }: { rows: AssetRow[] }) {
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Verified</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-3">{insights.verifiedCount}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">{insights.verifiedCount}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">High risk</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.highRiskCount}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.highRiskCount}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Platforms</p>
@@ -673,7 +644,7 @@ export function SocialSummaryCard({
               {verification && (
                 <Badge
                   variant="outline"
-                  className={cn("h-5 gap-1 px-2 text-[10px] font-medium", verificationBadgeClass(verification))}
+                  className={cn("h-5 gap-1 px-2 text-[10px] font-medium", statusBadgeClass(verification))}
                 >
                   {verification === "Verified" ? <BadgeCheck className="h-2.5 w-2.5" /> : null}
                   {verification}
@@ -682,7 +653,7 @@ export function SocialSummaryCard({
               {impersonationRisk && (
                 <Badge
                   variant="outline"
-                  className={cn("h-5 gap-1 px-2 text-[10px] font-medium", impersonationBadgeClass(impersonationRisk))}
+                  className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(impersonationRisk))}
                 >
                   <ShieldAlert className="h-2.5 w-2.5" />
                   {impersonationRisk}
@@ -781,7 +752,7 @@ export function SocialHeroCard({
                 {verification && (
                   <Badge
                     variant="outline"
-                    className={cn("h-5 gap-1 px-2 text-[10px] font-medium", verificationBadgeClass(verification))}
+                    className={cn("h-5 gap-1 px-2 text-[10px] font-medium", statusBadgeClass(verification))}
                   >
                     {verification === "Verified" ? <BadgeCheck className="h-2.5 w-2.5" /> : null}
                     {verification}
@@ -790,7 +761,7 @@ export function SocialHeroCard({
                 {impersonationRisk && (
                   <Badge
                     variant="outline"
-                    className={cn("h-5 gap-1 px-2 text-[10px] font-medium", impersonationBadgeClass(impersonationRisk))}
+                    className={cn("h-5 gap-1 px-2 text-[10px] font-medium", riskBadgeClass(impersonationRisk))}
                   >
                     <ShieldAlert className="h-2.5 w-2.5" />
                     {impersonationRisk} Risk

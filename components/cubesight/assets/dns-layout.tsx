@@ -38,16 +38,17 @@ import {
   type HostSwitchFilterDef,
 } from "@/components/cubesight/assets/hosts-layout"
 import type { useRouter } from "next/navigation"
+import { riskBadgeClass, scoreBarClass, scoreToneClass, statusBadgeClass } from "@/lib/asset-theme"
 
 export const DNS_CARD_CLASS = ASSET_CARD_CLASS
 export type DnsSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -174,23 +175,6 @@ export function looksLikeHostname(value: string): boolean {
   return /^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(
     trimmed,
   )
-}
-
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized === "online" || normalized === "active") {
-    return "border-primary/40 bg-primary/10 text-chart-3"
-  }
-  if (normalized === "offline" || normalized === "inactive") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-primary/40 bg-primary/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
 }
 
 export function DnsPostureInsights({ rows }: { rows: AssetRow[] }) {

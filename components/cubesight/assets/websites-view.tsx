@@ -57,11 +57,11 @@ type AssetTypeId =
   | "social"
 
 const WEBSITE_COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
 ]
 
 const WEBSITE_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
@@ -352,7 +352,7 @@ function WebsiteOverviewPanel({
           value={https || "—"}
           hint={str(row.status) || "Status unknown"}
           icon={https === "Yes" ? Lock : Unlock}
-          accentClass={https === "Yes" ? "text-chart-3" : "text-chart-4"}
+          accentClass={https === "Yes" ? "text-primary" : "text-chart-4"}
           onClick={() => onOpenTab("headers")}
         />
         <MetricTile
@@ -485,7 +485,7 @@ function WebsiteHeadersPanel({ row }: { row: AssetRow }) {
                   ) : null}
                 </div>
                 {header.present ? (
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                 ) : (
                   <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 )}
@@ -525,7 +525,7 @@ function WebsiteHeadersPanel({ row }: { row: AssetRow }) {
               className="flex items-start gap-2.5 rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5"
             >
               {check.ok ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-chart-3" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               ) : (
                 <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
               )}

@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { riskBadgeClass, statusBadgeClass } from "@/lib/asset-theme"
 import { cn } from "@/lib/utils"
 import {
   ASSET_CARD_CLASS,
@@ -47,11 +48,11 @@ export const WEBSITE_CARD_CLASS = ASSET_CARD_CLASS
 export type WebsiteSwitchFilterDef = HostSwitchFilterDef
 
 const CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
   "bg-primary",
 ]
 
@@ -215,33 +216,14 @@ export function getWebsiteHeaderScore(row: AssetRow): { present: number; total: 
   return { present, total: headers.length }
 }
 
-function statusBadgeClass(status: string) {
-  const normalized = status.toLowerCase()
-  if (normalized === "online" || normalized === "active") {
-    return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  }
-  if (normalized === "offline" || normalized === "inactive") {
-    return "border-destructive/40 bg-destructive/10 text-destructive"
-  }
-  return "border-border/70 bg-muted/30 text-muted-foreground"
-}
-
-function riskBadgeClass(risk: string) {
-  if (risk === "High") return "border-destructive/40 bg-destructive/10 text-destructive"
-  if (risk === "Medium") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  return "border-primary/40 bg-primary/10 text-primary"
-}
-
 function httpsBadgeClass(https: string) {
-  if (https === "Yes") return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  if (https === "No") return "border-destructive/40 bg-destructive/10 text-destructive"
+  if (https === "Yes") return statusBadgeClass("valid")
+  if (https === "No") return statusBadgeClass("no")
   return "border-border/70 bg-muted/30 text-muted-foreground"
 }
 
 function exposureBadgeClass(exposure: string) {
-  if (exposure === "Public") return "border-chart-4/40 bg-chart-4/10 text-chart-4"
-  if (exposure === "Restricted") return "border-chart-3/40 bg-chart-3/10 text-chart-3"
-  return "border-border/70 bg-muted/30 text-muted-foreground"
+  return statusBadgeClass(exposure)
 }
 
 export function WebsitesPostureInsights({ rows }: { rows: AssetRow[] }) {
@@ -302,19 +284,19 @@ export function WebsitesPostureInsights({ rows }: { rows: AssetRow[] }) {
       <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 sm:p-5">
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">HTTPS</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-3">{insights.httpsYes}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">{insights.httpsYes}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">No HTTPS</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-destructive">{insights.httpsNo}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-rose-400">{insights.httpsNo}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Public</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-4">{insights.publicExposure}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-amber-300">{insights.publicExposure}</p>
         </div>
         <div className={cn(ASSET_FACT_TILE_CLASS, "p-3")}>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Online</p>
-          <p className="mt-1 text-2xl font-bold tabular-nums text-chart-2">{insights.online}</p>
+          <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-400">{insights.online}</p>
         </div>
       </div>
       {(insights.topHosting.length > 0 || insights.topTech.length > 0) && (

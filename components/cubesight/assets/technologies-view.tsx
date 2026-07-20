@@ -56,11 +56,11 @@ type AssetTypeId =
   | "social"
 
 const TECH_COMPARISON_CHIP_COLORS = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-2",
-  "bg-chart-5",
-  "bg-chart-4",
+  "bg-[#7c5bc8]",
+  "bg-primary",
+  "bg-[#8c70d2]",
+  "bg-[#362766]",
+  "bg-[#a78bfa]",
 ]
 
 const TECH_COMPARISON_FIELDS: { key: string; label: string; mono?: boolean }[] = [
