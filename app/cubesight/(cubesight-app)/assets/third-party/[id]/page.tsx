@@ -5,7 +5,6 @@ import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { ArrowLeft } from "lucide-react"
 import type { AssetRow } from "@/app/cubesight/(cubesight-app)/assets/page"
-import { NavSidebar } from "@/components/nav-sidebar"
 import { TopHeader } from "@/components/top-header"
 import { ThirdPartyDetailView } from "@/components/cubesight/assets/third-party-view"
 import { Button } from "@/components/ui/button"
@@ -90,8 +89,7 @@ export default function ThirdPartyWebsiteDetailPage() {
 
   return (
     <div className="flex min-h-screen">
-      <NavSidebar />
-      <div className="w-full flex-1 md:ml-64">
+      <div className="w-full min-w-0 flex-1">
         <TopHeader />
         <main className="p-4 sm:p-6">
           <Link href="/cubesight/assets?tab=thirdPartyWebsites">
