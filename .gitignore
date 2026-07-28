@@ -79,3 +79,7 @@ docs-internal/
 
 # Local-only DB migrations (never push)
 lib/db/local-migrations/
+
+.env
+.env.*
+!.env.example
