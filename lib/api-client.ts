@@ -937,6 +937,57 @@ class ApiClient {
     return this.get(`/cs-asset-enrichment/domains/enrich/job/${jobId}`)
   }
 
+  /** Latest completed (fallback: any latest) enrichment job assets for an organization. */
+  async getLatestOrganizationEnrichmentAssets(
+    organizationId: string | number,
+  ): Promise<ApiResponse<any>> {
+    return this.get(
+      `/cs-asset-enrichment/organizations/${organizationId}/enrich/latest/assets`,
+      undefined,
+      true,
+    )
+  }
+
+  /** Latest enrichment job status + audit trail for an organization. */
+  async getLatestOrganizationEnrichmentAuditLogs(
+    organizationId: string | number,
+  ): Promise<ApiResponse<any>> {
+    return this.get(
+      `/cs-asset-enrichment/organizations/${organizationId}/enrich/latest/audit-logs`,
+      undefined,
+      true,
+    )
+  }
+
+  /** Organization enrichment scan audit trail (internal: view_audit_logs). */
+  async getOrganizationScanAuditLogs(
+    organizationId: string | number,
+  ): Promise<ApiResponse<any>> {
+    return this.get(
+      `/cs-asset-enrichment/organizations/${organizationId}/scan-audit-logs`,
+      undefined,
+      true,
+    )
+  }
+
+  async enrichDomainCertificates(
+    domain: string,
+    orgId?: string,
+  ): Promise<ApiResponse<{ message: string; domain: string; jobId: string; organizationId?: number | null }>> {
+    const queryParams = new URLSearchParams()
+    queryParams.append('domain', domain)
+    if (orgId) {
+      queryParams.append('organization_id', orgId)
+    }
+    return this.get(`/cs-asset-enrichment/certificates/enrich?${queryParams.toString()}`, undefined, true)
+  }
+
+  async enrichOrganizationCertificates(
+    organizationId: string | number,
+  ): Promise<ApiResponse<{ message: string; organizationId: number; jobId: string }>> {
+    return this.post(`/cs-asset-enrichment/certificates/enrich/organization/${organizationId}`, {})
+  }
+
   /** @deprecated Prefer enrichDomainAssets — now routes to cs-asset-enrichment */
   async scanDomain(domain: string, orgId?: string): Promise<ApiResponse<{ message: string; domain: string; jobId: string }>> {
     return this.enrichDomainAssets(domain, orgId)

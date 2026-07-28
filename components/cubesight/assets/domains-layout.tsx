@@ -11,10 +11,12 @@ import {
   Edit,
   GitCompare,
   Globe,
+  Loader2,
   Monitor,
   MoreHorizontal,
   PanelRightOpen,
   Plus,
+  Scan,
   Search,
   Shield,
   Tag,
@@ -394,6 +396,9 @@ export function DomainHeroCard({
   onDeleteClick,
   onRequestRemovalClick,
   onViewComparison,
+  onEnrichDomain,
+  isEnriching,
+  enrichingDomainName,
   router,
   rowOrganizationId,
 }: {
@@ -404,6 +409,9 @@ export function DomainHeroCard({
   onDeleteClick?: (assetId: string, assetName: string) => void
   onRequestRemovalClick?: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onViewComparison?: () => void
+  onEnrichDomain?: (domainName: string, rowOrganizationId?: number) => void
+  isEnriching?: boolean
+  enrichingDomainName?: string | null
   router?: ReturnType<typeof useRouter>
   rowOrganizationId?: number
 }) {
@@ -527,6 +535,22 @@ export function DomainHeroCard({
             >
               <BarChart3 className="h-3.5 w-3.5 text-muted-foreground" />
               View comparison
+            </Button>
+          )}
+          {onEnrichDomain && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-2 border-border/70 bg-muted px-3 text-xs text-foreground hover:bg-muted/80"
+              disabled={Boolean(isEnriching)}
+              onClick={() => onEnrichDomain(row.name, rowOrganizationId)}
+            >
+              {isEnriching && enrichingDomainName === row.name ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+              ) : (
+                <Scan className="h-3.5 w-3.5 text-muted-foreground" />
+              )}
+              {isEnriching && enrichingDomainName === row.name ? "Enriching…" : "Enrich domain"}
             </Button>
           )}
           {(canEdit || canDelete || canRequestRemoval) && router && (

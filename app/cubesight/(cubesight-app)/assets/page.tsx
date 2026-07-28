@@ -31,6 +31,12 @@ import { toast } from "sonner"
 import { transformAssets } from "@/lib/asset-transform"
 import { formatAssetRequestError, resolveOrganizationOrgId } from "@/lib/asset-utils"
 import { apiClient } from "@/lib/api-client"
+import {
+  countEnrichmentAssets,
+  fetchLatestOrganizationEnrichmentAssetsUncached,
+  formatEnrichmentCountsSummary,
+  pollAssetEnrichmentJob,
+} from "@/lib/cs-asset-enrichment"
 import { extractArrayData } from "@/lib/api-utils"
 import { DeleteConfirmationModal } from "@/components/shared/delete-confirmation-modal"
 import { AssetMetricSidebar } from "@/components/cubesight/assets/asset-metric-sidebar"
@@ -94,12 +100,14 @@ import {
   Plus,
   Radar,
   Search,
+  Scan,
   Sparkles,
   ShieldAlert,
   ShieldCheck,
   Cpu,
   Trash2,
   X,
+  Loader2,
 } from "lucide-react"
 
 type AssetTypeId =
@@ -1077,6 +1085,8 @@ export default function AssetsPage() {
   const [requestAdditionDomain, setRequestAdditionDomain] = useState("")
   const [requestAdditionOrgId, setRequestAdditionOrgId] = useState("")
   const [requestAdditionSubmitting, setRequestAdditionSubmitting] = useState(false)
+  const [isEnrichingAssets, setIsEnrichingAssets] = useState(false)
+  const [enrichingDomainName, setEnrichingDomainName] = useState<string | null>(null)
   const [requestAdditionError, setRequestAdditionError] = useState<string | null>(null)
 
   const [requestRemovalOpen, setRequestRemovalOpen] = useState(false)
@@ -1740,6 +1750,176 @@ export default function AssetsPage() {
     setAssetToDelete(null)
     setDeleteError(null)
   }, [])
+
+  const resolveEnrichmentOrganizationId = useCallback((): string | number | null => {
+    if (orgIdsForFiltering && orgIdsForFiltering.length === 1) {
+      return orgIdsForFiltering[0]
+    }
+    if (selectedOrganization?.id != null) return selectedOrganization.id
+    if (selectedOrganizationId != null) return selectedOrganizationId
+    if (orgIdsForFiltering && orgIdsForFiltering.length > 0) {
+      return orgIdsForFiltering[0]
+    }
+    return null
+  }, [orgIdsForFiltering, selectedOrganization, selectedOrganizationId])
+
+  const refreshInventoryAfterEnrichment = useCallback(async () => {
+    await Promise.allSettled([
+      refetchAssets(),
+      refreshCurrentAssetPage(true),
+      domainsRes.refetch(),
+      hostsRes.refetch(),
+      ipsRes.refetch(),
+      portsServicesRes.refetch(),
+      certificatesRes.refetch(),
+      webAssetsRes.refetch(),
+      technologiesRes.refetch(),
+      dnsRes.refetch(),
+      socialRes.refetch(),
+    ])
+  }, [
+    refetchAssets,
+    refreshCurrentAssetPage,
+    domainsRes,
+    hostsRes,
+    ipsRes,
+    portsServicesRes,
+    certificatesRes,
+    webAssetsRes,
+    technologiesRes,
+    dnsRes,
+    socialRes,
+  ])
+
+  const handleEnrichOrganizationAssets = useCallback(async () => {
+    const organizationId = resolveEnrichmentOrganizationId()
+    if (organizationId == null) {
+      toast.error("Select an organization before running asset enrichment.")
+      return
+    }
+    if (orgIdsForFiltering && orgIdsForFiltering.length > 1) {
+      toast.info(
+        `Multiple organizations are selected. Enriching organization ${organizationId} only.`,
+      )
+    }
+
+    setIsEnrichingAssets(true)
+    try {
+      const orgScanResponse = await apiClient.enrichOrganizationAssets(organizationId)
+      if (orgScanResponse.error) {
+        toast.error(
+          orgScanResponse.error ||
+            orgScanResponse.message ||
+            "Failed to start asset enrichment",
+        )
+        return
+      }
+
+      const jobId =
+        orgScanResponse.data?.jobId ||
+        (orgScanResponse.data as { job_id?: string } | undefined)?.job_id ||
+        null
+      toast.success(
+        orgScanResponse.data?.message ||
+          orgScanResponse.message ||
+          (jobId
+            ? `Asset enrichment started. Job ID: ${jobId}`
+            : "Asset enrichment started."),
+      )
+      if (!jobId) return
+
+      const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId, {
+        onStatus: (normalizedStatus) => {
+          if (normalizedStatus === "running") {
+            toast.info("Asset enrichment is running...")
+          }
+        },
+      })
+
+      if (status === "completed" || status === "success") {
+        let counts = countEnrichmentAssets(data)
+        try {
+          const latest = await fetchLatestOrganizationEnrichmentAssetsUncached(organizationId)
+          counts = countEnrichmentAssets(latest)
+        } catch {
+          // fall back to job payload counts
+        }
+        await refreshInventoryAfterEnrichment()
+        toast.success(`Asset enrichment completed. ${formatEnrichmentCountsSummary(counts)}.`)
+      } else if (status === "failed" || status === "error") {
+        toast.error(data?.job?.error || data?.message || "Asset enrichment failed")
+      } else if (timedOut) {
+        toast.warning(
+          `Asset enrichment job ${jobId} is still running after 10 minutes. Refresh assets later.`,
+        )
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to start asset enrichment")
+    } finally {
+      setIsEnrichingAssets(false)
+    }
+  }, [
+    resolveEnrichmentOrganizationId,
+    orgIdsForFiltering,
+    refreshInventoryAfterEnrichment,
+  ])
+
+  const handleEnrichDomain = useCallback(
+    async (domainName: string, rowOrganizationId?: number) => {
+      const domain = domainName.trim()
+      if (!domain) return
+
+      const organizationId =
+        rowOrganizationId ??
+        resolveEnrichmentOrganizationId()
+
+      setEnrichingDomainName(domain)
+      setIsEnrichingAssets(true)
+      try {
+        const orgIdString =
+          organizationId != null ? String(organizationId) : undefined
+        const scanResponse = await apiClient.enrichDomainAssets(domain, orgIdString)
+        if (scanResponse.error) {
+          toast.error(scanResponse.error || "Failed to start domain enrichment")
+          return
+        }
+
+        const jobId = scanResponse.data?.jobId
+        toast.info(
+          scanResponse.data?.message ||
+            `Asset enrichment for "${domain}" has started.`,
+        )
+        if (!jobId) return
+
+        const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId, {
+          onStatus: (normalizedStatus) => {
+            if (normalizedStatus === "running") {
+              toast.info(`Asset enrichment for "${domain}" is running...`)
+            }
+          },
+        })
+
+        if (status === "completed" || status === "success") {
+          await refreshInventoryAfterEnrichment()
+          toast.success(`Asset enrichment for "${domain}" completed successfully.`)
+        } else if (status === "failed" || status === "error") {
+          toast.error(
+            data?.job?.error || data?.message || `Enrichment failed for ${domain}`,
+          )
+        } else if (timedOut) {
+          toast.warning(
+            `Enrichment for ${domain} is still pending after 10 minutes.`,
+          )
+        }
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : `Failed to enrich ${domain}`)
+      } finally {
+        setEnrichingDomainName(null)
+        setIsEnrichingAssets(false)
+      }
+    },
+    [resolveEnrichmentOrganizationId, refreshInventoryAfterEnrichment],
+  )
 
   const orgIdForRequest = selectedOrgIds && selectedOrgIds.length > 0 ? selectedOrgIds[0] : undefined
   const handleRequestAdditionOpen = useCallback(() => {
@@ -3022,13 +3202,45 @@ export default function AssetsPage() {
             )}
 
             {activeType === "domains" && !pageLoading && !isSwitching && !apiLoading && !apiError && paginatedRows.length > 0 && (
-              <div className="min-w-0 flex-1 basis-0">
+              <div className="min-w-0 flex-1 basis-0 space-y-4">
+                {canAddAsset && (
+                  <div className={cn(ASSET_PANEL_CLASS, "flex flex-wrap items-center justify-between gap-3 px-4 py-3")}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-foreground">Asset enrichment</p>
+                      <p className="text-xs text-muted-foreground">
+                        Run WHOIS, DNS, hostname, IP, open port, certificate, and website enrichment for the selected organization.
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 gap-2"
+                      disabled={isEnrichingAssets}
+                      onClick={() => void handleEnrichOrganizationAssets()}
+                    >
+                      {isEnrichingAssets && !enrichingDomainName ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Enriching…
+                        </>
+                      ) : (
+                        <>
+                          <Scan className="h-4 w-4" />
+                          Enrich Assets
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                )}
                 <DomainsViewProvider
                   rows={paginatedRows}
                   allRows={filteredRows}
                   onDeleteClick={handleDeleteClick}
                   onRequestRemovalClick={handleRequestRemovalClick}
                   onQuickFilterNavigate={handleQuickFilterNavigate}
+                  onEnrichDomain={canAddAsset ? handleEnrichDomain : undefined}
+                  isEnriching={isEnrichingAssets}
+                  enrichingDomainName={enrichingDomainName}
                   canEdit={canEditAsset}
                   canDelete={canRemoveAsset}
                   canRequestRemoval={canRequestAssetRemoval}

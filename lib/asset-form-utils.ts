@@ -65,6 +65,7 @@ const ARRAY_FIELD_MAP: Record<AssetType, string[]> = {
   domains: ["nameservers", "associated_ips", "tags"],
   hosts: ["discovery_source", "tags"],
   ips: ["technologies", "tags"],
+  portsServices: ["tags"],
   certificates: ["san_dns", "associated_domains", "associated_hostnames", "tags"],
   webAssets: ["tags"],
   thirdPartyWebsites: ["tags"],

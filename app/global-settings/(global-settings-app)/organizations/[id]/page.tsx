@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
-import { ChevronDown, Loader2, Scan } from "lucide-react"
+import { AlertCircle, CheckCircle2, ChevronDown, CircleDashed, Clock3, Loader2, PlayCircle, RefreshCw, Scan, ScrollText, SkipForward, XCircle } from "lucide-react"
 import { OrganizationAvatar } from "@/components/organization/organization-avatar"
 import { OrganizationCountryBadge } from "@/components/organization/organization-country-badge"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -26,9 +26,8 @@ import { clearDashboardCache } from "@/store/slices/dashboardSlice"
 import { clearCacheByPattern } from "@/store/slices/apiCacheSlice"
 import { apiClient } from "@/lib/api-client"
 import {
-  countEnrichmentAssets,
   pollAssetEnrichmentJob,
-  type AssetEnrichmentAssetCounts,
+  type AssetEnrichmentAuditLog,
 } from "@/lib/cs-asset-enrichment"
 import {
   domainManagementRowsFromOrganization,
@@ -86,7 +85,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const urlParams = useParams()
-  const { canEditOrganization, canManageEasmInitialScan, isClient: isClientUser } = usePermissions()
+  const { canEditOrganization, canManageEasmInitialScan, canSeeAuditLogs, isClient: isClientUser } = usePermissions()
   const { canSeeOrganizations, isLoading: settingsRbacLoading } = useSettingsRbac()
   const canConfigureInitialScan = canManageEasmInitialScan
   const { profile, isLoading: profileLoading } = useCurrentUserProfile()
@@ -113,7 +112,27 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const [isFindingsScanning, setIsFindingsScanning] = useState(false)
   const [isIpCveScanning, setIsIpCveScanning] = useState(false)
   const [isPortIssuesScanning, setIsPortIssuesScanning] = useState(false)
-  const [scanAssetCounts, setScanAssetCounts] = useState<AssetEnrichmentAssetCounts | null>(null)
+  const [enrichmentScanAudits, setEnrichmentScanAudits] = useState<
+    Array<{
+      jobId: string
+      assetType?: string
+      target?: string
+      status?: string
+      triggeredAt?: string
+      completedAt?: string | null
+      error?: string | null
+      auditTrail: Array<{
+        step?: string
+        status?: string
+        domain?: string | null
+        hostname?: string | null
+        message?: string | null
+        recordedAt?: string
+      }>
+    }>
+  >([])
+  const [isLoadingEnrichmentAudits, setIsLoadingEnrichmentAudits] = useState(false)
+  const [enrichmentAuditsError, setEnrichmentAuditsError] = useState<string | null>(null)
   const [domainToRemove, setDomainToRemove] = useState<{ id: number; name: string } | null>(null)
   const [isRemovingDomain, setIsRemovingDomain] = useState(false)
   const [assignedSubscriptions, setAssignedSubscriptions] = useState<Array<{ id: number; subscriptionName?: string; name?: string; status?: string }>>([])
@@ -248,6 +267,101 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
     }
   }, [organization, syncDomainsFromOrganization])
 
+  const loadEnrichmentAuditLogs = useCallback(async (organizationId: string) => {
+    const byNewest = (a?: string | null, b?: string | null) => {
+      const aTime = a ? new Date(a).getTime() : 0
+      const bTime = b ? new Date(b).getTime() : 0
+      return bTime - aTime
+    }
+
+    setIsLoadingEnrichmentAudits(true)
+    setEnrichmentAuditsError(null)
+    try {
+      const response = await apiClient.getOrganizationScanAuditLogs(organizationId)
+      if (response.error) {
+        // Fallback for users who can view latest job audit but not full scan audit trail
+        const latest = await apiClient.getLatestOrganizationEnrichmentAuditLogs(organizationId)
+        if (latest.error) {
+          throw new Error(response.error || latest.error)
+        }
+        const job = latest.data?.job
+        const logs = Array.isArray(latest.data?.auditLogs) ? latest.data.auditLogs : []
+        setEnrichmentScanAudits(
+          job
+            ? [
+                {
+                  jobId: String(job.jobId ?? ""),
+                  assetType: job.asset_type,
+                  target: job.target,
+                  status: job.status,
+                  triggeredAt: job.createdAt,
+                  completedAt: job.completedAt,
+                  error: job.error,
+                  auditTrail: logs
+                    .map((log: AssetEnrichmentAuditLog) => ({
+                      step: log.step,
+                      status: log.status,
+                      domain: log.domain,
+                      hostname: log.hostname,
+                      message: log.message,
+                      recordedAt: log.createdAt ?? log.recordedAt,
+                    }))
+                    .sort((a, b) => byNewest(a.recordedAt, b.recordedAt)),
+                },
+              ]
+            : [],
+        )
+        return
+      }
+
+      const scans = Array.isArray(response.data?.scans) ? response.data.scans : []
+      const latestScan = scans
+        .map((scan: {
+          jobId?: string
+          assetType?: string
+          target?: string
+          status?: string
+          triggeredAt?: string
+          completedAt?: string | null
+          error?: string | null
+          auditTrail?: Array<{
+            step?: string
+            status?: string
+            domain?: string | null
+            hostname?: string | null
+            message?: string | null
+            recordedAt?: string
+          }>
+        }) => ({
+          jobId: String(scan.jobId ?? ""),
+          assetType: scan.assetType,
+          target: scan.target,
+          status: scan.status,
+          triggeredAt: scan.triggeredAt,
+          completedAt: scan.completedAt,
+          error: scan.error,
+          auditTrail: (Array.isArray(scan.auditTrail) ? scan.auditTrail : [])
+            .slice()
+            .sort((a, b) => byNewest(a.recordedAt, b.recordedAt)),
+        }))
+        .sort((a, b) => byNewest(a.triggeredAt, b.triggeredAt))[0]
+
+      setEnrichmentScanAudits(latestScan ? [latestScan] : [])
+    } catch (err: unknown) {
+      setEnrichmentScanAudits([])
+      setEnrichmentAuditsError(
+        err instanceof Error ? err.message : "Failed to load enrichment audit logs",
+      )
+    } finally {
+      setIsLoadingEnrichmentAudits(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab !== "audit" || !resolvedParams?.id || !canSeeAuditLogs) return
+    void loadEnrichmentAuditLogs(resolvedParams.id)
+  }, [activeTab, resolvedParams?.id, canSeeAuditLogs, loadEnrichmentAuditLogs])
+
   const handleAddDomains = async () => {
     if (!resolvedParams?.id || !newDomains.trim()) {
       toast.error('Please enter at least one domain')
@@ -381,6 +495,100 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
   const countries = getOrgCountries(organization)
   const industries = getOrgIndustries(organization)
   const subRegions = getOrgSubRegions(organization)
+
+  const formatEnrichmentScanTarget = (target?: string | null) => {
+    if (!target?.trim()) return "Enrichment job"
+    const trimmed = target.trim()
+    // Backend stores org-batch jobs as `org:<id>` or `org:<id>:certificates`
+    const orgTargetMatch = trimmed.match(/^org:([^:]+)(?::(.+))?$/i)
+    if (orgTargetMatch) {
+      const suffix = orgTargetMatch[2]?.trim()
+      if (suffix) {
+        return `${orgName} (${suffix.replace(/[_-]+/g, " ")})`
+      }
+      return orgName
+    }
+    return trimmed
+  }
+
+  const formatEnrichmentStepLabel = (step?: string | null) => {
+    if (!step?.trim()) return "—"
+    return step
+      .split(/[_-]+/)
+      .filter(Boolean)
+      .map((part) => {
+        const upper = part.toUpperCase()
+        if (["DNS", "IP", "PTR", "TLS", "WAF", "WHOIS"].includes(upper)) return upper
+        return part.charAt(0).toUpperCase() + part.slice(1)
+      })
+      .join(" ")
+  }
+
+  const enrichmentAuditStatusTone = (status?: string | null) => {
+    const normalized = String(status || "").toLowerCase()
+    if (normalized === "completed" || normalized === "success") {
+      return { icon: CheckCircle2 }
+    }
+    if (normalized === "failed" || normalized === "error") {
+      return { icon: XCircle }
+    }
+    if (normalized === "skipped") {
+      return { icon: SkipForward }
+    }
+    if (normalized === "started" || normalized === "running" || normalized === "pending" || normalized === "in_progress") {
+      return { icon: PlayCircle }
+    }
+    return { icon: CircleDashed }
+  }
+
+  const countEnrichmentAuditStatuses = (
+    trail: Array<{ status?: string | null }>,
+  ): {
+    started: number
+    completed: number
+    failed: number
+    skipped: number
+    running: number
+    other: number
+    total: number
+  } => {
+    const counts = {
+      started: 0,
+      completed: 0,
+      failed: 0,
+      skipped: 0,
+      running: 0,
+      other: 0,
+      total: trail.length,
+    }
+    for (const entry of trail) {
+      const status = String(entry.status || "").toLowerCase()
+      if (status === "started") counts.started += 1
+      else if (status === "completed" || status === "success") counts.completed += 1
+      else if (status === "failed" || status === "error") counts.failed += 1
+      else if (status === "skipped") counts.skipped += 1
+      else if (status === "running" || status === "in_progress" || status === "pending") counts.running += 1
+      else if (status) counts.other += 1
+    }
+    return counts
+  }
+
+  const enrichmentAuditStatusTotals = enrichmentScanAudits.reduce(
+    (acc, scan) => {
+      const counts = countEnrichmentAuditStatuses(scan.auditTrail)
+      acc.started += counts.started
+      acc.completed += counts.completed
+      acc.failed += counts.failed
+      acc.skipped += counts.skipped
+      acc.running += counts.running
+      acc.other += counts.other
+      acc.total += counts.total
+      return acc
+    },
+    { started: 0, completed: 0, failed: 0, skipped: 0, running: 0, other: 0, total: 0 },
+  )
+
+  const latestEnrichmentScan = enrichmentScanAudits[0] ?? null
 
   return (
     <SettingsAccessGuard allowed={canSeeOrganizations} isLoading={settingsRbacLoading}>
@@ -602,11 +810,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                   <p className="text-sm text-muted-foreground capitalize">{scanFrequency}</p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  Runs asset enrichment for this organization (domains, DNS, hostnames, IPs, certificates, websites, technologies, social media, mobile apps).
+                  Runs asset enrichment for this organization (domains, DNS, hostnames, IPs, open ports, certificates, websites, technologies, social media, mobile apps).
                 </p>
               </div>
               {canConfigureInitialScan && (
-              <div className="pt-4 space-y-4">
+              <div className="pt-4">
                 <Button
                   onClick={async () => {
                     if (!resolvedParams?.id) {
@@ -621,7 +829,7 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     }
 
                     setIsScanning(true)
-                    setScanAssetCounts(null)
+                    let scanToastId: string | number | undefined
                     try {
                       const orgScanResponse = await apiClient.enrichOrganizationAssets(resolvedParams.id)
 
@@ -638,39 +846,35 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                         orgScanResponse.data?.jobId ||
                         (orgScanResponse.data as { job_id?: string } | undefined)?.job_id ||
                         null
-                      const startMessage =
-                        orgScanResponse.data?.message ||
-                        orgScanResponse.message ||
-                        null
-
-                      if (startMessage) {
-                        toast.success(startMessage)
-                      } else if (jobId) {
-                        toast.success(`Asset enrichment started. Job ID: ${jobId}`)
-                      }
 
                       if (!jobId) {
                         toast.warning('Enrichment started but no job ID was returned for polling.')
                         return
                       }
 
-                      const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId, {
-                        onStatus: (normalizedStatus) => {
-                          if (normalizedStatus === 'running') {
-                            toast.info('Asset enrichment is running...')
-                          }
-                        },
+                      scanToastId = toast.loading('Asset enrichment running…', {
+                        duration: Number.POSITIVE_INFINITY,
+                        description: (
+                          <div className="mt-2 w-full">
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                              <div
+                                className="h-full rounded-full bg-primary"
+                                style={{
+                                  width: '40%',
+                                  animation: 'scan-running-bar 1.5s ease-in-out infinite',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        ),
                       })
 
-                      if (data) {
-                        setScanAssetCounts(countEnrichmentAssets(data))
-                      }
+                      const { status, data, timedOut } = await pollAssetEnrichmentJob(jobId)
+
+                      if (scanToastId != null) toast.dismiss(scanToastId)
 
                       if (status === 'completed' || status === 'success') {
-                        const counts = countEnrichmentAssets(data)
-                        toast.success(
-                          `Asset enrichment completed. Hostnames: ${counts.hostnames}, IPs: ${counts.ips}, Certificates: ${counts.certificates}, Websites: ${counts.websites}.`,
-                        )
+                        toast.success('Asset enrichment completed.')
                       } else if (status === 'failed' || status === 'error') {
                         toast.error(
                           data?.job?.error ||
@@ -679,10 +883,11 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                         )
                       } else if (timedOut) {
                         toast.warning(
-                          `Asset enrichment job ${jobId} is still running after 10 minutes. You can check status later.`,
+                          'Asset enrichment is still running after 10 minutes. Check Audit Log later for status.',
                         )
                       }
                     } catch (err: any) {
+                      if (scanToastId != null) toast.dismiss(scanToastId)
                       toast.error(err.message || 'Failed to start asset enrichment')
                     } finally {
                       setIsScanning(false)
@@ -703,21 +908,6 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
                     </>
                   )}
                 </Button>
-                {scanAssetCounts && (
-                  <div className="rounded-md border p-3 text-sm text-muted-foreground">
-                    <p className="font-medium text-foreground mb-2">Last enrichment results</p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      <span>Hostnames: {scanAssetCounts.hostnames}</span>
-                      <span>IPs: {scanAssetCounts.ips}</span>
-                      <span>Certificates: {scanAssetCounts.certificates}</span>
-                      <span>Websites: {scanAssetCounts.websites}</span>
-                      <span>Technologies: {scanAssetCounts.technologies}</span>
-                      <span>DNS records: {scanAssetCounts.dnsRecords}</span>
-                      <span>Social profiles: {scanAssetCounts.socialMediaProfiles}</span>
-                      <span>Mobile apps: {scanAssetCounts.mobileApps}</span>
-                    </div>
-                  </div>
-                )}
               </div>
               )}
             </CardContent>
@@ -1232,29 +1422,233 @@ export default function OrganizationDetailPage({ params }: { params: Promise<{ i
 
         <TabsContent value="audit" className="mt-4 space-y-4">
           <Card>
-            <CardHeader>
-              <CardTitle>Audit Log</CardTitle>
+            <CardHeader className="space-y-1">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <ScrollText className="h-5 w-5 text-muted-foreground" />
+                    Asset Enrichment Audit Log
+                  </CardTitle>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Latest enrichment job status and step-by-step trail for this organization.
+                  </p>
+                </div>
+                {canSeeAuditLogs && resolvedParams?.id && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="bg-transparent"
+                    disabled={isLoadingEnrichmentAudits}
+                    onClick={() => void loadEnrichmentAuditLogs(resolvedParams.id)}
+                  >
+                    {isLoadingEnrichmentAudits ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="mr-2 h-4 w-4" />
+                    )}
+                    Refresh
+                  </Button>
+                )}
+              </div>
             </CardHeader>
             <CardContent>
-              <div className="rounded-lg border border-border bg-card/60">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>ID</TableHead>
-                      <TableHead>Action</TableHead>
-                      <TableHead>Actor</TableHead>
-                      <TableHead>Timestamp</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    <TableRow>
-                      <TableCell colSpan={4} className="text-center text-muted-foreground">
-                        Audit log functionality coming soon
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </div>
+              {!canSeeAuditLogs ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
+                  <AlertCircle className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium text-foreground">Access restricted</p>
+                  <p className="max-w-sm text-sm text-muted-foreground">
+                    You do not have permission to view enrichment audit logs.
+                  </p>
+                </div>
+              ) : isLoadingEnrichmentAudits ? (
+                <div className="flex flex-col items-center gap-3 py-14 text-sm text-muted-foreground">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                  Loading latest enrichment audit logs...
+                </div>
+              ) : enrichmentAuditsError ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
+                  <XCircle className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium text-foreground">Failed to load audit logs</p>
+                  <p className="max-w-md text-sm text-muted-foreground">{enrichmentAuditsError}</p>
+                </div>
+              ) : !latestEnrichmentScan ? (
+                <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border py-12 text-center">
+                  <ScrollText className="h-8 w-8 text-muted-foreground" />
+                  <p className="text-sm font-medium text-foreground">No enrichment jobs yet</p>
+                  <p className="max-w-sm text-sm text-muted-foreground">
+                    Run an asset enrichment scan from Initial Scan to populate this trail.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                    {[
+                      {
+                        label: "Total steps",
+                        value: enrichmentAuditStatusTotals.total,
+                        icon: CircleDashed,
+                      },
+                      {
+                        label: "Started",
+                        value: enrichmentAuditStatusTotals.started,
+                        icon: PlayCircle,
+                      },
+                      {
+                        label: "Completed",
+                        value: enrichmentAuditStatusTotals.completed,
+                        icon: CheckCircle2,
+                      },
+                      {
+                        label: "Failed",
+                        value: enrichmentAuditStatusTotals.failed,
+                        icon: XCircle,
+                      },
+                      {
+                        label: "Skipped",
+                        value: enrichmentAuditStatusTotals.skipped,
+                        icon: SkipForward,
+                      },
+                      {
+                        label: "Running",
+                        value: enrichmentAuditStatusTotals.running,
+                        icon: Clock3,
+                      },
+                    ].map((item) => {
+                      const Icon = item.icon
+                      return (
+                        <div
+                          key={item.label}
+                          className="rounded-xl border border-border bg-muted/20 px-3.5 py-3"
+                        >
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {item.label}
+                            </p>
+                            <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+                          </div>
+                          <p className="text-2xl font-semibold tabular-nums text-foreground">
+                            {item.value}
+                          </p>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="overflow-hidden rounded-xl border border-border bg-card/60">
+                    <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border bg-muted/15 px-4 py-4 sm:px-5">
+                      <div className="min-w-0 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-base font-semibold text-foreground">
+                            {formatEnrichmentScanTarget(latestEnrichmentScan.target)}
+                          </p>
+                          {latestEnrichmentScan.status && (
+                            <Badge variant="outline" className="capitalize">
+                              {latestEnrichmentScan.status}
+                            </Badge>
+                          )}
+                          {latestEnrichmentScan.assetType && (
+                            <Badge variant="secondary" className="capitalize">
+                              {latestEnrichmentScan.assetType}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="font-mono text-[11px] text-muted-foreground break-all">
+                          {latestEnrichmentScan.jobId}
+                        </p>
+                      </div>
+                      <div className="space-y-1 text-right text-xs text-muted-foreground">
+                        {latestEnrichmentScan.triggeredAt && (
+                          <p className="flex items-center justify-end gap-1.5">
+                            <Clock3 className="h-3.5 w-3.5" />
+                            Started {new Date(latestEnrichmentScan.triggeredAt).toLocaleString()}
+                          </p>
+                        )}
+                        {latestEnrichmentScan.completedAt && (
+                          <p className="flex items-center justify-end gap-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            Completed {new Date(latestEnrichmentScan.completedAt).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {latestEnrichmentScan.error && (
+                      <div className="flex items-start gap-2 border-b border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground sm:px-5">
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <p>{latestEnrichmentScan.error}</p>
+                      </div>
+                    )}
+
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="hover:bg-transparent">
+                            <TableHead className="w-[28%]">Step</TableHead>
+                            <TableHead className="w-[12%]">Status</TableHead>
+                            <TableHead className="w-[18%]">Target</TableHead>
+                            <TableHead>Message</TableHead>
+                            <TableHead className="w-[160px] text-right">Recorded</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {latestEnrichmentScan.auditTrail.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                                No step logs for this job.
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            latestEnrichmentScan.auditTrail.map((log, index) => {
+                              const tone = enrichmentAuditStatusTone(log.status)
+                              const StatusIcon = tone.icon
+                              const rawTarget = log.hostname || log.domain
+                              const targetLabel = rawTarget
+                                ? formatEnrichmentScanTarget(rawTarget)
+                                : "—"
+                              return (
+                                <TableRow key={`${latestEnrichmentScan.jobId}-${log.step ?? "step"}-${index}`}>
+                                  <TableCell className="align-top">
+                                    <div className="flex items-start gap-2.5">
+                                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50" />
+                                      <div className="min-w-0">
+                                        <p className="text-sm font-medium text-foreground">
+                                          {formatEnrichmentStepLabel(log.step)}
+                                        </p>
+                                        {log.step && (
+                                          <p className="font-mono text-[10px] text-muted-foreground">
+                                            {log.step}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="align-top">
+                                    <Badge variant="outline" className="h-6 gap-1 px-2 text-[11px] capitalize">
+                                      <StatusIcon className="h-3 w-3 text-muted-foreground" />
+                                      {log.status || "unknown"}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="align-top text-xs text-muted-foreground">
+                                    {targetLabel}
+                                  </TableCell>
+                                  <TableCell className="align-top max-w-[420px] text-xs leading-relaxed text-muted-foreground">
+                                    {log.message || "—"}
+                                  </TableCell>
+                                  <TableCell className="align-top whitespace-nowrap text-right text-xs text-muted-foreground">
+                                    {log.recordedAt
+                                      ? new Date(log.recordedAt).toLocaleString()
+                                      : "—"}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

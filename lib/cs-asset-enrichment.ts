@@ -5,6 +5,18 @@
 
 export type AssetEnrichmentJobStatus = 'pending' | 'running' | 'completed' | 'failed'
 
+export type AssetEnrichmentAuditLog = {
+  id?: number
+  step?: string
+  status?: string
+  domain?: string | null
+  hostname?: string | null
+  message?: string | null
+  details?: Record<string, unknown> | null
+  createdAt?: string
+  recordedAt?: string
+}
+
 export type AssetEnrichmentJobPayload = {
   job?: {
     id?: number
@@ -12,10 +24,15 @@ export type AssetEnrichmentJobPayload = {
     status?: AssetEnrichmentJobStatus | string
     error?: string | null
     message?: string
+    target?: string
+    asset_type?: string
     metadata?: Record<string, unknown> | null
+    createdAt?: string
+    completedAt?: string | null
   }
   message?: string
   domain?: unknown
+  domains?: unknown[]
   dnsRecords?: unknown[]
   ips?: unknown[]
   hostnames?: unknown[]
@@ -24,7 +41,8 @@ export type AssetEnrichmentJobPayload = {
   technologies?: unknown[]
   socialMediaProfiles?: unknown[]
   mobileApps?: unknown[]
-  auditLogs?: unknown[]
+  openPorts?: unknown[]
+  auditLogs?: AssetEnrichmentAuditLog[]
 }
 
 export type AssetEnrichmentAssetCounts = {
@@ -37,36 +55,20 @@ export type AssetEnrichmentAssetCounts = {
   technologies: number
   socialMediaProfiles: number
   mobileApps: number
+  openPorts: number
 }
 
-export function extractEnrichmentJobStatus(data: AssetEnrichmentJobPayload | null | undefined): string {
-  return (
-    data?.job?.status ||
-    (data as { status?: string } | null | undefined)?.status ||
-    'pending'
-  )
+export type LatestOrganizationEnrichmentAssets = AssetEnrichmentJobPayload & {
+  domains?: unknown[]
+  openPorts?: unknown[]
 }
 
-export function countEnrichmentAssets(data: AssetEnrichmentJobPayload | null | undefined): AssetEnrichmentAssetCounts {
-  const domainCount = data?.domain ? 1 : 0
-  return {
-    domains: domainCount,
-    dnsRecords: Array.isArray(data?.dnsRecords) ? data.dnsRecords.length : 0,
-    hostnames: Array.isArray(data?.hostnames) ? data.hostnames.length : 0,
-    ips: Array.isArray(data?.ips) ? data.ips.length : 0,
-    certificates: Array.isArray(data?.certificates) ? data.certificates.length : 0,
-    websites: Array.isArray(data?.websites) ? data.websites.length : 0,
-    technologies: Array.isArray(data?.technologies) ? data.technologies.length : 0,
-    socialMediaProfiles: Array.isArray(data?.socialMediaProfiles) ? data.socialMediaProfiles.length : 0,
-    mobileApps: Array.isArray(data?.mobileApps) ? data.mobileApps.length : 0,
-  }
+export type LatestOrganizationEnrichmentAuditLogs = {
+  job?: AssetEnrichmentJobPayload['job']
+  auditLogs?: AssetEnrichmentAuditLog[]
 }
 
-/** Poll enrichment job without api-client GET cache. */
-export async function fetchAssetEnrichmentJobUncached(
-  jobId: string,
-): Promise<AssetEnrichmentJobPayload> {
-  const apiUrl = `/api/proxy/cs-asset-enrichment/domains/enrich/job/${encodeURIComponent(jobId)}`
+function authHeaders(): Record<string, string> {
   const token =
     typeof window !== 'undefined'
       ? localStorage.getItem('cybercube_token') || localStorage.getItem('cyber_cube_auth_token')
@@ -80,10 +82,13 @@ export async function fetchAssetEnrichmentJobUncached(
     Expires: '0',
   }
   if (token) headers.Authorization = `Bearer ${token}`
+  return headers
+}
 
+async function fetchEnrichmentJsonUncached<T>(apiUrl: string): Promise<T> {
   const response = await fetch(apiUrl, {
     method: 'GET',
-    headers,
+    headers: authHeaders(),
     cache: 'no-store',
   })
 
@@ -96,7 +101,79 @@ export async function fetchAssetEnrichmentJobUncached(
     )
   }
 
-  return (await response.json()) as AssetEnrichmentJobPayload
+  return (await response.json()) as T
+}
+
+export function extractEnrichmentJobStatus(data: AssetEnrichmentJobPayload | null | undefined): string {
+  return (
+    data?.job?.status ||
+    (data as { status?: string } | null | undefined)?.status ||
+    'pending'
+  )
+}
+
+export function countEnrichmentAssets(data: AssetEnrichmentJobPayload | null | undefined): AssetEnrichmentAssetCounts {
+  const domains = data?.domains
+  const dnsRecords = data?.dnsRecords
+  const hostnames = data?.hostnames
+  const ips = data?.ips
+  const certificates = data?.certificates
+  const websites = data?.websites
+  const technologies = data?.technologies
+  const socialMediaProfiles = data?.socialMediaProfiles
+  const mobileApps = data?.mobileApps
+  const openPorts = data?.openPorts
+
+  const domainsFromArray = Array.isArray(domains) ? domains.length : 0
+  const domainCount = domainsFromArray > 0 ? domainsFromArray : data?.domain ? 1 : 0
+
+  return {
+    domains: domainCount,
+    dnsRecords: Array.isArray(dnsRecords) ? dnsRecords.length : 0,
+    hostnames: Array.isArray(hostnames) ? hostnames.length : 0,
+    ips: Array.isArray(ips) ? ips.length : 0,
+    certificates: Array.isArray(certificates) ? certificates.length : 0,
+    websites: Array.isArray(websites) ? websites.length : 0,
+    technologies: Array.isArray(technologies) ? technologies.length : 0,
+    socialMediaProfiles: Array.isArray(socialMediaProfiles) ? socialMediaProfiles.length : 0,
+    mobileApps: Array.isArray(mobileApps) ? mobileApps.length : 0,
+    openPorts: Array.isArray(openPorts) ? openPorts.length : 0,
+  }
+}
+
+export function formatEnrichmentCountsSummary(counts: AssetEnrichmentAssetCounts): string {
+  return [
+    `Domains: ${counts.domains}`,
+    `Hostnames: ${counts.hostnames}`,
+    `IPs: ${counts.ips}`,
+    `Open ports: ${counts.openPorts}`,
+    `Certificates: ${counts.certificates}`,
+    `Websites: ${counts.websites}`,
+  ].join(', ')
+}
+
+/** Poll enrichment job without api-client GET cache. */
+export async function fetchAssetEnrichmentJobUncached(
+  jobId: string,
+): Promise<AssetEnrichmentJobPayload> {
+  const apiUrl = `/api/proxy/cs-asset-enrichment/domains/enrich/job/${encodeURIComponent(jobId)}`
+  return fetchEnrichmentJsonUncached<AssetEnrichmentJobPayload>(apiUrl)
+}
+
+/** Latest completed (or latest any) org enrichment snapshot with all asset types. */
+export async function fetchLatestOrganizationEnrichmentAssetsUncached(
+  organizationId: string | number,
+): Promise<LatestOrganizationEnrichmentAssets> {
+  const apiUrl = `/api/proxy/cs-asset-enrichment/organizations/${encodeURIComponent(String(organizationId))}/enrich/latest/assets`
+  return fetchEnrichmentJsonUncached<LatestOrganizationEnrichmentAssets>(apiUrl)
+}
+
+/** Latest enrichment job + audit trail for an organization. */
+export async function fetchLatestOrganizationEnrichmentAuditLogsUncached(
+  organizationId: string | number,
+): Promise<LatestOrganizationEnrichmentAuditLogs> {
+  const apiUrl = `/api/proxy/cs-asset-enrichment/organizations/${encodeURIComponent(String(organizationId))}/enrich/latest/audit-logs`
+  return fetchEnrichmentJsonUncached<LatestOrganizationEnrichmentAuditLogs>(apiUrl)
 }
 
 export type PollEnrichmentOptions = {

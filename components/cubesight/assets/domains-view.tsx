@@ -1556,6 +1556,9 @@ function DomainDetailContent({
   onRequestRemovalClick,
   onQuickFilterNavigate,
   onViewComparison,
+  onEnrichDomain,
+  isEnriching,
+  enrichingDomainName,
   router,
 }: {
   row: AssetRow
@@ -1566,6 +1569,9 @@ function DomainDetailContent({
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
   onViewComparison?: () => void
+  onEnrichDomain?: (domainName: string, rowOrganizationId?: number) => void
+  isEnriching?: boolean
+  enrichingDomainName?: string | null
   router: ReturnType<typeof useRouter>
 }) {
   const [activeTab, setActiveTab] = useState<DomainDetailTabId>("overview")
@@ -1596,6 +1602,9 @@ function DomainDetailContent({
         onDeleteClick={onDeleteClick}
         onRequestRemovalClick={onRequestRemovalClick}
         onViewComparison={onViewComparison}
+        onEnrichDomain={onEnrichDomain}
+        isEnriching={isEnriching}
+        enrichingDomainName={enrichingDomainName}
         router={router}
         rowOrganizationId={rowOrganizationId}
       />
@@ -1666,6 +1675,9 @@ type DomainsViewProps = {
   onDeleteClick: (assetId: string, assetName: string) => void
   onRequestRemovalClick: (assetId: string, assetName: string, rowOrganizationId?: number) => void
   onQuickFilterNavigate: (targetType: AssetTypeId, filterKey: string, value: string) => void
+  onEnrichDomain?: (domainName: string, rowOrganizationId?: number) => void
+  isEnriching?: boolean
+  enrichingDomainName?: string | null
   router: ReturnType<typeof useRouter>
 }
 
@@ -1790,6 +1802,9 @@ export function DomainsMainPanel({ className }: { className?: string }) {
     onDeleteClick,
     onRequestRemovalClick,
     onQuickFilterNavigate,
+    onEnrichDomain,
+    isEnriching,
+    enrichingDomainName,
     router,
   } = props
 
@@ -1828,6 +1843,9 @@ export function DomainsMainPanel({ className }: { className?: string }) {
           onRequestRemovalClick={onRequestRemovalClick}
           onQuickFilterNavigate={onQuickFilterNavigate}
           onViewComparison={viewRows.length > 1 ? openComparison : undefined}
+          onEnrichDomain={onEnrichDomain}
+          isEnriching={isEnriching}
+          enrichingDomainName={enrichingDomainName}
           router={router}
         />
       ) : null}
